@@ -8,6 +8,7 @@ import {
   BookmarkCheck,
   BookmarkPlus,
   Calendar,
+  Check,
   ChevronLeft,
   ChevronRight,
   Compass,
@@ -26,9 +27,11 @@ import {
   Play,
   RotateCcw,
   Search,
+  Share2,
   SlidersHorizontal,
   Sparkles,
   Sun,
+  Target,
   Thermometer,
   Trash2,
   Wand2,
@@ -159,6 +162,8 @@ interface SidebarProps {
   onRemovePin: (id: string) => void;
   onRenamePin: (id: string, title: string) => void;
   onClearPins: () => void;
+  onLocatePeakHotspot: () => void;
+  onCopyShareLink: () => Promise<boolean> | void;
 }
 
 const BAND_OPTIONS: BandKey[] = [
@@ -275,8 +280,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onRemovePin,
   onRenamePin,
   onClearPins,
+  onLocatePeakHotspot,
+  onCopyShareLink,
 }) => {
   const [pinSavedFlash, setPinSavedFlash] = useState(false);
+  const [shareCopiedFlash, setShareCopiedFlash] = useState(false);
 
   const selectedTheme =
     NIGHTTIME_THEMES.find((t) => t.id === selectedThemeId) ?? NIGHTTIME_THEMES[0];
@@ -1013,8 +1021,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </button>
                   </div>
 
-                  {/* Copernicus VisualizationPanelHeaderActions 5-icon Toolbar */}
-                  <div className="grid grid-cols-5 gap-1 pt-0.5">
+                  {/* Copernicus VisualizationPanelHeaderActions 6-icon Toolbar */}
+                  <div className="grid grid-cols-6 gap-1 pt-0.5">
                     <button
                       type="button"
                       onClick={() => {
@@ -1023,7 +1031,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         setTimeout(() => setPinSavedFlash(false), 1200);
                       }}
                       title="Add to Pins"
-                      className={`py-1.5 rounded-md border flex flex-col items-center justify-center gap-0.5 text-[10px] transition cursor-pointer ${
+                      className={`py-1.5 rounded-md border flex flex-col items-center justify-center gap-0.5 text-[9.5px] transition cursor-pointer ${
                         pinSavedFlash || isActiveScenePinned
                           ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
                           : 'bg-slate-900/80 border-slate-800 hover:border-slate-600 text-slate-300'
@@ -1045,7 +1053,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           ? 'Show Spectral Layers'
                           : 'Show Calibration & Effects'
                       }
-                      className={`py-1.5 rounded-md border flex flex-col items-center justify-center gap-0.5 text-[10px] transition cursor-pointer ${
+                      className={`py-1.5 rounded-md border flex flex-col items-center justify-center gap-0.5 text-[9.5px] transition cursor-pointer ${
                         showEffects
                           ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-200'
                           : 'bg-slate-900/80 border-slate-800 hover:border-slate-600 text-slate-300'
@@ -1059,7 +1067,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       type="button"
                       onClick={onAddActiveSceneToCompare}
                       title="Add to Compare"
-                      className="py-1.5 rounded-md border bg-slate-900/80 border-slate-800 hover:border-amber-500/50 text-slate-300 hover:text-amber-200 flex flex-col items-center justify-center gap-0.5 text-[10px] transition cursor-pointer"
+                      className="py-1.5 rounded-md border bg-slate-900/80 border-slate-800 hover:border-amber-500/50 text-slate-300 hover:text-amber-200 flex flex-col items-center justify-center gap-0.5 text-[9.5px] transition cursor-pointer"
                     >
                       <ArrowLeftRight className="w-3.5 h-3.5" />
                       <span>Compare</span>
@@ -1069,7 +1077,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       type="button"
                       onClick={() => onZoomToScene(activeScene)}
                       title="Zoom to tile"
-                      className="py-1.5 rounded-md border bg-slate-900/80 border-slate-800 hover:border-slate-600 text-slate-300 flex flex-col items-center justify-center gap-0.5 text-[10px] transition cursor-pointer"
+                      className="py-1.5 rounded-md border bg-slate-900/80 border-slate-800 hover:border-slate-600 text-slate-300 flex flex-col items-center justify-center gap-0.5 text-[9.5px] transition cursor-pointer"
                     >
                       <Crosshair className="w-3.5 h-3.5" />
                       <span>Zoom</span>
@@ -1079,7 +1087,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       type="button"
                       onClick={onToggleImageryLayer}
                       title={showImageryLayer ? 'Hide layer' : 'Show layer'}
-                      className={`py-1.5 rounded-md border flex flex-col items-center justify-center gap-0.5 text-[10px] transition cursor-pointer ${
+                      className={`py-1.5 rounded-md border flex flex-col items-center justify-center gap-0.5 text-[9.5px] transition cursor-pointer ${
                         !showImageryLayer
                           ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
                           : 'bg-slate-900/80 border-slate-800 hover:border-slate-600 text-slate-300'
@@ -1092,7 +1100,43 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       )}
                       <span>{showImageryLayer ? 'Hide' : 'Hidden'}</span>
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void Promise.resolve(onCopyShareLink()).then(() => {
+                          setShareCopiedFlash(true);
+                          setTimeout(() => setShareCopiedFlash(false), 1400);
+                        });
+                      }}
+                      title="Copy permalink to this scene & layer"
+                      className={`py-1.5 rounded-md border flex flex-col items-center justify-center gap-0.5 text-[9.5px] transition cursor-pointer ${
+                        shareCopiedFlash
+                          ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                          : 'bg-slate-900/80 border-slate-800 hover:border-emerald-500/40 text-slate-300 hover:text-emerald-200'
+                      }`}
+                    >
+                      {shareCopiedFlash ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        <Share2 className="w-3.5 h-3.5" />
+                      )}
+                      <span>{shareCopiedFlash ? 'Copied' : 'Share'}</span>
+                    </button>
                   </div>
+
+                  {/* Analytical 1-Click Peak Anomaly Finder */}
+                  <button
+                    type="button"
+                    onClick={onLocatePeakHotspot}
+                    title="Locate the hottest / peak anomaly pixel in the current scene or AOI"
+                    className="w-full py-1.5 px-2.5 rounded-md bg-amber-500/12 hover:bg-amber-500/22 border border-amber-500/35 text-amber-200 text-[11px] font-medium flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Target className="w-3.5 h-3.5 text-amber-400" />
+                    <span>
+                      Locate Peak Hotspot ({aoiBbox ? 'Inside AOI' : 'Full Scene'})
+                    </span>
+                  </button>
                 </div>
 
                 {showEffects ? (

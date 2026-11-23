@@ -133,6 +133,24 @@ export function lngLatToRasterPixel(
   return { col, row, easting, northing, epsg: extent.epsg };
 }
 
+export function rasterPixelToLngLat(
+  col: number,
+  row: number,
+  item: StacItem,
+  rasterWidth: number,
+  rasterHeight: number
+): [number, number] | null {
+  const extent = getSceneGeoExtent(item);
+  if (!extent || rasterWidth <= 0 || rasterHeight <= 0) return null;
+
+  const crsCode = ensureProjRegistered(extent.epsg);
+  const easting = extent.originX + ((col + 0.5) / rasterWidth) * extent.totalWidthMeters;
+  const northing = extent.originY - ((row + 0.5) / rasterHeight) * extent.totalHeightMeters;
+  const [lng, lat] = proj4(crsCode, 'EPSG:4326', [easting, northing]) as [number, number];
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+  return [lng, lat];
+}
+
 export function getOverviewPixelAreaKm2(
   item: StacItem,
   rasterWidth: number,

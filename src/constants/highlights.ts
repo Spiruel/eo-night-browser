@@ -6,6 +6,7 @@ import type {
 export type ThemeId =
   | 'all-nighttime'
   | 'wildfires'
+  | 'conflict'
   | 'volcanic'
   | 'urban'
   | 'industrial';
@@ -51,6 +52,13 @@ export const NIGHTTIME_THEMES: NighttimeTheme[] = [
     shortLabel: 'Wildfires',
     description:
       'Four-stage 2026 Bordeaux / Médoc forest wildfire progression: pre-fire baseline, peak SWIR/TIRS firestorm, smoldering containment, and daytime burn scar.',
+  },
+  {
+    id: 'conflict',
+    name: 'Ukraine Conflict & Infrastructure (2022–2023)',
+    shortLabel: 'Ukraine Conflict',
+    description:
+      'Verified nocturnal SWIR & TIRS signatures across the Nova Kakhovka strike, Black Sea Boyko Towers gas platforms, Donetsk frontline fires, and Zaporizhzhia NPP / Kakhovka Reservoir.',
   },
   {
     id: 'volcanic',
@@ -150,6 +158,79 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
       'Daytime L9 WRS 200/029 • 0.01% cloud cover • Fresh char perimeter',
     description:
       'Clear daytime Landsat 9 L1TP scene ideal for Split or Opacity comparison directly against the 2026-07-24 nocturnal SWIR/TIRS firefront.',
+  },
+  {
+    id: 'ukraine-nova-kakhovka-2022',
+    themeId: 'conflict',
+    title: 'Nova Kakhovka — Nocturnal Depot Strike & Fires',
+    subtitle: 'Kherson Oblast, Ukraine',
+    dateStr: '2022-07-11',
+    sceneId: 'LC08_L1GT_039216_20220711_20220722_02_T2',
+    orbitMode: 'night',
+    preset: 'swir-thermal-fusion',
+    colormap: 'inferno',
+    center: [33.378, 46.761],
+    zoom: 10.5,
+    bbox: [31.06, 44.96, 34.03, 47.09],
+    aoiBbox: [33.2, 46.66, 33.56, 46.86],
+    telemetry:
+      'Peak B10: 43.3 °C (35,896 DN) • SWIR B7: 34,420 DN • 34 fire px >6,500 DN',
+    description:
+      'Landsat 8 ascending nighttime pass (19:28 UTC / 22:28 local, sun −14.2°) capturing intense 2.2 µm SWIR and 10.9 µm thermal anomalies at Nova Kakhovka [33.378, 46.761] and surrounding Kherson frontline positions.',
+  },
+  {
+    id: 'ukraine-boyko-towers-2022',
+    themeId: 'conflict',
+    title: 'Black Sea “Boyko Towers” — Offshore Gas Platforms',
+    subtitle: 'Northwestern Black Sea',
+    dateStr: '2022-07-02',
+    sceneId: 'LC08_L1GT_040216_20220702_20220707_02_T2',
+    orbitMode: 'night',
+    preset: 'swir-thermal-fusion',
+    colormap: 'inferno',
+    center: [30.927, 45.375],
+    zoom: 10.5,
+    bbox: [29.5, 44.97, 32.47, 47.09],
+    telemetry:
+      'SWIR B7: 10,553 DN • B10: 25.8 °C at [30.927, 45.375] in open Black Sea',
+    description:
+      'Landsat 8 nighttime pass over the Chornomornaftohaz offshore drilling platforms (“Boyko Towers”) east of Snake Island, resolving persistent nocturnal gas well fire signatures against cold open-sea waters.',
+  },
+  {
+    id: 'ukraine-donetsk-frontline-2023',
+    themeId: 'conflict',
+    title: 'Southern Donetsk Corridor — Nocturnal Frontline Fires',
+    subtitle: 'Donetsk / Volnovakha Sector, Ukraine',
+    dateStr: '2023-08-26',
+    sceneId: 'LC08_L1GT_036217_20230826_20230905_02_T2',
+    orbitMode: 'night',
+    preset: 'swir-fire',
+    colormap: 'inferno',
+    center: [37.8685, 47.3237],
+    zoom: 10.4,
+    bbox: [35.1, 46.38, 38.16, 48.51],
+    telemetry:
+      'Peak B10: 50.6 °C (39,553 DN) • SWIR B7: 32,705 DN • 45 hot px >6,500 DN',
+    description:
+      'Landsat 8 nighttime pass (sun −23.8°) capturing intense high-temperature SWIR combustion clusters and >50 °C brightness temperature anomalies across the southern Donetsk frontline and industrial corridor.',
+  },
+  {
+    id: 'ukraine-zaporizhzhia-kakhovka-2023',
+    themeId: 'conflict',
+    title: 'Zaporizhzhia NPP & Drained Kakhovka Reservoir',
+    subtitle: 'Enerhodar / Nikopol, Ukraine',
+    dateStr: '2023-08-17',
+    sceneId: 'LC08_L1GT_037217_20230817_20230825_02_T2',
+    orbitMode: 'night',
+    preset: 'thermal-b10',
+    colormap: 'inferno',
+    center: [34.585, 47.512],
+    zoom: 10.3,
+    bbox: [33.56, 46.38, 36.62, 48.51],
+    telemetry:
+      'ZNPP Cooling Pond Thermal Isolation • Scene max B10: 31.8 °C • SWIR B7: 18,406 DN',
+    description:
+      'Nighttime TIRS Band 10 observation two months after the June 2023 Kakhovka Dam breach, contrasting the thermally warm isolated Zaporizhzhia Nuclear Power Plant cooling pond at Enerhodar against the rapidly cooling exposed reservoir bed.',
   },
   {
     id: 'kilauea-volcano',

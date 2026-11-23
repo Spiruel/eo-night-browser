@@ -28,6 +28,10 @@ import {
 } from './constants/highlights';
 import { getDefaultCalibration } from './utils/calibration';
 import {
+  aoiBboxToPixelBounds,
+  rasterPixelToLngLat,
+} from './utils/projection';
+import {
   fetchBandOverview,
   fetchSceneMtl,
   fetchScenesByIds,
@@ -72,18 +76,48 @@ function getRequiredBands(
   return VISUALIZATION_PRESETS[preset].bands;
 }
 
-const INITIAL_HIGHLIGHT: HighlightPin =
+const DEFAULT_HIGHLIGHT: HighlightPin =
   HIGHLIGHT_PINS.find((h) => h.id === 'kilauea-volcano') ?? HIGHLIGHT_PINS[0];
+
+const URL_PARAMS = new URLSearchParams(window.location.search);
+const URL_HIGHLIGHT_PARAM = URL_PARAMS.get('highlight');
+const URL_SCENE_PARAM = URL_PARAMS.get('scene');
+const URL_THEME_PARAM = URL_PARAMS.get('theme') as ThemeId | null;
+const URL_PRESET_PARAM = URL_PARAMS.get('preset') as
+  | VisualizationPresetId
+  | null;
+
+const INITIAL_HIGHLIGHT: HighlightPin =
+  (URL_HIGHLIGHT_PARAM &&
+    HIGHLIGHT_PINS.find((h) => h.id === URL_HIGHLIGHT_PARAM)) ||
+  DEFAULT_HIGHLIGHT;
+
+const INITIAL_PRESET: VisualizationPresetId =
+  URL_PRESET_PARAM && URL_PRESET_PARAM in VISUALIZATION_PRESETS
+    ? URL_PRESET_PARAM
+    : INITIAL_HIGHLIGHT.preset;
+
+const INITIAL_THEME: ThemeId =
+  URL_THEME_PARAM &&
+  ['all-nighttime', 'wildfires', 'conflict', 'volcanic', 'urban', 'industrial'].includes(
+    URL_THEME_PARAM
+  )
+    ? URL_THEME_PARAM
+    : URL_HIGHLIGHT_PARAM
+      ? INITIAL_HIGHLIGHT.themeId
+      : 'all-nighttime';
 
 export const App: React.FC = () => {
   // Copernicus Browser sidebar navigation & view state
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [activeTab, setActiveTab] = useState<SidebarTabId>('search');
+  const [activeTab, setActiveTab] = useState<SidebarTabId>(
+    URL_HIGHLIGHT_PARAM || URL_SCENE_PARAM ? 'visualize' : 'search'
+  );
   const [searchSubTab, setSearchSubTab] = useState<SearchSubTab>('highlights');
   const [displayingResults, setDisplayingResults] = useState(false);
-  const [selectedThemeId, setSelectedThemeId] = useState<ThemeId>('all-nighttime');
+  const [selectedThemeId, setSelectedThemeId] = useState<ThemeId>(INITIAL_THEME);
   const [activeHighlightId, setActiveHighlightId] = useState<string | null>(
-    INITIAL_HIGHLIGHT.id
+    URL_SCENE_PARAM && !URL_HIGHLIGHT_PARAM ? null : INITIAL_HIGHLIGHT.id
   );
   const [showEffects, setShowEffects] = useState(false);
   const [basemap, setBasemap] = useState<EsriBasemapId>('dark-gray');
@@ -131,12 +165,10 @@ export const App: React.FC = () => {
   const [renderError, setRenderError] = useState<string | null>(null);
 
   // Visualization parameters
-  const [preset, setPreset] = useState<VisualizationPresetId>(
-    INITIAL_HIGHLIGHT.preset
-  );
+  const [preset, setPreset] = useState<VisualizationPresetId>(INITIAL_PRESET);
   const [colormap, setColormap] = useState<ColormapName>(
     INITIAL_HIGHLIGHT.colormap ??
-      VISUALIZATION_PRESETS[INITIAL_HIGHLIGHT.preset].defaultColormap
+      VISUALIZATION_PRESETS[INITIAL_PRESET].defaultColormap
   );
   const [minVal, setMinVal] = useState<number>(5);
   const [maxVal, setMaxVal] = useState<number>(35);
@@ -337,13 +369,50 @@ export const App: React.FC = () => {
     [filters, handleSelectScene, cacheScenes]
   );
 
-  // Initial load on mount: load Kīlauea imagery while keeping Search -> Highlights ready
+  // Initial load on mount: respect URL deep links (?highlight= / ?scene=) or load initial Kīlauea scene
   useEffect(() => {
+    const targetSceneId = URL_SCENE_PARAM || INITIAL_HIGHLIGHT.sceneId;
+    if (URL_HIGHLIGHT_PARAM || URL_SCENE_PARAM) {
+      void (async () => {
+        setLoadingStatus('Loading shared scene…');
+        try {
+          const fetched = await fetchScenesByIds([targetSceneId]);
+          if (fetched.length > 0) {
+            const sc = fetched[0];
+            cacheScenes([sc]);
+            setResults([sc]);
+            const [w, s, e, n] = sc.bbox;
+            if (!URL_HIGHLIGHT_PARAM) {
+              setViewTarget((prev) => ({
+                center: [(w + e) / 2, (s + n) / 2],
+                zoom: 9.2,
+                seq: prev.seq + 1,
+              }));
+            }
+            handleSelectScene(
+              sc,
+              INITIAL_PRESET,
+              Boolean(URL_HIGHLIGHT_PARAM && INITIAL_HIGHLIGHT.aoiBbox)
+            );
+            if (URL_HIGHLIGHT_PARAM && INITIAL_HIGHLIGHT.aoiBbox) {
+              setAoiBbox(INITIAL_HIGHLIGHT.aoiBbox);
+            }
+            return;
+          }
+        } catch {
+          // Fall back to bbox search below
+        } finally {
+          setLoadingStatus(null);
+        }
+      })();
+      return;
+    }
+
     void runSearch(
       INITIAL_HIGHLIGHT.bbox,
       undefined,
       true,
-      INITIAL_HIGHLIGHT.preset,
+      INITIAL_PRESET,
       INITIAL_HIGHLIGHT.sceneId
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1047,6 +1116,94 @@ export const App: React.FC = () => {
     }));
   };
 
+  const handleLocatePeakHotspot = () => {
+    if (!activeScene || !rendered) return;
+    const { width, height, valuesGrid, primaryRawDn, stats } = rendered;
+    const bounds = aoiBbox
+      ? aoiBboxToPixelBounds(aoiBbox, activeScene, width, height)
+      : null;
+
+    const minCol = bounds ? bounds.minCol : 0;
+    const maxCol = bounds ? bounds.maxCol : width - 1;
+    const minRow = bounds ? bounds.minRow : 0;
+    const maxRow = bounds ? bounds.maxRow : height - 1;
+
+    let bestVal = -Infinity;
+    let bestCol = -1;
+    let bestRow = -1;
+
+    for (let r = minRow; r <= maxRow; r++) {
+      const rowOffset = r * width;
+      for (let c = minCol; c <= maxCol; c++) {
+        const idx = rowOffset + c;
+        const val = valuesGrid
+          ? valuesGrid[idx]
+          : primaryRawDn
+            ? primaryRawDn[idx]
+            : NaN;
+        if (!Number.isFinite(val)) continue;
+        if (val > bestVal) {
+          bestVal = val;
+          bestCol = c;
+          bestRow = r;
+        }
+      }
+    }
+
+    if (bestCol < 0 || bestRow < 0) return;
+    const coords = rasterPixelToLngLat(
+      bestCol,
+      bestRow,
+      activeScene,
+      width,
+      height
+    );
+    if (!coords) return;
+
+    const idx = bestRow * width + bestCol;
+    const rawDn = primaryRawDn ? primaryRawDn[idx] : 0;
+    const isCelsius = stats.unit === '°C' || stats.unit === 'Δ°C';
+    const peakMarker: PinnedMarker = {
+      id: 'peak-hotspot',
+      lng: coords[0],
+      lat: coords[1],
+      label: isCelsius
+        ? `Peak ${bestVal.toFixed(1)} ${stats.unit}`
+        : `Peak ${Math.round(bestVal).toLocaleString()} ${stats.unit}`,
+      tempC: stats.unit === '°C' ? bestVal : null,
+      tempK: stats.unit === '°C' ? bestVal + 273.15 : null,
+      rawDn,
+      metricValue: bestVal,
+      metricUnit: stats.unit,
+    };
+
+    setPinnedMarkers((prev) => [
+      peakMarker,
+      ...prev.filter((m) => m.id !== 'peak-hotspot'),
+    ]);
+    setViewTarget((prev) => ({
+      center: coords,
+      zoom: 11.2,
+      seq: prev.seq + 1,
+    }));
+  };
+
+  const handleCopyShareLink = async (): Promise<boolean> => {
+    const params = new URLSearchParams();
+    params.set('theme', selectedThemeId);
+    if (activeHighlightId) params.set('highlight', activeHighlightId);
+    if (activeScene) params.set('scene', activeScene.id);
+    params.set('preset', preset);
+    const nextUrl = `${window.location.pathname}?${params.toString()}`;
+    window.history.replaceState(null, '', nextUrl);
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   return (
     <div className="w-screen h-screen flex bg-[#070b14] text-slate-100 overflow-hidden">
       <Sidebar
@@ -1163,6 +1320,8 @@ export const App: React.FC = () => {
           )
         }
         onClearPins={() => setSavedPins([])}
+        onLocatePeakHotspot={handleLocatePeakHotspot}
+        onCopyShareLink={handleCopyShareLink}
       />
 
       <div className="relative flex-1 h-full overflow-hidden">
