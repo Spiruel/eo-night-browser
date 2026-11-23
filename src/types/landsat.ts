@@ -108,6 +108,8 @@ export type EsriBasemapId = 'dark-gray' | 'world-imagery' | 'terrain' | 'ocean';
 
 export type FootprintDisplayMode = 'active-only' | 'all' | 'none';
 
+export type UpsamplingMode = 'bicubic' | 'nearest';
+
 export type JuxtaposeMode = 'esri-day-satellite' | 'landsat-day-pass' | 'dual-night-spectral';
 
 export interface CustomMathConfig {
@@ -174,6 +176,7 @@ export interface RenderedSceneOutput {
   valuesGrid: Float32Array | null;
   primaryRawDn: Uint16Array | null;
   stats: RasterStats;
+  upsampling?: UpsamplingMode;
 }
 
 export interface CursorReadout {

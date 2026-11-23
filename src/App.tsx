@@ -18,6 +18,7 @@ import type {
   SidebarTabId,
   StacItem,
   ThresholdMaskConfig,
+  UpsamplingMode,
   VisualizationPresetId,
 } from './types/landsat';
 import { VISUALIZATION_PRESETS } from './constants/basemaps';
@@ -172,6 +173,7 @@ export const App: React.FC = () => {
   const [maxVal, setMaxVal] = useState<number>(35);
   const [gamma, setGamma] = useState<number>(1.0);
   const [opacity, setOpacity] = useState<number>(0.92);
+  const [upsampling, setUpsampling] = useState<UpsamplingMode>('bicubic');
   const [thresholdMask, setThresholdMask] = useState<ThresholdMaskConfig>({
     enabled: false,
     minTempC: 35,
@@ -498,6 +500,7 @@ export const App: React.FC = () => {
         thresholdMask,
         customMath,
         aoiBbox,
+        upsampling,
       });
       if (probe) {
         const [recMin, recMax] = getRecommendedRangeForPreset(
@@ -523,6 +526,7 @@ export const App: React.FC = () => {
       thresholdMask,
       customMath,
       aoiBbox,
+      upsampling,
     });
     if (output) {
       setRendered(output);
@@ -544,6 +548,7 @@ export const App: React.FC = () => {
     thresholdMask,
     customMath,
     aoiBbox,
+    upsampling,
   ]);
 
   // Load & Render Secondary Comparison Scene
@@ -593,6 +598,7 @@ export const App: React.FC = () => {
           },
           customMath,
           aoiBbox: null,
+          upsampling,
         });
         if (!probe || compareLoadSeqRef.current !== seq) return;
         const [cMin, cMax] = getRecommendedRangeForPreset(
@@ -615,6 +621,7 @@ export const App: React.FC = () => {
           },
           customMath,
           aoiBbox: null,
+          upsampling,
         });
         if (finalOut && compareLoadSeqRef.current === seq) {
           setCompareRendered(finalOut);
@@ -632,7 +639,7 @@ export const App: React.FC = () => {
         }
       }
     })();
-  }, [swipeEnabled, juxtaposeMode, compareScene, comparePreset, customMath]);
+  }, [swipeEnabled, juxtaposeMode, compareScene, comparePreset, customMath, upsampling]);
 
   void compareCalibration;
   void compareBands;
@@ -1251,6 +1258,8 @@ export const App: React.FC = () => {
         onChangeGamma={setGamma}
         opacity={opacity}
         onChangeOpacity={setOpacity}
+        upsampling={upsampling}
+        onChangeUpsampling={setUpsampling}
         thresholdMask={thresholdMask}
         onChangeThresholdMask={setThresholdMask}
         customMath={customMath}
@@ -1322,6 +1331,7 @@ export const App: React.FC = () => {
           maxVal={maxVal}
           opacity={opacity}
           onChangeOpacity={setOpacity}
+          upsampling={upsampling}
           showImageryLayer={showImageryLayer}
           onToggleImageryLayer={() => setShowImageryLayer((v) => !v)}
           showLabelsOverlay={showLabelsOverlay}

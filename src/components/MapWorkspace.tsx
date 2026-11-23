@@ -29,6 +29,7 @@ import type {
   PinnedMarker,
   RenderedSceneOutput,
   StacItem,
+  UpsamplingMode,
   VisualizationPresetId,
 } from '../types/landsat';
 import { ESRI_BASEMAPS, VISUALIZATION_PRESETS } from '../constants/basemaps';
@@ -53,6 +54,7 @@ interface MapWorkspaceProps {
   maxVal: number;
   opacity: number;
   onChangeOpacity: (o: number) => void;
+  upsampling?: UpsamplingMode;
   showImageryLayer: boolean;
   onToggleImageryLayer: () => void;
   showLabelsOverlay: boolean;
@@ -281,6 +283,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   maxVal,
   opacity,
   onChangeOpacity,
+  upsampling = 'bicubic',
   showImageryLayer,
   onToggleImageryLayer,
   showLabelsOverlay,
@@ -360,6 +363,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     preset,
     opacity,
     effectiveOpacity,
+    upsampling,
     showLabelsOverlay,
     labelsAboveImagery,
     footprintMode,
@@ -381,6 +385,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     preset,
     opacity,
     effectiveOpacity,
+    upsampling,
     showLabelsOverlay,
     labelsAboveImagery,
     footprintMode,
@@ -842,7 +847,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             paint: {
               'raster-fade-duration': 0,
               'raster-opacity': targetOpacity,
-              'raster-resampling': 'nearest',
+              'raster-resampling':
+                latestPropsRef.current.upsampling === 'bicubic' ? 'linear' : 'nearest',
             },
           },
           beforeId
@@ -851,6 +857,11 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
       if (map.getLayer('active-raster-layer')) {
         map.setPaintProperty('active-raster-layer', 'raster-opacity', targetOpacity);
+        map.setPaintProperty(
+          'active-raster-layer',
+          'raster-resampling',
+          latestPropsRef.current.upsampling === 'bicubic' ? 'linear' : 'nearest'
+        );
       }
     };
 
@@ -859,7 +870,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     } else {
       map.once('load', applyRaster);
     }
-  }, [activeScene, rendered, effectiveOpacity]);
+  }, [activeScene, rendered, effectiveOpacity, upsampling]);
 
   // Render Pinned Thermal Markers on Map
   useEffect(() => {
@@ -944,7 +955,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               paint: {
                 'raster-fade-duration': 0,
                 'raster-opacity': op,
-                'raster-resampling': 'nearest',
+                'raster-resampling':
+                  latestPropsRef.current.upsampling === 'bicubic' ? 'linear' : 'nearest',
               },
             },
             beforeId
@@ -1038,7 +1050,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             paint: {
               'raster-fade-duration': 0,
               'raster-opacity': opacity,
-              'raster-resampling': 'nearest',
+              'raster-resampling':
+                latestPropsRef.current.upsampling === 'bicubic' ? 'linear' : 'nearest',
             },
           },
           beforeId
@@ -1046,6 +1059,11 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       }
       if (cmap.getLayer('compare-raster-layer')) {
         cmap.setPaintProperty('compare-raster-layer', 'raster-opacity', opacity);
+        cmap.setPaintProperty(
+          'compare-raster-layer',
+          'raster-resampling',
+          latestPropsRef.current.upsampling === 'bicubic' ? 'linear' : 'nearest'
+        );
       }
     };
 
@@ -1058,7 +1076,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     return () => {
       cmap.off('style.load', applyCompare);
     };
-  }, [swipeEnabled, juxtaposeMode, compareScene, compareRendered, opacity]);
+  }, [swipeEnabled, juxtaposeMode, compareScene, compareRendered, opacity, upsampling]);
 
   // Swipe Divider Drag Handling
   useEffect(() => {
@@ -1677,7 +1695,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               <div className="flex items-center justify-between text-[10px] text-slate-300 mb-1">
                 <span className="font-semibold">{presetMeta.shortLabel}</span>
                 <span className="font-mono text-slate-400">
-                  {rendered.width}×{rendered.height} px • {calibration.loadedFromMtl ? 'MTL Calibrated' : 'L1 Planck'}
+                  {rendered.width}×{rendered.height} px • {upsampling === 'bicubic' ? 'Bicubic' : 'Nearest'} • {calibration.loadedFromMtl ? 'MTL Calibrated' : 'L1 Planck'}
                 </span>
               </div>
               <div

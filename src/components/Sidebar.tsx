@@ -52,6 +52,7 @@ import type {
   SidebarTabId,
   StacItem,
   ThresholdMaskConfig,
+  UpsamplingMode,
   VisualizationPresetId,
 } from '../types/landsat';
 import { BAND_METADATA, VISUALIZATION_PRESETS } from '../constants/basemaps';
@@ -116,6 +117,8 @@ interface SidebarProps {
   onChangeGamma: (g: number) => void;
   opacity: number;
   onChangeOpacity: (o: number) => void;
+  upsampling: UpsamplingMode;
+  onChangeUpsampling: (u: UpsamplingMode) => void;
   thresholdMask: ThresholdMaskConfig;
   onChangeThresholdMask: (t: ThresholdMaskConfig) => void;
   customMath: CustomMathConfig;
@@ -236,6 +239,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onChangeGamma,
   opacity,
   onChangeOpacity,
+  upsampling,
+  onChangeUpsampling,
   thresholdMask,
   onChangeThresholdMask,
   customMath,
@@ -1318,6 +1323,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               }
                               className="w-full accent-slate-300 cursor-pointer"
                             />
+                          </div>
+                        </div>
+
+                        <div className="pt-1.5 border-t border-slate-800/80">
+                          <div className="flex items-center justify-between text-[10px] text-slate-400 mb-1.5">
+                            <span>Upsampling (Resampling)</span>
+                            <span className="font-mono text-emerald-300">
+                              {upsampling === 'bicubic' ? 'Catmull-Rom 2×' : 'Nearest'}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onChangeUpsampling('bicubic')}
+                              className={`py-1.5 px-2 rounded text-[11px] font-medium border transition cursor-pointer ${
+                                upsampling === 'bicubic'
+                                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                                  : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              Bicubic (Smooth 2×)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onChangeUpsampling('nearest')}
+                              className={`py-1.5 px-2 rounded text-[11px] font-medium border transition cursor-pointer ${
+                                upsampling === 'nearest'
+                                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                                  : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              Nearest (Raw Grid)
+                            </button>
                           </div>
                         </div>
                       </div>

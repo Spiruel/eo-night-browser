@@ -2,6 +2,8 @@
 
 An **open-source, Copernicus / Sentinel Hub EO Browser-inspired** geospatial web application for discovering, radiometrically calibrating, comparing, and exporting **Landsat 8 & 9 Nighttime Imagery** (ascending orbit passes, `view:sun_elevation < 0°`) over **Esri Basemaps**.
 
+> **Release Notes & Deep Dive:** Read [**Why Landsat Nighttime Imagery Is Invisible in Most Browsers — and How NightSight Unlocks It**](BLOGPOST.md) or launch the live app at **[`https://spiruel.github.io/landsat-night-browser/`](https://spiruel.github.io/landsat-night-browser/)**.
+
 ---
 
 ## Why NightSight Is Open Source (No Public Alternative Exists)
@@ -65,7 +67,7 @@ Because Sentinel-2 has zero usable nighttime imagery, **Landsat 8 & 9 OLI/TIRS**
     - **Volcanic Lava & Fissure Activity:** Kīlauea Caldera, Mount Etna, Reykjanes / Grindavík.
     - **Urban Heat Islands & Corridors:** Las Vegas Valley, Los Angeles Metropolitan Basin.
     - **Gas Flares & Coastal Energy:** Basra Oil & Gas Flares, Dungeness & English Channel.
-  - **Visualize:** `< YYYY-MM-DD >` chronological Date Stepper, 6-icon Header Toolbar (`Pin`, `Effects`/`Layers`, `Compare`, `Zoom`, `Hide`, `Share` permalink), 7 spectral presets (`Thermal B10`, `Thermal B11`, `Split-Window B10 − B11`, `SWIR Fire B7-B6-B5`, `SWIR + Thermal Fusion`, `True Color`, `Custom Band Math / RGB Script`), scientific colormaps, `Auto-Stretch (P2–P98)`, and `Anomaly Threshold Mask` (°C / km²).
+  - **Visualize:** `< YYYY-MM-DD >` chronological Date Stepper, 6-icon Header Toolbar (`Pin`, `Effects`/`Layers`, `Compare`, `Zoom`, `Hide`, `Share` permalink), 7 spectral presets (`Thermal B10`, `Thermal B11`, `Split-Window B10 − B11`, `SWIR Fire B7-B6-B5`, `SWIR + Thermal Fusion`, `True Color`, `Custom Band Math / RGB Script`), scientific colormaps, `Auto-Stretch (P2–P98)`, **Catmull-Rom `4×4` Bicubic Upsampling** (with `Nearest` toggle, matching Copernicus Browser), and `Anomaly Threshold Mask` (°C / km²).
   - **Compare:** Copernicus **Split** curtain & **Opacity** fade modes pairing active nighttime scenes with Esri Day Satellite, auto-matched USGS daytime Landsat passes, dual spectral views, or saved Pins.
   - **Pins:** Persistent (`localStorage`) bookmarked scenes & visualization states with inline rename, zoom, compare, and 1-click `Compare all`.
 - **Top-Right `Layers` + Right-Edge `Controls` Rail:**
