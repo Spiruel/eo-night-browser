@@ -49,6 +49,13 @@ Look closely at what that **rate-adjusted funnel** means:
 - In Level-2-first browsers (Planetary Computer `landsat-c2-l2`, Earth Search, standard web portals), visibility drops to **literally zero (`0` vs `4,193,701`)**.
 - And in EarthExplorer—where nighttime scenes *can* be queried under `landsat-c2l1` + *Additional Criteria → Day/Night = Night*—the combination of `CLOUD_COVER = -1` and solid-black optical browse overlays forces a **~1 GB blind download + local GIS calibration** just to see whether a pass was cloudy or clear.
 
+### Empirical Proof of Underutilization: 2.61% of the Archive, ~0.10%–0.69% of Real-World Uptake
+
+USGS notes in its own mission documentation that Landsat 8/9's ascending nighttime passes have historically been **rarely used compared to daytime acquisitions**, even as special-request tasking has grown for wildfires and volcanoes. While USGS does not publish a day-vs-night breakdown of user downloads, two independent public ecosystem proxies confirm how severely underutilized nighttime Landsat is relative to its `2.61%` share of the archive (`126,980` of `4,867,975` Landsat 8/9 scenes):
+
+- **Scientific Literature (OpenAlex Title & Abstract Audit):** Out of **`26,705` peer-reviewed works** mentioning `"Landsat 8"` in their title or abstract (including **`3,313`** studying thermal bands), only **`28` works (`0.10%`)** explicitly center on `"nighttime Landsat"`, `"night-time Landsat"`, or `"nocturnal Landsat"`—roughly **`25×` below archive supply parity (`2.61%`)**, even though nighttime Earth observation as a field is huge (`9,010` works referencing `VIIRS` nighttime/Black Marble data).
+- **Open-Source Code & Cloud Pipelines (GitHub Code Search Audit):** Across public Google Earth Engine scripts for Landsat 8 Collection 2, **`6,368` files** query `"LANDSAT/LC08/C02/T1_L2"` (`0` nighttime scenes) and **`1,546` files** query `"LANDSAT/LC08/C02/T1_TOA"` (which excludes `98.95%` of nighttime passes). Only **`254` files** even touch `"LANDSAT/LC08/C02/T2"` (where `125,643` nighttime scenes live), and just **`56` files (`0.69%` of those `8,168` GEE Collection 2 references)** combine `"LANDSAT/LC08/C02/T2"` with `"SUN_ELEVATION"`—with only **`82` files** globally pairing STAC `"landsat-c2l1"` with `"sun_elevation"`.
+
 ### Why Replacing the ~1 GB Blind Download With In-Browser Viewing Changes Everything
 
 Removing the friction between **catalog query → calibrated visual inspection** shifts nighttime Landsat from an obscure specialist pipeline into an everyday analytical layer:
