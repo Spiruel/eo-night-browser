@@ -318,11 +318,15 @@ export async function searchLandsatScenes(
     const hasWrsFilter = Boolean(filters.wrsPath.trim() || filters.wrsRow.trim());
 
     if ((!data.features || data.features.length === 0) && !hasWrsFilter) {
+      const spanW = normBbox[2] - normBbox[0];
+      const spanH = normBbox[3] - normBbox[1];
+      const halfExpandW = Math.max(spanW / 2 + 1.5, 2.2);
+      const halfExpandH = Math.max(spanH / 2 + 1.2, 1.8);
       const regionalBbox: [number, number, number, number] = [
-        Math.max(-180, centerLng - 1.8),
-        Math.max(-85, centerLat - 1.5),
-        Math.min(180, centerLng + 1.8),
-        Math.min(85, centerLat + 1.5),
+        Math.max(-180, centerLng - halfExpandW),
+        Math.max(-85, centerLat - halfExpandH),
+        Math.min(180, centerLng + halfExpandW),
+        Math.min(85, centerLat + halfExpandH),
       ];
       data = await postStacSearchWithRetry({
         ...body,
