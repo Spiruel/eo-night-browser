@@ -18,8 +18,14 @@ Because CFMask cloud detection cannot score optical reflectance in total darknes
 - Any search UI with a default `Cloud Cover < 20%` slider either silently filters out every nighttime pass or treats `-1` inconsistently.
 - Even on USGS’s own STAC API (`landsatlook.usgs.gov`), requesting dynamic preview tiles (`/dynamic-tiler/scenes/{id}/tiles/...`) for nighttime items returns **`HTTP 500 {"detail":"'eo:cloud_cover'"}`**, while direct `https://landsatlook.usgs.gov/data/...` GeoTIFF links redirect (`302`) behind USGS ERS login.
 
-### 3. Pitch-Black RGB Thumbnails & Uncalibrated 16-Bit Thermal Grids
-Standard true-color (`B4-B3-B2`) composites are completely dark after sunset, making browse galleries look broken. Meanwhile, `B10` and `B11` ship as raw 16-bit Level-1 Digital Numbers (`DN`). Without parsing each scene’s `_MTL.json` radiometric multipliers and Planck constants (`K1`, `K2`) and applying per-scene dynamic percentile stretching (`P2–P98`), a volcanic eruption or nighttime wildfire renders as a flat gray rectangle.
+### 3. EarthExplorer’s Solid-Black Browse Overlays & the ~1 GB Blind Download Lottery
+To be completely accurate: **you *can* search nighttime scenes in [USGS EarthExplorer](https://earthexplorer.usgs.gov/)** if you know to log in, pick *Landsat Collection 2 Level-1*, open *Additional Criteria*, and flip *Day/Night Indicator* to **Night**. EarthExplorer will list footprints and offer a **"Show Browse Overlay"** button.
+
+The catch is what appears when you click it: Collection 2 `oli-tirs` scenes only ship optical RGB browse JPEGs (`_thumb_small.jpeg` and the `1024×1024` `_thumb_large.jpeg` overlay)—there is no pre-rendered thermal quicklook. Even for a roaring **`103.5 °C` peak firestorm** (`LC09_L1GT_061215_20260724_20260724_02_T2`), the **Nova Kakhovka depot strike** (`LC08_L1GT_039216_20220711_20220722_02_T2`), or **Kīlauea’s active lava lake** (`LC09_L1GT_166197_20261113_20261113_02_T2`), the official `~9.7 KB` `1024×1024` `_thumb_large.jpeg` browse overlay is a completely featureless, dark charcoal-black tilted square.
+
+Combined with `CLOUD_COVER = -1` (meaning cloud percentages are unknown at night), analysts in EarthExplorer face a **~1 GB blind download lottery**:
+- You have **zero visual way in EarthExplorer** to tell whether a nighttime scene is crystal clear or 100% covered by thick cloud—or whether any wildfire/thermal hotspot is even visible.
+- To check a single pass, you must log in, download the **~1 GB Level-1 archive bundle** (or `~65–130 MB` full-resolution 16-bit GeoTIFF bands), open desktop GIS or write Python code, parse each scene’s `_MTL.json` radiometric multipliers and Planck constants (`K1`, `K2`), and apply `P2–P98` stretching—often only to discover after downloading gigabytes of scenes that your target was obscured under cloud.
 
 ### 4. Sentinel-2 Can’t Help Here Either
 Could Sentinel-2 fill the gap? An audit of the global Sentinel-2 STAC archive confirms two hard physics and mission limits: Sentinel-2’s MSI payload has **no thermal infrared bands**, and ESA acquires imagery solely on daytime descending orbits (`view:sun_elevation < 0°` returns only 28 dark-current calibration test frames captured on `2017-06-26` over the Southern Ocean). **Landsat 8 & 9 OLI/TIRS remain the only open global `30 m–100 m` archive capturing Earth’s night side.**
@@ -35,21 +41,21 @@ Public [USGS Landsat Project Statistics](https://www.usgs.gov/landsat-missions/l
 | **Total `landsat-c2l1` scenes indexed** | `4,740,995` (97.39%) | `126,980` (2.61%) *(204,961 all missions)* | Baseline (`100%` of night) |
 | **Available as Level-2 (`landsat-c2l2-sr` / `-st`)** | `4,193,701` (**88.46%**) | **`0`** (**0.00%**) | **0% — completely invisible in L2 portals** |
 | **Pass Tier-1 geometric filter (`T1`)** | `3,017,008` (**63.64%**) | **`1,323`** (**1.04%**) | **1.04% — 98.95% (`125,643`) stranded in Tier 2 (`L1GT`)** |
-| **Interactive dynamic tile / visual preview** | Full RGB & ST tiles + quicklooks | **`HTTP 500`** on `/dynamic-tiler` + black RGB JPEG | **Requires ~1 GB blind download** without NightSight |
+| **Visual preview before downloading** | True-color JPEG + dynamic tiles | **~9.7 KB solid-black RGB JPEG** + `HTTP 500` tiler | **~1 GB blind download lottery** without NightSight |
 
 Look closely at what that **rate-adjusted funnel** means:
 
 - Even **per acquired scene**, a daytime pass is **`61×` more likely** (`63.64%` vs `1.04%`) to pass a standard `Tier 1` filter (such as Google Earth Engine `T1_L2` / `T1_TOA` or default STAC `T1` queries) because optical Ground Control Points (`GCPs`) cannot be correlated in total darkness—relegating **`98.95%`** of all nighttime Landsat 8/9 captures to `Tier 2 (L1GT)`.
 - In Level-2-first browsers (Planetary Computer `landsat-c2-l2`, Earth Search, standard web portals), visibility drops to **literally zero (`0` vs `4,193,701`)**.
-- And for the minority of researchers who manually switch to `landsat-c2l1` + `Tier 2` in EarthExplorer, pitch-black thumbnails (`thumb_small.jpeg`) and broken dynamic tiles force a **~1 GB blind bulk download** and custom local Python/`_MTL.json` calibration just to inspect whether a volcano, wildfire, or industrial site was cloud-free that night.
+- And in EarthExplorer—where nighttime scenes *can* be queried under `landsat-c2l1` + *Additional Criteria → Day/Night = Night*—the combination of `CLOUD_COVER = -1` and solid-black optical browse overlays forces a **~1 GB blind download + local GIS calibration** just to see whether a pass was cloudy or clear.
 
-### Why Making Nighttime Viewable in the Browser Changes Everything
+### Why Replacing the ~1 GB Blind Download With In-Browser Viewing Changes Everything
 
 Removing the friction between **catalog query → calibrated visual inspection** shifts nighttime Landsat from an obscure specialist pipeline into an everyday analytical layer:
 
-1. **`~600×` Smaller Time-to-First-Look (`1.65 MB` vs `~1 GB`):** Analysts can pan across a wildfire perimeter, offshore platform, or power plant and inspect calibrated Brightness Temperature (**°C / K**) and `SWIR` hotspots in ~1 second before deciding which full-resolution COGs or GeoTIFF crops to download.
+1. **`~600×` Smaller Time-to-First-Look (`~1.65 MB` vs a `~1 GB` Blind Download):** Analysts can pan across a wildfire perimeter, offshore platform, or power plant, immediately see clouds vs. thermal hotspots calibrated to **°C / K**, and decide in ~1 second whether a pass is even worth exporting—ending the blind-download lottery.
 2. **Instant Discovery of the Stranded 98.95% `Tier 2` Archive:** Searching `landsat-c2l1` (`2013–2026`, T1 + T2, zero cloud-cover gate) automatically surfaces the **`126,980`** Landsat 8/9 nighttime scenes that mainstream filters drop by default.
-3. **Side-by-Side Context Instead of Isolated Swaths:** Pairing `100 m` TIRS (smoothed via `4×4` Catmull-Rom bicubic upsampling) and `30 m` SWIR directly with a synchronized daytime Esri or Landsat split-curtain turns black nighttime raster footprints into immediately interpretable physical maps—lowering the barrier for journalists, firefighters, atmospheric/urban researchers, and OSINT analysts alike.
+3. **Side-by-Side Context Instead of Isolated Black Boxes:** Pairing `100 m` TIRS (smoothed via `4×4` Catmull-Rom bicubic upsampling) and `30 m` SWIR directly with a synchronized daytime Esri or Landsat split-curtain turns opaque Level-1 archives into immediately readable physical maps for journalists, firefighters, researchers, and OSINT analysts.
 
 ---
 
