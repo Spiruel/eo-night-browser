@@ -1,54 +1,89 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
-  Search,
-  ListFilter,
-  Sliders,
-  Moon,
-  Sun,
-  Compass,
+  ArrowLeft,
+  ArrowLeftRight,
+  ArrowDown,
+  ArrowUp,
+  Bookmark,
+  BookmarkCheck,
+  BookmarkPlus,
   Calendar,
-  MapPin,
-  Eye,
-  SplitSquareHorizontal,
-  Maximize2,
-  Wand2,
-  Flame,
-  Thermometer,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
   Crop,
-  X,
+  Crosshair,
+  Eye,
+  EyeOff,
+  Flame,
+  Globe2,
+  Layers,
+  Maximize2,
+  Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  Pause,
+  Play,
+  RotateCcw,
+  Search,
+  SlidersHorizontal,
+  Sparkles,
+  Sun,
+  Thermometer,
+  Trash2,
+  Wand2,
   AlertTriangle,
+  X,
 } from 'lucide-react';
 import type {
   BandKey,
   ColormapName,
+  CompareMode,
+  CompareQueueItem,
   CustomMathConfig,
+  JuxtaposeMode,
   OrbitMode,
   RasterStats,
+  SavedPin,
   SearchFilters,
+  SearchSubTab,
+  SidebarTabId,
   StacItem,
   ThresholdMaskConfig,
   VisualizationPresetId,
 } from '../types/landsat';
 import { BAND_METADATA, VISUALIZATION_PRESETS } from '../constants/basemaps';
-import { NIGHTTIME_HOTSPOTS, type NighttimeHotspot } from '../constants/hotspots';
+import {
+  HIGHLIGHT_PINS,
+  NIGHTTIME_THEMES,
+  type HighlightPin,
+  type ThemeId,
+} from '../constants/highlights';
 import { COLORMAP_LABELS, getColormapCssGradient } from '../utils/colormaps';
 import { getBrowseThumbnailProxyUrl } from '../services/stacService';
+import { HighlightPinCard } from './HighlightPinCard';
 import { HistogramChart } from './HistogramChart';
-
-export type SidebarTab = 'discover' | 'results' | 'visualize';
 
 interface SidebarProps {
   collapsed: boolean;
   onToggleCollapse: () => void;
-  activeTab: SidebarTab;
-  onChangeTab: (tab: SidebarTab) => void;
+  activeTab: SidebarTabId;
+  onChangeTab: (tab: SidebarTabId) => void;
+  searchSubTab: SearchSubTab;
+  onChangeSearchSubTab: (sub: SearchSubTab) => void;
+  displayingResults: boolean;
+  onChangeDisplayingResults: (show: boolean) => void;
+  selectedThemeId: ThemeId;
+  onChangeThemeId: (id: ThemeId) => void;
   filters: SearchFilters;
-  onChangeFilters: (next: SearchFilters) => void;
+  onChangeFilters: (f: SearchFilters) => void;
   onSearchMapView: () => void;
-  onSelectHotspot: (hs: NighttimeHotspot) => void;
-  onOpenCaseStudy: () => void;
+  onSelectHighlight: (h: HighlightPin) => void;
+  onZoomToHighlight: (h: HighlightPin) => void;
+  onAddHighlightToCompare: (h: HighlightPin) => void;
+  activeHighlightId: string | null;
+  loadingStatus: string | null;
+  renderError: string | null;
   searching: boolean;
   searchError: string | null;
   totalMatched: number | null;
@@ -57,9 +92,15 @@ interface SidebarProps {
   activeScene: StacItem | null;
   compareScene: StacItem | null;
   onSelectScene: (item: StacItem) => void;
-  onCompareWithScene: (item: StacItem) => void;
+  onAddSceneToCompare: (item: StacItem) => void;
   onZoomToScene: (item: StacItem) => void;
-  // Visualize props
+  onStepSceneDate: (direction: -1 | 1) => void;
+  canStepPrev: boolean;
+  canStepNext: boolean;
+  showEffects: boolean;
+  onToggleShowEffects: (show?: boolean) => void;
+  showImageryLayer: boolean;
+  onToggleImageryLayer: () => void;
   preset: VisualizationPresetId;
   onChangePreset: (p: VisualizationPresetId) => void;
   colormap: ColormapName;
@@ -73,14 +114,51 @@ interface SidebarProps {
   opacity: number;
   onChangeOpacity: (o: number) => void;
   thresholdMask: ThresholdMaskConfig;
-  onChangeThresholdMask: (next: ThresholdMaskConfig) => void;
+  onChangeThresholdMask: (t: ThresholdMaskConfig) => void;
   customMath: CustomMathConfig;
-  onChangeCustomMath: (next: CustomMathConfig) => void;
+  onChangeCustomMath: (c: CustomMathConfig) => void;
   stats: RasterStats | null;
   drawingAoi: boolean;
   onToggleDrawAoi: () => void;
   aoiBbox: [number, number, number, number] | null;
   onClearAoi: () => void;
+  // Compare tab (EO Browser ComparePanel.jsx alignment)
+  swipeEnabled: boolean;
+  onToggleSwipe: () => void;
+  compareMode: CompareMode;
+  onChangeCompareMode: (mode: CompareMode) => void;
+  compareOpacity: number;
+  onChangeCompareOpacity: (op: number) => void;
+  swipePct: number;
+  onChangeSwipePct: (pct: number) => void;
+  autoSweep: boolean;
+  onToggleAutoSweep: () => void;
+  juxtaposeMode: JuxtaposeMode;
+  onChangeJuxtaposeMode: (mode: JuxtaposeMode) => void;
+  daytimeCandidates: StacItem[];
+  onSelectCompareScene: (item: StacItem) => void;
+  comparePreset: VisualizationPresetId;
+  onChangeComparePreset: (p: VisualizationPresetId) => void;
+  onAutoFindDaytime: () => void;
+  findingDaytime: boolean;
+  compareLoading: boolean;
+  compareQueue: CompareQueueItem[];
+  onMoveCompareItem: (id: string, delta: -1 | 1) => void;
+  onRemoveCompareItem: (id: string) => void;
+  onClearCompareQueue: () => void;
+  onAddActiveSceneToCompare: () => void;
+  onAddEsriDayToCompare: () => void;
+  onAddAllPinsToCompare: () => void;
+  // Pins tab (EO Browser PinPanel.jsx alignment)
+  savedPins: SavedPin[];
+  isActiveScenePinned: boolean;
+  onSaveCurrentPin: () => void;
+  onSelectPin: (pin: SavedPin) => void;
+  onZoomToPin: (pin: SavedPin) => void;
+  onAddPinToCompare: (pin: SavedPin) => void;
+  onRemovePin: (id: string) => void;
+  onRenamePin: (id: string, title: string) => void;
+  onClearPins: () => void;
 }
 
 const BAND_OPTIONS: BandKey[] = [
@@ -100,6 +178,7 @@ const PRESET_ORDER: VisualizationPresetId[] = [
   'split-window',
   'swir-fire',
   'swir-thermal-fusion',
+  'true-color',
   'custom-math',
 ];
 
@@ -108,11 +187,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleCollapse,
   activeTab,
   onChangeTab,
+  searchSubTab,
+  onChangeSearchSubTab,
+  displayingResults,
+  onChangeDisplayingResults,
+  selectedThemeId,
+  onChangeThemeId,
   filters,
   onChangeFilters,
   onSearchMapView,
-  onSelectHotspot,
-  onOpenCaseStudy,
+  onSelectHighlight,
+  onZoomToHighlight,
+  onAddHighlightToCompare,
+  activeHighlightId,
+  loadingStatus,
+  renderError,
   searching,
   searchError,
   totalMatched,
@@ -121,8 +210,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeScene,
   compareScene,
   onSelectScene,
-  onCompareWithScene,
+  onAddSceneToCompare,
   onZoomToScene,
+  onStepSceneDate,
+  canStepPrev,
+  canStepNext,
+  showEffects,
+  onToggleShowEffects,
+  showImageryLayer,
+  onToggleImageryLayer,
   preset,
   onChangePreset,
   colormap,
@@ -144,918 +240,1796 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleDrawAoi,
   aoiBbox,
   onClearAoi,
+  swipeEnabled,
+  onToggleSwipe,
+  compareMode,
+  onChangeCompareMode,
+  compareOpacity,
+  onChangeCompareOpacity,
+  swipePct,
+  onChangeSwipePct,
+  autoSweep,
+  onToggleAutoSweep,
+  juxtaposeMode,
+  onChangeJuxtaposeMode,
+  daytimeCandidates,
+  onSelectCompareScene,
+  comparePreset,
+  onChangeComparePreset,
+  onAutoFindDaytime,
+  findingDaytime,
+  compareLoading,
+  compareQueue,
+  onMoveCompareItem,
+  onRemoveCompareItem,
+  onClearCompareQueue,
+  onAddActiveSceneToCompare,
+  onAddEsriDayToCompare,
+  onAddAllPinsToCompare,
+  savedPins,
+  isActiveScenePinned,
+  onSaveCurrentPin,
+  onSelectPin,
+  onZoomToPin,
+  onAddPinToCompare,
+  onRemovePin,
+  onRenamePin,
+  onClearPins,
 }) => {
+  const [pinSavedFlash, setPinSavedFlash] = useState(false);
+
+  const selectedTheme =
+    NIGHTTIME_THEMES.find((t) => t.id === selectedThemeId) ?? NIGHTTIME_THEMES[0];
+
+  const visibleHighlights =
+    selectedThemeId === 'all-nighttime'
+      ? HIGHLIGHT_PINS
+      : HIGHLIGHT_PINS.filter((h) => h.themeId === selectedThemeId);
+
+  const presetMeta = VISUALIZATION_PRESETS[preset];
+  const sliderBounds: [number, number] =
+    preset === 'thermal-b10' || preset === 'thermal-b11'
+      ? [-40, 110]
+      : preset === 'split-window'
+        ? [-10, 15]
+        : preset === 'custom-math' && customMath.mode === 'index'
+          ? [-1, 1]
+          : [0, 65535];
+  const sliderStep =
+    preset === 'thermal-b10' || preset === 'thermal-b11'
+      ? 1
+      : preset === 'split-window'
+        ? 0.2
+        : preset === 'custom-math' && customMath.mode === 'index'
+          ? 0.05
+          : 250;
+
   if (collapsed) {
     return (
-      <div className="absolute top-3 left-3 z-20 flex flex-col gap-1.5 bg-[#0b101d]/95 border border-slate-700/80 rounded-lg p-1.5 shadow-xl backdrop-blur">
+      <div className="absolute top-2.5 left-2.5 z-25 flex flex-col gap-1 bg-[#0b101d]/95 border border-slate-700/80 rounded-lg p-1 shadow-xl backdrop-blur">
         <button
           type="button"
           onClick={onToggleCollapse}
-          title="Expand EO Browser Panel"
-          className="p-2 rounded-md hover:bg-slate-800 text-slate-200 transition cursor-pointer"
+          title="Open Sidebar"
+          className="p-2 rounded-md hover:bg-slate-800 text-emerald-400 transition cursor-pointer"
         >
-          <PanelLeftOpen className="w-4 h-4 text-cyan-400" />
+          <PanelLeftOpen className="w-4 h-4" />
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            onToggleCollapse();
-            onChangeTab('discover');
-          }}
-          title="Discover & Search"
-          className={`p-2 rounded-md transition cursor-pointer ${
-            activeTab === 'discover' ? 'bg-cyan-500/20 text-cyan-300' : 'text-slate-400 hover:bg-slate-800'
-          }`}
-        >
-          <Search className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            onToggleCollapse();
-            onChangeTab('results');
-          }}
-          title="Results"
-          className={`p-2 rounded-md transition cursor-pointer ${
-            activeTab === 'results' ? 'bg-cyan-500/20 text-cyan-300' : 'text-slate-400 hover:bg-slate-800'
-          }`}
-        >
-          <ListFilter className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            onToggleCollapse();
-            onChangeTab('visualize');
-          }}
-          title="Visualize & Calibrate"
-          className={`p-2 rounded-md transition cursor-pointer ${
-            activeTab === 'visualize' ? 'bg-cyan-500/20 text-cyan-300' : 'text-slate-400 hover:bg-slate-800'
-          }`}
-        >
-          <Sliders className="w-4 h-4" />
-        </button>
+        {(
+          [
+            { id: 'search', label: 'Search', icon: Search },
+            { id: 'visualize', label: 'Visualize', icon: Layers },
+            { id: 'compare', label: 'Compare', icon: ArrowLeftRight },
+            { id: 'pins', label: 'Pins', icon: Bookmark },
+          ] as { id: SidebarTabId; label: string; icon: React.ElementType }[]
+        ).map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => {
+              onToggleCollapse();
+              onChangeTab(id);
+            }}
+            title={label}
+            className={`p-2 rounded-md transition cursor-pointer ${
+              activeTab === id
+                ? 'bg-emerald-500/20 text-emerald-300'
+                : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100'
+            }`}
+          >
+            <Icon className="w-4 h-4" />
+          </button>
+        ))}
       </div>
     );
   }
 
-  const presetMeta = VISUALIZATION_PRESETS[preset];
-  const sliderBounds: [number, number] =
-    preset === 'thermal-b10' || preset === 'thermal-b11' || preset === 'swir-thermal-fusion'
-      ? [-60, 120]
-      : preset === 'split-window'
-        ? [-15, 20]
-        : preset === 'custom-math' && customMath.mode === 'index'
-          ? [-1, 1]
-          : [0, 65535];
-
-  const sliderStep =
-    preset === 'custom-math' && customMath.mode === 'index'
-      ? 0.02
-      : preset === 'swir-fire' ||
-          preset === 'true-color' ||
-          (preset === 'custom-math' && customMath.mode === 'rgb')
-        ? 100
-        : 0.5;
-
   return (
-    <aside className="w-[375px] shrink-0 h-full bg-[#0b101d] border-r border-slate-800/90 flex flex-col z-20 shadow-2xl">
-      {/* EO Browser 3-Tab Header */}
-      <div className="flex items-center border-b border-slate-800 bg-[#080c16] px-2 pt-2 gap-1">
-        <button
-          type="button"
-          onClick={() => onChangeTab('discover')}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2 text-xs font-semibold rounded-t-md border-b-2 transition cursor-pointer ${
-            activeTab === 'discover'
-              ? 'border-cyan-400 text-cyan-300 bg-[#0b101d]'
-              : 'border-transparent text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <Search className="w-3.5 h-3.5" />
-          <span>Discover</span>
-        </button>
+    <aside className="w-[380px] shrink-0 h-full bg-[#0e141f] border-r border-slate-800 flex flex-col z-20 select-none">
+      {/* Compact Copernicus EO Browser Left-Sidebar Brand Header */}
+      <div className="px-3 py-2.5 bg-[#0a0f18] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-7 h-7 rounded-md bg-gradient-to-br from-emerald-500/20 via-amber-500/20 to-orange-600/25 border border-emerald-500/40 flex items-center justify-center shrink-0">
+            <Flame className="w-4 h-4 text-amber-400" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm font-bold tracking-tight text-white">
+                NIGHTSIGHT
+              </span>
+              <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                Landsat C2 L1
+              </span>
+            </div>
+            <div className="text-[10px] text-slate-400 truncate">
+              Nighttime Thermal &amp; SWIR Browser
+            </div>
+          </div>
+        </div>
 
-        <button
-          type="button"
-          onClick={() => onChangeTab('results')}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2 text-xs font-semibold rounded-t-md border-b-2 transition cursor-pointer ${
-            activeTab === 'results'
-              ? 'border-cyan-400 text-cyan-300 bg-[#0b101d]'
-              : 'border-transparent text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <ListFilter className="w-3.5 h-3.5" />
-          <span>Results</span>
-          {results.length > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-800 text-cyan-300 font-mono">
-              {results.length}
-            </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {loadingStatus && (
+            <div
+              title={loadingStatus}
+              className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-mono max-w-[130px]"
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping shrink-0" />
+              <span className="truncate">{loadingStatus}</span>
+            </div>
           )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onChangeTab('visualize')}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-2 text-xs font-semibold rounded-t-md border-b-2 transition cursor-pointer ${
-            activeTab === 'visualize'
-              ? 'border-orange-400 text-orange-300 bg-[#0b101d]'
-              : 'border-transparent text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <Sliders className="w-3.5 h-3.5" />
-          <span>Visualize</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onToggleCollapse}
-          title="Collapse Panel"
-          className="p-1.5 mb-1 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded transition cursor-pointer"
-        >
-          <PanelLeftClose className="w-4 h-4" />
-        </button>
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            title="Collapse sidebar"
+            className="p-1.5 rounded-md hover:bg-slate-800 text-slate-400 hover:text-white transition cursor-pointer"
+          >
+            <PanelLeftClose className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
-      {/* Tab Body */}
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
-        {/* ==================== TAB 1: DISCOVER ==================== */}
-        {activeTab === 'discover' && (
-          <>
-            {/* Featured 2026 Case Study Banner */}
+      {/* Primary EO Browser 4-Tab Bar: Search | Visualize | Compare | Pins */}
+      <div className="grid grid-cols-4 bg-[#0b1019] border-b border-slate-800 text-[11px] font-semibold shrink-0">
+        {(
+          [
+            { id: 'search', label: 'Search', icon: Search },
+            { id: 'visualize', label: 'Visualize', icon: Layers },
+            {
+              id: 'compare',
+              label: 'Compare',
+              icon: ArrowLeftRight,
+              badge: compareQueue.length,
+            },
+            {
+              id: 'pins',
+              label: 'Pins',
+              icon: Bookmark,
+              badge: savedPins.length,
+            },
+          ] as {
+            id: SidebarTabId;
+            label: string;
+            icon: React.ElementType;
+            badge?: number;
+          }[]
+        ).map(({ id, label, icon: Icon, badge }) => {
+          const active = activeTab === id;
+          return (
             <button
+              key={id}
               type="button"
-              onClick={onOpenCaseStudy}
-              className="w-full text-left rounded-lg bg-gradient-to-r from-rose-950/70 via-orange-950/40 to-slate-900 border border-rose-500/45 hover:border-rose-400 p-3 transition cursor-pointer group"
+              onClick={() => onChangeTab(id)}
+              className={`py-2.5 px-1.5 flex items-center justify-center gap-1.5 border-b-2 transition cursor-pointer ${
+                active
+                  ? 'border-emerald-400 text-emerald-300 bg-[#131b29]'
+                  : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-900/50'
+              }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-rose-300">
-                  <Flame className="w-3.5 h-3.5 text-rose-400 group-hover:scale-110 transition-transform" />
-                  2026 Case Study
-                </span>
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-500/30">
-                  103.5 °C • 65,535 DN
-                </span>
-              </div>
-              <div className="text-xs font-bold text-white mt-1">
-                Bordeaux / Médoc Nighttime Wildfire (July 2026)
-              </div>
-              <p className="text-[11px] text-slate-300 mt-0.5 leading-snug">
-                4-stage timeline: Pre-fire baseline, Jul 24 L9 peak firestorm, Aug 07 daytime burn
-                scar swipe, &amp; Aug 1 containment.
-              </p>
-            </button>
-
-            <div className="rounded-lg bg-gradient-to-br from-slate-900 to-[#0e1526] border border-slate-800 p-3 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
-                  <Moon className="w-3.5 h-3.5" />
-                  Orbit &amp; Sun Elevation
-                </span>
-                <span className="text-[10px] font-mono text-slate-400">Collection 2 L1</span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-1.5">
-                {(
-                  [
-                    { id: 'night-only', label: 'Night Only (<0°)', icon: Moon },
-                    { id: 'twilight-and-night', label: 'Night + Twilight', icon: Compass },
-                    { id: 'day-only', label: 'Daytime (>15°)', icon: Sun },
-                    { id: 'all', label: 'All Passes', icon: Eye },
-                  ] as { id: OrbitMode; label: string; icon: React.ElementType }[]
-                ).map(({ id, label, icon: Icon }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => onChangeFilters({ ...filters, orbitMode: id })}
-                    className={`flex items-center gap-1.5 px-2.5 py-2 rounded-md text-[11px] font-medium border transition cursor-pointer ${
-                      filters.orbitMode === id
-                        ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-100'
-                        : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                    }`}
-                  >
-                    <Icon className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">{label}</span>
-                  </button>
-                ))}
-              </div>
-
-              {filters.orbitMode === 'night-only' && (
-                <div className="pt-1">
-                  <div className="flex justify-between text-[11px] mb-1">
-                    <span className="text-slate-400">Max Sun Elevation</span>
-                    <span className="font-mono text-amber-300">{filters.maxSunElevation}°</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={-70}
-                    max={0}
-                    step={5}
-                    value={filters.maxSunElevation}
-                    onChange={(e) =>
-                      onChangeFilters({ ...filters, maxSunElevation: Number(e.target.value) })
-                    }
-                    className="w-full accent-amber-400 cursor-pointer"
-                  />
-                </div>
-              )}
-            </div>
-
-            {/* Date Range & Platforms */}
-            <div className="rounded-lg bg-slate-900/60 border border-slate-800 p-3 space-y-3">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-cyan-400" />
-                Acquisition Window &amp; Sensors
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">From</label>
-                  <input
-                    type="date"
-                    value={filters.startDate}
-                    onChange={(e) => onChangeFilters({ ...filters, startDate: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-700/80 rounded px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-cyan-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">To</label>
-                  <input
-                    type="date"
-                    value={filters.endDate}
-                    onChange={(e) => onChangeFilters({ ...filters, endDate: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-700/80 rounded px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-cyan-500"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3 pt-0.5">
-                {(['LANDSAT_9', 'LANDSAT_8'] as const).map((plat) => {
-                  const checked = filters.platforms.includes(plat);
-                  return (
-                    <label
-                      key={plat}
-                      className="flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) => {
-                          const next = e.target.checked
-                            ? [...filters.platforms, plat]
-                            : filters.platforms.filter((p) => p !== plat);
-                          onChangeFilters({ ...filters, platforms: next });
-                        }}
-                        className="rounded border-slate-600 bg-slate-950 accent-cyan-400"
-                      />
-                      <span>{plat === 'LANDSAT_9' ? 'Landsat 9 (TIRS-2)' : 'Landsat 8 (TIRS)'}</span>
-                    </label>
-                  );
-                })}
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">
-                    WRS-2 Path (opt.)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 166"
-                    value={filters.wrsPath}
-                    onChange={(e) => onChangeFilters({ ...filters, wrsPath: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-700/80 rounded px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-cyan-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] text-slate-400 mb-1">
-                    WRS-2 Row (opt. 123–245)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 197"
-                    value={filters.wrsRow}
-                    onChange={(e) => onChangeFilters({ ...filters, wrsRow: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-700/80 rounded px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-cyan-500"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={onSearchMapView}
-              disabled={searching}
-              className="w-full py-2.5 px-4 rounded-lg bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 disabled:opacity-50 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-lg shadow-cyan-900/40 transition cursor-pointer"
-            >
-              <Search className="w-4 h-4" />
-              <span>{searching ? 'Searching USGS STAC…' : 'Search Current Map View'}</span>
-            </button>
-
-            {searchError && (
-              <div className="p-2.5 rounded-lg bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
-                <span>{searchError}</span>
-              </div>
-            )}
-
-            {/* Quick-Jump Hotspots inside Discover */}
-            <div className="space-y-2 pt-1">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                  <Flame className="w-3.5 h-3.5 text-orange-400" />
-                  Nighttime Hotspots Gallery
-                </span>
-                <span className="text-[10px] text-slate-500">1-Click Jump</span>
-              </div>
-              <div className="space-y-1.5">
-                {NIGHTTIME_HOTSPOTS.map((hs) => (
-                  <button
-                    key={hs.id}
-                    type="button"
-                    onClick={() => onSelectHotspot(hs)}
-                    className="w-full text-left p-2.5 rounded-lg bg-slate-900/60 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-700 transition flex items-start gap-2.5 cursor-pointer group"
-                  >
-                    <MapPin
-                      className="w-4 h-4 shrink-0 mt-0.5 transition-transform group-hover:scale-110"
-                      style={{ color: hs.accentColor }}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-slate-100 truncate">
-                          {hs.name}
-                        </span>
-                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 shrink-0">
-                          {hs.tag}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-400 mt-0.5 line-clamp-2">
-                        {hs.description}
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </>
-        )}
-
-        {/* ==================== TAB 2: RESULTS ==================== */}
-        {activeTab === 'results' && (
-          <div className="space-y-2.5">
-            <div className="flex items-center justify-between bg-slate-900/70 border border-slate-800 rounded-lg px-3 py-2">
-              <div className="text-xs text-slate-300">
-                Showing <span className="font-mono font-semibold text-cyan-300">{results.length}</span>
-                {totalMatched !== null && (
-                  <span className="text-slate-400"> of {totalMatched.toLocaleString()}</span>
-                )}{' '}
-                scenes
-              </div>
-              <button
-                type="button"
-                onClick={onSearchMapView}
-                disabled={searching}
-                className="text-[11px] font-medium text-cyan-400 hover:text-cyan-300 cursor-pointer"
-              >
-                {searching ? 'Refreshing…' : 'Refresh View'}
-              </button>
-            </div>
-
-            {results.length === 0 ? (
-              <div className="p-6 text-center rounded-lg border border-dashed border-slate-800 text-xs text-slate-400 space-y-2">
-                <p>No Landsat scenes loaded for this extent yet.</p>
-                <button
-                  type="button"
-                  onClick={onSearchMapView}
-                  className="px-3 py-1.5 rounded bg-cyan-600 text-white font-medium cursor-pointer"
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span>{label}</span>
+              {badge !== undefined && badge > 0 && (
+                <span
+                  className={`text-[9px] font-mono px-1 rounded-full ${
+                    active
+                      ? 'bg-emerald-500/25 text-emerald-200'
+                      : 'bg-slate-800 text-slate-300'
+                  }`}
                 >
-                  Search Current Map View
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {results.map((item) => {
-                  const isActive = activeScene?.id === item.id;
-                  const isCompare = compareScene?.id === item.id;
-                  const sun = item.properties['view:sun_elevation'];
-                  const isNight = sun < 0;
-                  const dt = new Date(item.properties.datetime);
-                  const dateStr = dt.toISOString().slice(0, 10);
-                  const timeStr = dt.toISOString().slice(11, 16) + 'Z';
-                  const thumbUrl = getBrowseThumbnailProxyUrl(item, false);
-                  const satShort = item.properties.platform === 'LANDSAT_9' ? 'L9' : 'L8';
-                  const pathRow = `${item.properties['landsat:wrs_path'] ?? '--'}/${
-                    item.properties['landsat:wrs_row'] ?? '--'
-                  }`;
+                  {badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
 
-                  return (
-                    <div
-                      key={item.id}
-                      className={`rounded-lg border p-2.5 transition ${
-                        isActive
-                          ? 'bg-cyan-950/35 border-cyan-500/70 shadow-lg shadow-cyan-950/30'
-                          : isCompare
-                            ? 'bg-violet-950/30 border-violet-500/60'
-                            : 'bg-slate-900/60 border-slate-800 hover:border-slate-700'
-                      }`}
+      {renderError && (
+        <div className="mx-3 mt-2.5 p-2 rounded-md bg-rose-950/70 border border-rose-500/40 text-rose-200 text-[11px] flex items-start gap-2">
+          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-400" />
+          <span className="leading-snug">{renderError}</span>
+        </div>
+      )}
+
+      {/* ==================== TAB BODY ==================== */}
+      <div className="flex-1 overflow-y-auto">
+        {/* ==================== 1. SEARCH TAB ==================== */}
+        {activeTab === 'search' && (
+          <div className="p-3 space-y-3">
+            {displayingResults ? (
+              /* Copernicus Results.jsx view */
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => onChangeDisplayingResults(false)}
+                    className="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-[11px] font-medium text-emerald-300 transition cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Back to search</span>
+                  </button>
+                  <span className="text-[11px] text-slate-400 font-mono">
+                    Showing {results.length}
+                    {totalMatched !== null && totalMatched > results.length
+                      ? ` / ${totalMatched}`
+                      : ''}{' '}
+                    results
+                  </span>
+                </div>
+
+                {results.length === 0 ? (
+                  <div className="p-5 rounded-lg bg-slate-900/60 border border-slate-800 text-center space-y-2">
+                    <p className="text-xs text-slate-300">
+                      No scenes matched your current viewport &amp; filters.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => onChangeDisplayingResults(false)}
+                      className="text-xs text-emerald-400 hover:underline cursor-pointer"
                     >
-                      <div className="flex gap-2.5">
-                        {/* Browse Thumbnail */}
-                        <div className="relative w-16 h-16 rounded bg-slate-950 border border-slate-800 shrink-0 overflow-hidden flex items-center justify-center">
-                          {renderedThumbs[item.id] ? (
-                            <img
-                              src={renderedThumbs[item.id]}
-                              alt={item.id}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : thumbUrl ? (
-                            <>
-                              <img
-                                src={thumbUrl}
-                                alt={item.id}
-                                loading="lazy"
-                                className="w-full h-full object-cover opacity-75"
-                              />
-                              {isNight && (
-                                <span className="absolute bottom-0.5 right-0.5 text-[8px] font-mono px-1 py-0.2 rounded bg-slate-950/90 text-amber-300 border border-amber-500/30">
-                                  TIRS
-                                </span>
-                              )}
-                            </>
-                          ) : (
-                            <Moon className="w-5 h-5 text-slate-600" />
-                          )}
-                        </div>
+                      Adjust Search Filters
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {results.map((item) => {
+                      const isActive = activeScene?.id === item.id;
+                      const isCompare = compareScene?.id === item.id;
+                      const sun = item.properties['view:sun_elevation'] ?? 0;
+                      const isNight = sun < 0;
+                      const dt = item.properties.datetime;
+                      const dateStr = dt.slice(0, 10);
+                      const timeStr = dt.slice(11, 16) + ' UTC';
+                      const satShort =
+                        item.properties.platform === 'LANDSAT_9' ? 'L9' : 'L8';
+                      const pathRow = `${item.properties['landsat:wrs_path']}/${item.properties['landsat:wrs_row']}`;
+                      const thumbUrl =
+                        renderedThumbs[item.id] ?? getBrowseThumbnailProxyUrl(item);
 
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="text-xs font-semibold text-white">
-                              {dateStr}{' '}
-                              <span className="text-slate-400 font-mono text-[10px]">{timeStr}</span>
-                            </span>
-                            <div className="flex items-center gap-1 shrink-0">
-                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">
-                                {satShort}
-                              </span>
-                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                                {item.properties['landsat:collection_category'] ?? 'T2'}
-                              </span>
+                      return (
+                        <div
+                          key={item.id}
+                          onClick={() => onSelectScene(item)}
+                          className={`rounded-lg border p-2.5 transition cursor-pointer ${
+                            isActive
+                              ? 'bg-emerald-950/35 border-emerald-500/60'
+                              : 'bg-[#121925]/90 border-slate-800 hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="flex gap-2.5">
+                            <div className="w-16 h-16 shrink-0 rounded-md bg-slate-950 border border-slate-800 overflow-hidden flex items-center justify-center relative">
+                              {thumbUrl ? (
+                                <>
+                                  <img
+                                    src={thumbUrl}
+                                    alt={item.id}
+                                    loading="lazy"
+                                    className="w-full h-full object-cover opacity-80"
+                                  />
+                                  {isNight && (
+                                    <span className="absolute bottom-0.5 right-0.5 text-[8px] font-mono px-1 rounded bg-slate-950/90 text-amber-300 border border-amber-500/30">
+                                      TIRS
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                <Moon className="w-5 h-5 text-slate-600" />
+                              )}
+                            </div>
+
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex items-center justify-between gap-1.5">
+                                <span className="text-xs font-semibold text-white">
+                                  {dateStr}{' '}
+                                  <span className="text-slate-400 font-mono text-[10px]">
+                                    {timeStr}
+                                  </span>
+                                </span>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-cyan-300">
+                                    {satShort}
+                                  </span>
+                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                                    {item.properties['landsat:collection_category'] ??
+                                      'T2'}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="font-mono text-[10px] text-slate-400 truncate">
+                                {item.id}
+                              </div>
+
+                              <div className="flex items-center gap-2 text-[10px]">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded font-mono flex items-center gap-1 ${
+                                    isNight
+                                      ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                                      : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
+                                  }`}
+                                >
+                                  {isNight ? 'Night' : 'Day'} {sun.toFixed(1)}°
+                                </span>
+                                <span className="text-slate-400 font-mono">
+                                  WRS {pathRow}
+                                </span>
+                              </div>
                             </div>
                           </div>
 
-                          <div className="font-mono text-[10px] text-slate-400 truncate">
-                            {item.id}
-                          </div>
-
-                          <div className="flex items-center gap-2 text-[10px]">
-                            <span
-                              className={`px-1.5 py-0.5 rounded font-mono flex items-center gap-1 ${
-                                isNight
-                                  ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                                  : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex items-center gap-1.5 mt-2 pt-2 border-t border-slate-800/70"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onSelectScene(item)}
+                              className={`flex-1 py-1 px-2 rounded text-[11px] font-semibold flex items-center justify-center gap-1 transition cursor-pointer ${
+                                isActive
+                                  ? 'bg-emerald-500 text-slate-950'
+                                  : 'bg-slate-800 hover:bg-emerald-600 hover:text-white text-slate-200'
                               }`}
                             >
-                              {isNight ? '🌙' : '☀️'} {sun.toFixed(1)}°
+                              <Eye className="w-3 h-3" />
+                              <span>{isActive ? 'Visualizing' : 'Visualize'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onAddSceneToCompare(item)}
+                              title="Add to Compare"
+                              className={`py-1 px-2 rounded text-[11px] font-medium flex items-center gap-1 border transition cursor-pointer ${
+                                isCompare
+                                  ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                                  : 'bg-slate-900 border-slate-700 hover:border-emerald-400 text-slate-300'
+                              }`}
+                            >
+                              <ArrowLeftRight className="w-3 h-3" />
+                              <span>Compare</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onZoomToScene(item)}
+                              title="Zoom to Scene"
+                              className="p-1.5 rounded bg-slate-900 border border-slate-700 hover:border-slate-500 text-slate-300 transition cursor-pointer"
+                            >
+                              <Maximize2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* Copernicus SearchPanel.jsx: Theme Select + Search | Highlights sub-tabs */
+              <>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <label
+                      htmlFor="nightsight-theme-select"
+                      className="font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5"
+                    >
+                      <Globe2 className="w-3.5 h-3.5 text-emerald-400" />
+                      Theme
+                    </label>
+                    {results.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onChangeDisplayingResults(true)}
+                        className="text-[11px] font-medium text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                      >
+                        Results ({results.length}) →
+                      </button>
+                    )}
+                  </div>
+                  <select
+                    id="nightsight-theme-select"
+                    value={selectedThemeId}
+                    onChange={(e) => {
+                      const nextTheme = e.target.value as ThemeId;
+                      onChangeThemeId(nextTheme);
+                      if (nextTheme !== 'all-nighttime') {
+                        onChangeSearchSubTab('highlights');
+                      }
+                    }}
+                    className="w-full bg-[#121a28] border border-slate-700 rounded-md px-2.5 py-2 text-xs font-medium text-slate-100 focus:outline-none focus:border-emerald-400 cursor-pointer"
+                  >
+                    {NIGHTTIME_THEMES.map((th) => (
+                      <option key={th.id} value={th.id}>
+                        {th.name}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-slate-400 leading-snug">
+                    {selectedTheme.description}
+                  </p>
+                </div>
+
+                {/* Search | Highlights Sub-Tabs (Copernicus SearchPanel.jsx) */}
+                <div className="grid grid-cols-2 rounded-lg bg-[#090d15] p-1 border border-slate-800 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => onChangeSearchSubTab('highlights')}
+                    className={`py-1.5 px-2 rounded-md flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                      searchSubTab === 'highlights'
+                        ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
+                        : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Highlights ({visibleHighlights.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeSearchSubTab('search')}
+                    className={`py-1.5 px-2 rounded-md flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                      searchSubTab === 'search'
+                        ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
+                        : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                    }`}
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                    <span>Search</span>
+                  </button>
+                </div>
+
+                {searchSubTab === 'highlights' ? (
+                  /* Unified Highlight Cards (Copernicus Highlight.jsx) */
+                  <div className="space-y-2">
+                    {visibleHighlights.map((hl) => (
+                      <HighlightPinCard
+                        key={hl.id}
+                        id={hl.id}
+                        title={hl.title}
+                        subtitle={hl.subtitle}
+                        dateStr={hl.dateStr}
+                        preset={hl.preset}
+                        orbitMode={hl.orbitMode}
+                        center={hl.center}
+                        zoom={hl.zoom}
+                        sceneId={hl.sceneId}
+                        telemetry={hl.telemetry}
+                        description={hl.description}
+                        thumbnailUrl={renderedThumbs[hl.sceneId]}
+                        active={
+                          activeHighlightId === hl.id ||
+                          activeScene?.id === hl.sceneId
+                        }
+                        isPinnedCompare={compareQueue.some(
+                          (q) => q.scene?.id === hl.sceneId
+                        )}
+                        onSelect={() => onSelectHighlight(hl)}
+                        onZoomTo={() => onZoomToHighlight(hl)}
+                        onAddToCompare={() => onAddHighlightToCompare(hl)}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  /* Landsat STAC Search Form */
+                  <div className="space-y-3">
+                    <div className="rounded-lg bg-[#121925] border border-slate-800 p-3 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
+                          <Moon className="w-3.5 h-3.5" />
+                          Orbit &amp; Sun Elevation
+                        </span>
+                        <span className="text-[10px] font-mono text-slate-400">
+                          Landsat 8/9
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {(
+                          [
+                            {
+                              id: 'night-only',
+                              label: 'Night Only (<0°)',
+                              icon: Moon,
+                            },
+                            {
+                              id: 'twilight-and-night',
+                              label: 'Night + Twilight',
+                              icon: Compass,
+                            },
+                            {
+                              id: 'day-only',
+                              label: 'Daytime (>15°)',
+                              icon: Sun,
+                            },
+                            { id: 'all', label: 'All Passes', icon: Eye },
+                          ] as {
+                            id: OrbitMode;
+                            label: string;
+                            icon: React.ElementType;
+                          }[]
+                        ).map(({ id, label, icon: Icon }) => (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() =>
+                              onChangeFilters({ ...filters, orbitMode: id })
+                            }
+                            className={`flex items-center gap-1.5 px-2.5 py-2 rounded-md text-[11px] font-medium border transition cursor-pointer ${
+                              filters.orbitMode === id
+                                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-100'
+                                : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            <Icon className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{label}</span>
+                          </button>
+                        ))}
+                      </div>
+
+                      {filters.orbitMode === 'night-only' && (
+                        <div className="pt-1">
+                          <div className="flex justify-between text-[11px] mb-1">
+                            <span className="text-slate-400">
+                              Max Sun Elevation
                             </span>
-                            <span className="text-slate-400 font-mono">
-                              WRS {pathRow} {isNight ? '(Asc)' : '(Desc)'}
+                            <span className="font-mono text-amber-300">
+                              {filters.maxSunElevation}°
                             </span>
                           </div>
+                          <input
+                            type="range"
+                            min={-70}
+                            max={0}
+                            step={5}
+                            value={filters.maxSunElevation}
+                            onChange={(e) =>
+                              onChangeFilters({
+                                ...filters,
+                                maxSunElevation: Number(e.target.value),
+                              })
+                            }
+                            className="w-full accent-amber-400 cursor-pointer"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="rounded-lg bg-[#121925] border border-slate-800 p-3 space-y-3">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-emerald-400" />
+                        Time Range &amp; Sensors
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">
+                            From
+                          </label>
+                          <input
+                            type="date"
+                            value={filters.startDate}
+                            onChange={(e) =>
+                              onChangeFilters({
+                                ...filters,
+                                startDate: e.target.value,
+                              })
+                            }
+                            className="w-full bg-slate-950 border border-slate-700/80 rounded px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-emerald-400"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">
+                            To
+                          </label>
+                          <input
+                            type="date"
+                            value={filters.endDate}
+                            onChange={(e) =>
+                              onChangeFilters({
+                                ...filters,
+                                endDate: e.target.value,
+                              })
+                            }
+                            className="w-full bg-slate-950 border border-slate-700/80 rounded px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-emerald-400"
+                          />
                         </div>
                       </div>
 
-                      {/* Card Actions */}
-                      <div className="flex items-center gap-1.5 mt-2.5 pt-2 border-t border-slate-800/70">
-                        <button
-                          type="button"
-                          onClick={() => onSelectScene(item)}
-                          className={`flex-1 py-1 px-2 rounded text-[11px] font-semibold flex items-center justify-center gap-1 transition cursor-pointer ${
-                            isActive
-                              ? 'bg-cyan-500 text-slate-950'
-                              : 'bg-slate-800 hover:bg-cyan-600 hover:text-white text-slate-200'
-                          }`}
-                        >
-                          <Eye className="w-3 h-3" />
-                          <span>{isActive ? 'Visualizing' : 'Visualize'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onCompareWithScene(item)}
-                          title="Compare this scene on the Right side of Split-Screen Swipe"
-                          className={`py-1 px-2 rounded text-[11px] font-medium flex items-center gap-1 border transition cursor-pointer ${
-                            isCompare
-                              ? 'bg-violet-500/30 border-violet-400 text-violet-200'
-                              : 'bg-slate-900 border-slate-700 hover:border-violet-400 text-slate-300'
-                          }`}
-                        >
-                          <SplitSquareHorizontal className="w-3 h-3" />
-                          <span>Swipe</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onZoomToScene(item)}
-                          title="Zoom Map to Scene Footprint"
-                          className="p-1.5 rounded bg-slate-900 border border-slate-700 hover:border-slate-500 text-slate-300 transition cursor-pointer"
-                        >
-                          <Maximize2 className="w-3 h-3" />
-                        </button>
+                      <div className="flex items-center gap-3">
+                        {(['LANDSAT_9', 'LANDSAT_8'] as const).map((plat) => {
+                          const checked = filters.platforms.includes(plat);
+                          return (
+                            <label
+                              key={plat}
+                              className="flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  const next = e.target.checked
+                                    ? [...filters.platforms, plat]
+                                    : filters.platforms.filter(
+                                        (p) => p !== plat
+                                      );
+                                  onChangeFilters({
+                                    ...filters,
+                                    platforms: next,
+                                  });
+                                }}
+                                className="rounded border-slate-600 bg-slate-950 accent-emerald-400"
+                              />
+                              <span>
+                                {plat === 'LANDSAT_9'
+                                  ? 'Landsat 9 (TIRS-2)'
+                                  : 'Landsat 8 (TIRS)'}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">
+                            WRS-2 Path (opt.)
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. 061"
+                            value={filters.wrsPath}
+                            onChange={(e) =>
+                              onChangeFilters({
+                                ...filters,
+                                wrsPath: e.target.value,
+                              })
+                            }
+                            className="w-full bg-slate-950 border border-slate-700/80 rounded px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-emerald-400"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-slate-400 mb-1">
+                            WRS-2 Row (opt.)
+                          </label>
+                          <input
+                            type="text"
+                            placeholder="e.g. 215"
+                            value={filters.wrsRow}
+                            onChange={(e) =>
+                              onChangeFilters({
+                                ...filters,
+                                wrsRow: e.target.value,
+                              })
+                            }
+                            className="w-full bg-slate-950 border border-slate-700/80 rounded px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-emerald-400"
+                          />
+                        </div>
                       </div>
                     </div>
-                  );
-                })}
+
+                    <button
+                      type="button"
+                      onClick={onSearchMapView}
+                      disabled={searching}
+                      className="w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/50 transition cursor-pointer"
+                    >
+                      <Search className="w-4 h-4" />
+                      <span>
+                        {searching
+                          ? 'Searching USGS STAC…'
+                          : 'Search Current Map View'}
+                      </span>
+                    </button>
+
+                    {searchError && (
+                      <div className="p-2.5 rounded-lg bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+                        <span>{searchError}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* ==================== 2. VISUALIZE TAB ==================== */}
+        {activeTab === 'visualize' && (
+          <div className="p-3 space-y-3">
+            {!activeScene ? (
+              <div className="p-5 rounded-lg bg-slate-900/60 border border-slate-800 text-center space-y-2.5">
+                <p className="text-xs text-slate-300">
+                  No Landsat scene is active yet. Select a Highlight or run a STAC Search first.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChangeTab('search');
+                    onChangeDisplayingResults(false);
+                  }}
+                  className="px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+                >
+                  Browse Highlights &amp; Search
+                </button>
+              </div>
+            ) : (
+              <>
+                {/* Copernicus VisualizationTimeSelect Date Stepper */}
+                <div className="rounded-lg bg-[#121925] border border-slate-800 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
+                    <span className="font-mono truncate">{activeScene.id}</span>
+                    <span className="shrink-0 font-mono text-amber-300">
+                      {(activeScene.properties['view:sun_elevation'] ?? 0) < 0
+                        ? 'Night'
+                        : 'Day'}{' '}
+                      {(activeScene.properties['view:sun_elevation'] ?? 0).toFixed(1)}°
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-1 bg-slate-950/90 border border-slate-800 rounded-md p-1">
+                    <button
+                      type="button"
+                      disabled={!canStepPrev}
+                      onClick={() => onStepSceneDate(-1)}
+                      title="Previous acquisition date"
+                      className="p-1.5 rounded hover:bg-slate-800 disabled:opacity-35 text-slate-200 cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <div className="text-center">
+                      <div className="text-xs font-mono font-semibold text-white">
+                        {activeScene.properties.datetime.slice(0, 10)}
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-400">
+                        {activeScene.properties.datetime.slice(11, 16)} UTC • WRS{' '}
+                        {activeScene.properties['landsat:wrs_path']}/
+                        {activeScene.properties['landsat:wrs_row']}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!canStepNext}
+                      onClick={() => onStepSceneDate(1)}
+                      title="Next acquisition date"
+                      className="p-1.5 rounded hover:bg-slate-800 disabled:opacity-35 text-slate-200 cursor-pointer"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* Copernicus VisualizationPanelHeaderActions 5-icon Toolbar */}
+                  <div className="grid grid-cols-5 gap-1 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSaveCurrentPin();
+                        setPinSavedFlash(true);
+                        setTimeout(() => setPinSavedFlash(false), 1200);
+                      }}
+                      title="Add to Pins"
+                      className={`py-1.5 rounded-md border flex flex-col items-center justify-center gap-0.5 text-[10px] transition cursor-pointer ${
+                        pinSavedFlash || isActiveScenePinned
+                          ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                          : 'bg-slate-900/80 border-slate-800 hover:border-slate-600 text-slate-300'
+                      }`}
+                    >
+                      {pinSavedFlash || isActiveScenePinned ? (
+                        <BookmarkCheck className="w-3.5 h-3.5" />
+                      ) : (
+                        <BookmarkPlus className="w-3.5 h-3.5" />
+                      )}
+                      <span>{pinSavedFlash ? 'Pinned' : 'Pin'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onToggleShowEffects()}
+                      title={
+                        showEffects
+                          ? 'Show Spectral Layers'
+                          : 'Show Calibration & Effects'
+                      }
+                      className={`py-1.5 rounded-md border flex flex-col items-center justify-center gap-0.5 text-[10px] transition cursor-pointer ${
+                        showEffects
+                          ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-200'
+                          : 'bg-slate-900/80 border-slate-800 hover:border-slate-600 text-slate-300'
+                      }`}
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                      <span>{showEffects ? 'Layers' : 'Effects'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={onAddActiveSceneToCompare}
+                      title="Add to Compare"
+                      className="py-1.5 rounded-md border bg-slate-900/80 border-slate-800 hover:border-amber-500/50 text-slate-300 hover:text-amber-200 flex flex-col items-center justify-center gap-0.5 text-[10px] transition cursor-pointer"
+                    >
+                      <ArrowLeftRight className="w-3.5 h-3.5" />
+                      <span>Compare</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onZoomToScene(activeScene)}
+                      title="Zoom to tile"
+                      className="py-1.5 rounded-md border bg-slate-900/80 border-slate-800 hover:border-slate-600 text-slate-300 flex flex-col items-center justify-center gap-0.5 text-[10px] transition cursor-pointer"
+                    >
+                      <Crosshair className="w-3.5 h-3.5" />
+                      <span>Zoom</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={onToggleImageryLayer}
+                      title={showImageryLayer ? 'Hide layer' : 'Show layer'}
+                      className={`py-1.5 rounded-md border flex flex-col items-center justify-center gap-0.5 text-[10px] transition cursor-pointer ${
+                        !showImageryLayer
+                          ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+                          : 'bg-slate-900/80 border-slate-800 hover:border-slate-600 text-slate-300'
+                      }`}
+                    >
+                      {showImageryLayer ? (
+                        <Eye className="w-3.5 h-3.5" />
+                      ) : (
+                        <EyeOff className="w-3.5 h-3.5" />
+                      )}
+                      <span>{showImageryLayer ? 'Hide' : 'Hidden'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {showEffects ? (
+                  /* Effects & Calibration View */
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => onToggleShowEffects(false)}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-300 hover:text-emerald-200 cursor-pointer"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Back to Layers</span>
+                      </button>
+                      <span className="text-[11px] font-mono text-slate-400">
+                        {presetMeta.shortLabel}
+                      </span>
+                    </div>
+
+                    {(presetMeta.isSingleBand ||
+                      (preset === 'custom-math' &&
+                        customMath.mode === 'index')) && (
+                      <div className="rounded-lg bg-[#121925] border border-slate-800 p-3 space-y-2">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                          Scientific Colormap
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {(Object.keys(COLORMAP_LABELS) as ColormapName[]).map(
+                            (cm) => (
+                              <button
+                                key={cm}
+                                type="button"
+                                onClick={() => onChangeColormap(cm)}
+                                className={`p-1.5 rounded-md border text-left transition cursor-pointer ${
+                                  colormap === cm
+                                    ? 'border-emerald-400 bg-slate-800/90'
+                                    : 'border-slate-800 bg-slate-900/60 hover:border-slate-700'
+                                }`}
+                              >
+                                <div
+                                  className="h-2.5 w-full rounded-sm mb-1"
+                                  style={{ background: getColormapCssGradient(cm) }}
+                                />
+                                <div className="text-[10px] font-medium text-slate-200 truncate">
+                                  {COLORMAP_LABELS[cm]}
+                                </div>
+                              </button>
+                            )
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="rounded-lg bg-[#121925] border border-slate-800 p-3 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                          Calibration &amp; Effects
+                        </span>
+                        <button
+                          type="button"
+                          onClick={onAutoStretch}
+                          className="flex items-center gap-1 px-2 py-1 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[10px] font-semibold transition cursor-pointer"
+                        >
+                          <Wand2 className="w-3 h-3" />
+                          <span>Auto-Stretch</span>
+                        </button>
+                      </div>
+
+                      <div className="space-y-2">
+                        <div>
+                          <div className="flex justify-between text-[11px] mb-0.5">
+                            <span className="text-slate-400">
+                              Min ({presetMeta.unit})
+                            </span>
+                            <span className="font-mono text-slate-200">
+                              {minVal}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={sliderBounds[0]}
+                            max={sliderBounds[1]}
+                            step={sliderStep}
+                            value={minVal}
+                            onChange={(e) => {
+                              const v = Number(e.target.value);
+                              onChangeRange(
+                                Math.min(v, maxVal - sliderStep),
+                                maxVal
+                              );
+                            }}
+                            className="w-full accent-emerald-400 cursor-pointer"
+                          />
+                        </div>
+
+                        <div>
+                          <div className="flex justify-between text-[11px] mb-0.5">
+                            <span className="text-slate-400">
+                              Max ({presetMeta.unit})
+                            </span>
+                            <span className="font-mono text-slate-200">
+                              {maxVal}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={sliderBounds[0]}
+                            max={sliderBounds[1]}
+                            step={sliderStep}
+                            value={maxVal}
+                            onChange={(e) => {
+                              const v = Number(e.target.value);
+                              onChangeRange(
+                                minVal,
+                                Math.max(v, minVal + sliderStep)
+                              );
+                            }}
+                            className="w-full accent-amber-400 cursor-pointer"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3 pt-1">
+                          <div>
+                            <div className="flex justify-between text-[10px] text-slate-400 mb-0.5">
+                              <span>Gamma</span>
+                              <span className="font-mono text-slate-200">
+                                {gamma.toFixed(2)}
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0.4}
+                              max={2.4}
+                              step={0.05}
+                              value={gamma}
+                              onChange={(e) =>
+                                onChangeGamma(Number(e.target.value))
+                              }
+                              className="w-full accent-slate-300 cursor-pointer"
+                            />
+                          </div>
+                          <div>
+                            <div className="flex justify-between text-[10px] text-slate-400 mb-0.5">
+                              <span>Opacity</span>
+                              <span className="font-mono text-slate-200">
+                                {Math.round(opacity * 100)}%
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={0.1}
+                              max={1.0}
+                              step={0.05}
+                              value={opacity}
+                              onChange={(e) =>
+                                onChangeOpacity(Number(e.target.value))
+                              }
+                              className="w-full accent-slate-300 cursor-pointer"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {(preset === 'thermal-b10' ||
+                      preset === 'thermal-b11' ||
+                      preset === 'swir-thermal-fusion') && (
+                      <div className="rounded-lg bg-[#121925] border border-slate-800 p-3 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <label className="flex items-center gap-2 text-xs font-semibold text-slate-200 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={thresholdMask.enabled}
+                              onChange={(e) =>
+                                onChangeThresholdMask({
+                                  ...thresholdMask,
+                                  enabled: e.target.checked,
+                                })
+                              }
+                              className="rounded accent-cyan-400"
+                            />
+                            <Thermometer className="w-3.5 h-3.5 text-cyan-400" />
+                            <span>Anomaly Threshold Mask</span>
+                          </label>
+                          <input
+                            type="color"
+                            value={thresholdMask.highlightColor}
+                            onChange={(e) =>
+                              onChangeThresholdMask({
+                                ...thresholdMask,
+                                highlightColor: e.target.value,
+                              })
+                            }
+                            title="Mask Highlight Color"
+                            className="w-6 h-5 rounded cursor-pointer bg-transparent border-0"
+                          />
+                        </div>
+
+                        {thresholdMask.enabled && (
+                          <div className="space-y-1.5">
+                            <div className="flex justify-between text-[11px]">
+                              <span className="text-slate-400">
+                                Highlight Pixels &ge;
+                              </span>
+                              <span className="font-mono font-semibold text-cyan-300">
+                                {thresholdMask.minTempC.toFixed(1)} °C (
+                                {(thresholdMask.minTempC + 273.15).toFixed(0)} K)
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={-20}
+                              max={120}
+                              step={0.5}
+                              value={thresholdMask.minTempC}
+                              onChange={(e) =>
+                                onChangeThresholdMask({
+                                  ...thresholdMask,
+                                  minTempC: Number(e.target.value),
+                                })
+                              }
+                              className="w-full accent-cyan-400 cursor-pointer"
+                            />
+                            {stats && (
+                              <div className="text-[11px] bg-cyan-950/40 border border-cyan-500/30 rounded px-2 py-1 text-cyan-200 font-mono flex justify-between">
+                                <span>Detected Anomaly:</span>
+                                <span>
+                                  {stats.anomalyCount.toLocaleString()} px (~
+                                  {stats.anomalyAreaKm2.toFixed(2)} km²)
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="rounded-lg bg-[#121925] border border-slate-800 p-3 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                          {aoiBbox ? 'AOI Histogram' : 'Scene Distribution'}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {aoiBbox && (
+                            <button
+                              type="button"
+                              onClick={onClearAoi}
+                              className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] flex items-center gap-1 hover:bg-rose-500/30 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                              <span>Clear AOI</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={onToggleDrawAoi}
+                            className={`px-2 py-1 rounded text-[10px] font-semibold flex items-center gap-1 border transition cursor-pointer ${
+                              drawingAoi
+                                ? 'bg-amber-500 text-slate-950 border-amber-400'
+                                : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                            }`}
+                          >
+                            <Crop className="w-3 h-3" />
+                            <span>
+                              {drawingAoi ? 'Drag on Map…' : 'Draw AOI Box'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <HistogramChart
+                        stats={stats}
+                        minVal={minVal}
+                        maxVal={maxVal}
+                        thresholdEnabled={thresholdMask.enabled}
+                        thresholdTempC={thresholdMask.minTempC}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  /* Layers List View (Copernicus VisualizationPanel.jsx Layer accordions) */
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold uppercase tracking-wider text-slate-400">
+                        Layers
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onToggleShowEffects(true)}
+                        className="text-emerald-400 hover:text-emerald-300 font-medium cursor-pointer"
+                      >
+                        Effects &amp; Calibration →
+                      </button>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {PRESET_ORDER.map((id) => {
+                        const meta = VISUALIZATION_PRESETS[id];
+                        const selected = preset === id;
+                        return (
+                          <div
+                            key={id}
+                            className={`rounded-lg border transition ${
+                              selected
+                                ? 'bg-emerald-950/30 border-emerald-500/60'
+                                : 'bg-[#121925] border-slate-800 hover:border-slate-700'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => onChangePreset(id)}
+                              className="w-full text-left px-3 py-2 flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-slate-100 truncate">
+                                  {meta.label}
+                                </div>
+                                <div className="text-[10px] font-mono text-slate-400">
+                                  {meta.bands.join(' • ')}
+                                </div>
+                              </div>
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950 text-slate-300 shrink-0">
+                                {meta.unit}
+                              </span>
+                            </button>
+
+                            {selected && (
+                              <div className="px-3 pb-2.5 pt-1 border-t border-slate-800/70 space-y-2">
+                                <p className="text-[11px] text-slate-300 leading-snug">
+                                  {meta.description}
+                                </p>
+
+                                {id === 'custom-math' && (
+                                  <div className="rounded bg-slate-950/80 border border-slate-800 p-2 space-y-2">
+                                    <div className="flex items-center justify-between">
+                                      <span className="text-[10.5px] font-semibold text-emerald-300">
+                                        Custom Script Mode
+                                      </span>
+                                      <div className="flex rounded overflow-hidden border border-slate-700 text-[10px]">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            onChangeCustomMath({
+                                              ...customMath,
+                                              mode: 'rgb',
+                                            })
+                                          }
+                                          className={`px-2 py-0.5 cursor-pointer ${
+                                            customMath.mode === 'rgb'
+                                              ? 'bg-emerald-600 text-white'
+                                              : 'bg-slate-900 text-slate-400'
+                                          }`}
+                                        >
+                                          RGB
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            onChangeCustomMath({
+                                              ...customMath,
+                                              mode: 'index',
+                                            })
+                                          }
+                                          className={`px-2 py-0.5 cursor-pointer ${
+                                            customMath.mode === 'index'
+                                              ? 'bg-emerald-600 text-white'
+                                              : 'bg-slate-900 text-slate-400'
+                                          }`}
+                                        >
+                                          (A−B)/(A+B)
+                                        </button>
+                                      </div>
+                                    </div>
+
+                                    {customMath.mode === 'rgb' ? (
+                                      <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+                                        {(
+                                          [
+                                            { label: 'Red', key: 'rBand' },
+                                            { label: 'Green', key: 'gBand' },
+                                            { label: 'Blue', key: 'bBand' },
+                                          ] as const
+                                        ).map(({ label, key }) => (
+                                          <div key={key}>
+                                            <label className="block text-slate-400 mb-0.5">
+                                              {label}
+                                            </label>
+                                            <select
+                                              value={customMath[key]}
+                                              onChange={(e) =>
+                                                onChangeCustomMath({
+                                                  ...customMath,
+                                                  [key]: e.target
+                                                    .value as BandKey,
+                                                })
+                                              }
+                                              className="w-full bg-slate-900 border border-slate-700 rounded px-1 py-1 text-slate-200"
+                                            >
+                                              {BAND_OPTIONS.map((bk) => (
+                                                <option key={bk} value={bk}>
+                                                  {
+                                                    BAND_METADATA[bk].name.split(
+                                                      ' '
+                                                    )[0]
+                                                  }
+                                                </option>
+                                              ))}
+                                            </select>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    ) : (
+                                      <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                                        <div>
+                                          <label className="block text-slate-400 mb-0.5">
+                                            Band A
+                                          </label>
+                                          <select
+                                            value={customMath.indexA}
+                                            onChange={(e) =>
+                                              onChangeCustomMath({
+                                                ...customMath,
+                                                indexA: e.target
+                                                  .value as BandKey,
+                                              })
+                                            }
+                                            className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-200"
+                                          >
+                                            {BAND_OPTIONS.map((bk) => (
+                                              <option key={bk} value={bk}>
+                                                {BAND_METADATA[bk].name}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </div>
+                                        <div>
+                                          <label className="block text-slate-400 mb-0.5">
+                                            Band B
+                                          </label>
+                                          <select
+                                            value={customMath.indexB}
+                                            onChange={(e) =>
+                                              onChangeCustomMath({
+                                                ...customMath,
+                                                indexB: e.target
+                                                  .value as BandKey,
+                                              })
+                                            }
+                                            className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-slate-200"
+                                          >
+                                            {BAND_OPTIONS.map((bk) => (
+                                              <option key={bk} value={bk}>
+                                                {BAND_METADATA[bk].name}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+
+                                <div className="flex items-center justify-between gap-2 pt-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => onToggleShowEffects(true)}
+                                    className="text-[11px] font-medium text-emerald-300 hover:text-emerald-200 flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <SlidersHorizontal className="w-3 h-3" />
+                                    <span>Adjust effects &amp; range</span>
+                                  </button>
+                                  <span className="text-[10px] font-mono text-slate-400">
+                                    [{minVal} .. {maxVal}]
+                                  </span>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* ==================== 3. COMPARE TAB ==================== */}
+        {activeTab === 'compare' && (
+          <div className="p-3 space-y-3">
+            {/* Copernicus ComparePanelHeaderActions */}
+            <div className="rounded-lg bg-[#121925] border border-slate-800 p-2.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-300">
+                  Compare mode:
+                </span>
+                <div className="grid grid-cols-2 rounded-md bg-slate-950 border border-slate-800 p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => onChangeCompareMode('split')}
+                    className={`px-2.5 py-1 rounded transition cursor-pointer ${
+                      compareMode === 'split'
+                        ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/40'
+                        : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                    }`}
+                  >
+                    Split
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeCompareMode('opacity')}
+                    className={`px-2.5 py-1 rounded transition cursor-pointer ${
+                      compareMode === 'opacity'
+                        ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-500/40'
+                        : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                    }`}
+                  >
+                    Opacity
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={onAddAllPinsToCompare}
+                  disabled={savedPins.length === 0}
+                  className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-700 text-slate-200 cursor-pointer"
+                >
+                  Add all pins ({savedPins.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={onClearCompareQueue}
+                  disabled={compareQueue.length === 0 && !swipeEnabled}
+                  className="px-2 py-1 rounded bg-slate-900 hover:bg-rose-950/60 disabled:opacity-40 border border-slate-700 hover:border-rose-500/40 text-slate-300 hover:text-rose-200 cursor-pointer"
+                >
+                  Remove all
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleSwipe}
+                  className={`ml-auto px-2.5 py-1 rounded font-semibold cursor-pointer border ${
+                    swipeEnabled
+                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-200'
+                      : 'bg-emerald-600 border-emerald-500 text-white hover:bg-emerald-500'
+                  }`}
+                >
+                  {swipeEnabled ? 'Comparing Live' : 'Enable Compare'}
+                </button>
+              </div>
+            </div>
+
+            {/* Quick Right-Side Source Helper (Esri Day / USGS Daytime / Dual Night) */}
+            <div className="rounded-lg bg-[#121925] border border-slate-800 p-2.5 space-y-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold uppercase tracking-wider text-slate-400">
+                  Comparison Source
+                </span>
+                {compareLoading && (
+                  <span className="font-mono text-[10px] text-amber-300">
+                    Streaming COG…
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-3 gap-1 text-[10.5px]">
+                <button
+                  type="button"
+                  onClick={onAddEsriDayToCompare}
+                  className={`py-1.5 px-1.5 rounded border font-medium transition cursor-pointer ${
+                    juxtaposeMode === 'esri-day-satellite' && swipeEnabled
+                      ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
+                      : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
+                  }`}
+                >
+                  Esri Day Sat
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeJuxtaposeMode('landsat-day-pass')}
+                  className={`py-1.5 px-1.5 rounded border font-medium transition cursor-pointer ${
+                    juxtaposeMode === 'landsat-day-pass' && swipeEnabled
+                      ? 'bg-violet-500/20 border-violet-400/60 text-violet-200'
+                      : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
+                  }`}
+                >
+                  USGS Day/Scene
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeJuxtaposeMode('dual-night-spectral')}
+                  className={`py-1.5 px-1.5 rounded border font-medium transition cursor-pointer ${
+                    juxtaposeMode === 'dual-night-spectral' && swipeEnabled
+                      ? 'bg-orange-500/20 border-orange-400/60 text-orange-200'
+                      : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
+                  }`}
+                >
+                  Dual Spectral
+                </button>
+              </div>
+
+              {juxtaposeMode === 'landsat-day-pass' && (
+                <div className="space-y-1.5 pt-1">
+                  <div className="flex items-center gap-1.5">
+                    {daytimeCandidates.length > 0 ? (
+                      <select
+                        value={compareScene?.id ?? ''}
+                        onChange={(e) => {
+                          const found = daytimeCandidates.find(
+                            (c) => c.id === e.target.value
+                          );
+                          if (found) onSelectCompareScene(found);
+                        }}
+                        className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[11px] font-mono text-sky-200"
+                      >
+                        {daytimeCandidates.map((c) => {
+                          const cc = c.properties['eo:cloud_cover'];
+                          const ccStr =
+                            cc !== undefined ? `${cc.toFixed(0)}% cld` : 'Scene';
+                          const sat =
+                            c.properties.platform === 'LANDSAT_9' ? 'L9' : 'L8';
+                          return (
+                            <option key={c.id} value={c.id}>
+                              {c.properties.datetime.slice(0, 10)} • {ccStr} •{' '}
+                              {sat}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={onAutoFindDaytime}
+                        disabled={findingDaytime}
+                        className="flex-1 py-1 px-2 rounded bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-semibold cursor-pointer"
+                      >
+                        {findingDaytime
+                          ? 'Searching USGS STAC…'
+                          : 'Auto-Match Daytime Pass'}
+                      </button>
+                    )}
+                  </div>
+                  <select
+                    value={comparePreset}
+                    onChange={(e) =>
+                      onChangeComparePreset(
+                        e.target.value as VisualizationPresetId
+                      )
+                    }
+                    className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-100"
+                  >
+                    <option value="true-color">True Color (B4-B3-B2)</option>
+                    <option value="thermal-b10">Day Thermal B10</option>
+                    <option value="swir-fire">SWIR Fire (B7-B6-B5)</option>
+                    <option value="swir-thermal-fusion">
+                      SWIR + Thermal Fusion
+                    </option>
+                  </select>
+                </div>
+              )}
+
+              {juxtaposeMode === 'dual-night-spectral' && (
+                <select
+                  value={comparePreset}
+                  onChange={(e) =>
+                    onChangeComparePreset(
+                      e.target.value as VisualizationPresetId
+                    )
+                  }
+                  className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[11px] text-orange-200"
+                >
+                  <option value="swir-fire">SWIR Fire/Flare (B7-B6-B5)</option>
+                  <option value="split-window">
+                    Split-Window (B10 − B11)
+                  </option>
+                  <option value="swir-thermal-fusion">
+                    SWIR + Thermal Fusion
+                  </option>
+                  <option value="thermal-b11">Thermal B11 (12.0 µm)</option>
+                  <option value="thermal-b10">Thermal B10 (10.9 µm)</option>
+                </select>
+              )}
+            </div>
+
+            {/* Live Comparator Slider Card (Split Position or Opacity Slider) */}
+            {swipeEnabled && (
+              <div className="rounded-lg bg-emerald-950/25 border border-emerald-500/40 p-2.5 space-y-2">
+                {compareMode === 'split' ? (
+                  <>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-emerald-200">
+                        Split position
+                      </span>
+                      <span className="font-mono text-slate-200">
+                        {Math.round(swipePct)}% / {100 - Math.round(swipePct)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={4}
+                      max={96}
+                      step={1}
+                      value={swipePct}
+                      onChange={(e) => onChangeSwipePct(Number(e.target.value))}
+                      className="w-full accent-emerald-400 cursor-pointer"
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onChangeSwipePct(50)}
+                        className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] font-mono text-slate-200 flex items-center gap-1 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>50 / 50</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onToggleAutoSweep}
+                        className={`px-2 py-1 rounded border text-[10px] font-medium flex items-center gap-1 cursor-pointer ${
+                          autoSweep
+                            ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
+                            : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-200'
+                        }`}
+                      >
+                        {autoSweep ? (
+                          <Pause className="w-3 h-3" />
+                        ) : (
+                          <Play className="w-3 h-3" />
+                        )}
+                        <span>{autoSweep ? 'Pause Sweep' : 'Auto-Sweep'}</span>
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-emerald-200">
+                        Overlay Opacity
+                      </span>
+                      <span className="font-mono text-slate-200">
+                        {Math.round(compareOpacity * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.02}
+                      value={compareOpacity}
+                      onChange={(e) =>
+                        onChangeCompareOpacity(Number(e.target.value))
+                      }
+                      className="w-full accent-emerald-400 cursor-pointer"
+                    />
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* Copernicus ComparedLayer List */}
+            {compareQueue.length === 0 ? (
+              <div className="p-4 rounded-lg bg-slate-900/60 border border-slate-800 text-center space-y-2">
+                <p className="text-xs text-slate-300">
+                  No layers queued for comparison yet. Click{' '}
+                  <span className="text-emerald-300 font-semibold">
+                    ⇄ Add to compare
+                  </span>{' '}
+                  on any Highlight, Pin, or active layer.
+                </p>
+                {activeScene && (
+                  <button
+                    type="button"
+                    onClick={onAddActiveSceneToCompare}
+                    className="px-3 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-xs font-medium text-emerald-300 cursor-pointer"
+                  >
+                    + Add Active Scene
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {compareQueue.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className="rounded-lg bg-[#121925] border border-slate-800 p-2.5 flex items-center gap-2.5"
+                  >
+                    <div className="w-11 h-11 rounded bg-slate-950 border border-slate-800 shrink-0 overflow-hidden flex items-center justify-center">
+                      {item.thumbnailUrl ? (
+                        <img
+                          src={item.thumbnailUrl}
+                          alt={item.title}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : item.kind === 'esri-day' ||
+                        (item.scene?.properties['view:sun_elevation'] ?? -1) >=
+                          0 ? (
+                        <Sun className="w-4 h-4 text-sky-400" />
+                      ) : (
+                        <Moon className="w-4 h-4 text-amber-400" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[9px] font-mono uppercase px-1 rounded bg-slate-800 text-emerald-300">
+                          {idx === 0
+                            ? compareMode === 'split'
+                              ? 'Left'
+                              : 'Base'
+                            : idx === 1
+                              ? compareMode === 'split'
+                                ? 'Right'
+                                : 'Top'
+                              : `#${idx + 1}`}
+                        </span>
+                        <span className="text-xs font-semibold text-slate-100 truncate">
+                          {item.title}
+                        </span>
+                      </div>
+                      <div className="text-[10.5px] text-slate-400 truncate mt-0.5">
+                        {item.subtitle}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => onMoveCompareItem(item.id, -1)}
+                        title="Move up"
+                        className="p-1 rounded hover:bg-slate-800 disabled:opacity-30 text-slate-400 hover:text-slate-100 cursor-pointer"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === compareQueue.length - 1}
+                        onClick={() => onMoveCompareItem(item.id, 1)}
+                        title="Move down"
+                        className="p-1 rounded hover:bg-slate-800 disabled:opacity-30 text-slate-400 hover:text-slate-100 cursor-pointer"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveCompareItem(item.id)}
+                        title="Remove from compare"
+                        className="p-1 rounded hover:bg-rose-950/60 text-slate-400 hover:text-rose-300 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
           </div>
         )}
 
-        {/* ==================== TAB 3: VISUALIZE ==================== */}
-        {activeTab === 'visualize' && (
-          <div className="space-y-4">
-            {!activeScene ? (
-              <div className="p-4 rounded-lg bg-slate-900/70 border border-slate-800 text-xs text-slate-400">
-                Select a scene in the Results tab or jump to a Nighttime Hotspot to calibrate &amp;
-                visualize imagery.
+        {/* ==================== 4. PINS TAB ==================== */}
+        {activeTab === 'pins' && (
+          <div className="p-3 space-y-3">
+            {/* Copernicus PinPanel header actions */}
+            <div className="flex items-center justify-between gap-1.5 pb-2 border-b border-slate-800 text-[11px]">
+              <button
+                type="button"
+                disabled={!activeScene}
+                onClick={onSaveCurrentPin}
+                className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <BookmarkPlus className="w-3.5 h-3.5" />
+                <span>Pin Current</span>
+              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={savedPins.length === 0}
+                  onClick={onAddAllPinsToCompare}
+                  className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-700 text-slate-200 cursor-pointer"
+                >
+                  Compare all
+                </button>
+                <button
+                  type="button"
+                  disabled={savedPins.length === 0}
+                  onClick={onClearPins}
+                  className="px-2 py-1 rounded bg-slate-900 hover:bg-rose-950/60 disabled:opacity-40 border border-slate-700 hover:border-rose-500/40 text-slate-300 hover:text-rose-200 cursor-pointer"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+
+            {savedPins.length === 0 ? (
+              <div className="p-5 rounded-lg bg-slate-900/60 border border-slate-800 text-center space-y-2">
+                <Bookmark className="w-6 h-6 text-slate-600 mx-auto" />
+                <p className="text-xs text-slate-300">
+                  No pins saved yet. Save the current visualization state from the{' '}
+                  <span className="text-emerald-300 font-semibold">
+                    Visualize
+                  </span>{' '}
+                  tab or click <span className="text-emerald-300">Pin Current</span>.
+                </p>
               </div>
             ) : (
-              <>
-                {/* Spectral Presets */}
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Nighttime Spectral Presets
-                  </div>
-                  <div className="space-y-1.5">
-                    {PRESET_ORDER.map((id) => {
-                      const meta = VISUALIZATION_PRESETS[id];
-                      const selected = preset === id;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => onChangePreset(id)}
-                          className={`w-full text-left px-2.5 py-2 rounded-lg border transition cursor-pointer ${
-                            selected
-                              ? 'bg-orange-500/15 border-orange-500/60 text-white'
-                              : 'bg-slate-900/60 border-slate-800 hover:border-slate-700 text-slate-300'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-semibold">{meta.label}</span>
-                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-950 text-slate-400">
-                              {meta.unit}
-                            </span>
-                          </div>
-                          {selected && (
-                            <p className="text-[11px] text-slate-300/90 mt-1 leading-snug">
-                              {meta.description}
-                            </p>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Custom Band Math / RGB Mixer */}
-                {preset === 'custom-math' && (
-                  <div className="rounded-lg bg-slate-900/80 border border-cyan-500/30 p-3 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-semibold text-cyan-300">
-                        Custom Script Mode
-                      </span>
-                      <div className="flex rounded overflow-hidden border border-slate-700 text-[11px]">
-                        <button
-                          type="button"
-                          onClick={() => onChangeCustomMath({ ...customMath, mode: 'rgb' })}
-                          className={`px-2 py-0.5 cursor-pointer ${
-                            customMath.mode === 'rgb'
-                              ? 'bg-cyan-600 text-white'
-                              : 'bg-slate-950 text-slate-400'
-                          }`}
-                        >
-                          RGB
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onChangeCustomMath({ ...customMath, mode: 'index' })}
-                          className={`px-2 py-0.5 cursor-pointer ${
-                            customMath.mode === 'index'
-                              ? 'bg-cyan-600 text-white'
-                              : 'bg-slate-950 text-slate-400'
-                          }`}
-                        >
-                          (A−B)/(A+B)
-                        </button>
-                      </div>
-                    </div>
-
-                    {customMath.mode === 'rgb' ? (
-                      <div className="grid grid-cols-3 gap-1.5 text-[11px]">
-                        {(
-                          [
-                            { label: 'Red', key: 'rBand' },
-                            { label: 'Green', key: 'gBand' },
-                            { label: 'Blue', key: 'bBand' },
-                          ] as const
-                        ).map(({ label, key }) => (
-                          <div key={key}>
-                            <label className="block text-[10px] text-slate-400 mb-1">{label}</label>
-                            <select
-                              value={customMath[key]}
-                              onChange={(e) =>
-                                onChangeCustomMath({
-                                  ...customMath,
-                                  [key]: e.target.value as BandKey,
-                                })
-                              }
-                              className="w-full bg-slate-950 border border-slate-700 rounded px-1.5 py-1 text-[11px] text-slate-200"
-                            >
-                              {BAND_OPTIONS.map((bk) => (
-                                <option key={bk} value={bk}>
-                                  {BAND_METADATA[bk].name.split(' ')[0]}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-2 gap-2 text-[11px]">
-                        <div>
-                          <label className="block text-[10px] text-slate-400 mb-1">Band A</label>
-                          <select
-                            value={customMath.indexA}
-                            onChange={(e) =>
-                              onChangeCustomMath({
-                                ...customMath,
-                                indexA: e.target.value as BandKey,
-                              })
-                            }
-                            className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-200"
-                          >
-                            {BAND_OPTIONS.map((bk) => (
-                              <option key={bk} value={bk}>
-                                {BAND_METADATA[bk].name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label className="block text-[10px] text-slate-400 mb-1">Band B</label>
-                          <select
-                            value={customMath.indexB}
-                            onChange={(e) =>
-                              onChangeCustomMath({
-                                ...customMath,
-                                indexB: e.target.value as BandKey,
-                              })
-                            }
-                            className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-slate-200"
-                          >
-                            {BAND_OPTIONS.map((bk) => (
-                              <option key={bk} value={bk}>
-                                {BAND_METADATA[bk].name}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
+              <div className="space-y-2">
+                {savedPins.map((pin) => (
+                  <HighlightPinCard
+                    key={pin.id}
+                    id={pin.id}
+                    title={pin.title}
+                    dateStr={pin.dateStr}
+                    preset={pin.preset}
+                    orbitMode={
+                      (pin.scene.properties['view:sun_elevation'] ?? 0) < 0
+                        ? 'night'
+                        : 'day'
+                    }
+                    center={pin.center}
+                    zoom={pin.zoom}
+                    sceneId={pin.scene.id}
+                    telemetry={pin.telemetry}
+                    description={pin.description}
+                    thumbnailUrl={pin.thumbnailUrl ?? renderedThumbs[pin.scene.id]}
+                    active={activeScene?.id === pin.scene.id && preset === pin.preset}
+                    isPinnedCompare={compareQueue.some(
+                      (q) => q.scene?.id === pin.scene.id
                     )}
-                  </div>
-                )}
-
-                {/* Colormap Selector (shown for single-band / index presets) */}
-                {(presetMeta.isSingleBand ||
-                  (preset === 'custom-math' && customMath.mode === 'index')) && (
-                  <div className="space-y-1.5">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      Scientific Colormap
-                    </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {(Object.keys(COLORMAP_LABELS) as ColormapName[]).map((cm) => (
-                        <button
-                          key={cm}
-                          type="button"
-                          onClick={() => onChangeColormap(cm)}
-                          className={`p-1.5 rounded-md border text-left transition cursor-pointer ${
-                            colormap === cm
-                              ? 'border-cyan-400 bg-slate-800/90'
-                              : 'border-slate-800 bg-slate-900/60 hover:border-slate-700'
-                          }`}
-                        >
-                          <div
-                            className="h-2.5 w-full rounded-sm mb-1"
-                            style={{ background: getColormapCssGradient(cm) }}
-                          />
-                          <div className="text-[10px] font-medium text-slate-200 truncate">
-                            {COLORMAP_LABELS[cm]}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Dynamic Stretch & Calibration Sliders */}
-                <div className="rounded-lg bg-slate-900/70 border border-slate-800 p-3 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      Calibration &amp; Contrast
-                    </span>
-                    <button
-                      type="button"
-                      onClick={onAutoStretch}
-                      className="flex items-center gap-1 px-2 py-1 rounded bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-[10px] font-semibold transition cursor-pointer"
-                    >
-                      <Wand2 className="w-3 h-3" />
-                      <span>Auto-Stretch</span>
-                    </button>
-                  </div>
-
-                  <div className="space-y-2">
-                    <div>
-                      <div className="flex justify-between text-[11px] mb-0.5">
-                        <span className="text-slate-400">Min ({presetMeta.unit})</span>
-                        <span className="font-mono text-slate-200">{minVal}</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={sliderBounds[0]}
-                        max={sliderBounds[1]}
-                        step={sliderStep}
-                        value={minVal}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          onChangeRange(Math.min(v, maxVal - sliderStep), maxVal);
-                        }}
-                        className="w-full accent-cyan-400 cursor-pointer"
-                      />
-                    </div>
-
-                    <div>
-                      <div className="flex justify-between text-[11px] mb-0.5">
-                        <span className="text-slate-400">Max ({presetMeta.unit})</span>
-                        <span className="font-mono text-slate-200">{maxVal}</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={sliderBounds[0]}
-                        max={sliderBounds[1]}
-                        step={sliderStep}
-                        value={maxVal}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          onChangeRange(minVal, Math.max(v, minVal + sliderStep));
-                        }}
-                        className="w-full accent-orange-400 cursor-pointer"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3 pt-1">
-                      <div>
-                        <div className="flex justify-between text-[10px] text-slate-400 mb-0.5">
-                          <span>Gamma</span>
-                          <span className="font-mono text-slate-200">{gamma.toFixed(2)}</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0.4}
-                          max={2.4}
-                          step={0.05}
-                          value={gamma}
-                          onChange={(e) => onChangeGamma(Number(e.target.value))}
-                          className="w-full accent-slate-300 cursor-pointer"
-                        />
-                      </div>
-                      <div>
-                        <div className="flex justify-between text-[10px] text-slate-400 mb-0.5">
-                          <span>Opacity</span>
-                          <span className="font-mono text-slate-200">
-                            {Math.round(opacity * 100)}%
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0.1}
-                          max={1.0}
-                          step={0.05}
-                          value={opacity}
-                          onChange={(e) => onChangeOpacity(Number(e.target.value))}
-                          className="w-full accent-slate-300 cursor-pointer"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Temperature Threshold Anomaly Mask */}
-                {(preset === 'thermal-b10' ||
-                  preset === 'thermal-b11' ||
-                  preset === 'swir-thermal-fusion') && (
-                  <div className="rounded-lg bg-slate-900/70 border border-slate-800 p-3 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <label className="flex items-center gap-2 text-xs font-semibold text-slate-200 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={thresholdMask.enabled}
-                          onChange={(e) =>
-                            onChangeThresholdMask({ ...thresholdMask, enabled: e.target.checked })
-                          }
-                          className="rounded accent-cyan-400"
-                        />
-                        <Thermometer className="w-3.5 h-3.5 text-cyan-400" />
-                        <span>Anomaly Threshold Mask</span>
-                      </label>
-                      <input
-                        type="color"
-                        value={thresholdMask.highlightColor}
-                        onChange={(e) =>
-                          onChangeThresholdMask({
-                            ...thresholdMask,
-                            highlightColor: e.target.value,
-                          })
-                        }
-                        title="Mask Highlight Color"
-                        className="w-6 h-5 rounded cursor-pointer bg-transparent border-0"
-                      />
-                    </div>
-
-                    {thresholdMask.enabled && (
-                      <div className="space-y-1.5">
-                        <div className="flex justify-between text-[11px]">
-                          <span className="text-slate-400">Highlight Pixels &ge;</span>
-                          <span className="font-mono font-semibold text-cyan-300">
-                            {thresholdMask.minTempC.toFixed(1)} °C (
-                            {(thresholdMask.minTempC + 273.15).toFixed(0)} K)
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={-20}
-                          max={120}
-                          step={0.5}
-                          value={thresholdMask.minTempC}
-                          onChange={(e) =>
-                            onChangeThresholdMask({
-                              ...thresholdMask,
-                              minTempC: Number(e.target.value),
-                            })
-                          }
-                          className="w-full accent-cyan-400 cursor-pointer"
-                        />
-                        {stats && (
-                          <div className="text-[11px] bg-cyan-950/40 border border-cyan-500/30 rounded px-2 py-1 text-cyan-200 font-mono flex justify-between">
-                            <span>Detected Anomaly:</span>
-                            <span>
-                              {stats.anomalyCount.toLocaleString()} px (~
-                              {stats.anomalyAreaKm2.toFixed(2)} km²)
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* AOI Histogram & Statistics */}
-                <div className="rounded-lg bg-slate-900/70 border border-slate-800 p-3 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                      {aoiBbox ? 'AOI Subset Histogram' : 'Scene Distribution'}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      {aoiBbox && (
-                        <button
-                          type="button"
-                          onClick={onClearAoi}
-                          className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] flex items-center gap-1 hover:bg-rose-500/30 cursor-pointer"
-                        >
-                          <X className="w-3 h-3" />
-                          <span>Clear AOI</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={onToggleDrawAoi}
-                        className={`px-2 py-1 rounded text-[10px] font-semibold flex items-center gap-1 border transition cursor-pointer ${
-                          drawingAoi
-                            ? 'bg-amber-500 text-slate-950 border-amber-400'
-                            : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
-                        }`}
-                      >
-                        <Crop className="w-3 h-3" />
-                        <span>{drawingAoi ? 'Drag on Map…' : 'Draw AOI Box'}</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <HistogramChart
-                    stats={stats}
-                    minVal={minVal}
-                    maxVal={maxVal}
-                    thresholdEnabled={thresholdMask.enabled}
-                    thresholdTempC={thresholdMask.minTempC}
+                    editable
+                    onSelect={() => onSelectPin(pin)}
+                    onZoomTo={() => onZoomToPin(pin)}
+                    onAddToCompare={() => onAddPinToCompare(pin)}
+                    onRemove={() => onRemovePin(pin.id)}
+                    onRename={(next) => onRenamePin(pin.id, next)}
                   />
-                </div>
-              </>
+                ))}
+              </div>
             )}
           </div>
         )}

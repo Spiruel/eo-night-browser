@@ -214,3 +214,40 @@ export interface SearchFilters {
   wrsRow: string;
   limit: number;
 }
+
+export type SidebarTabId = 'search' | 'visualize' | 'compare' | 'pins';
+export type SearchSubTab = 'search' | 'highlights';
+export type CompareMode = 'split' | 'opacity';
+
+export interface SavedPin {
+  id: string;
+  title: string;
+  dateStr: string;
+  scene: StacItem;
+  preset: VisualizationPresetId;
+  colormap: ColormapName;
+  minVal: number;
+  maxVal: number;
+  gamma: number;
+  center: [number, number];
+  zoom: number;
+  telemetry?: string;
+  description: string;
+  thumbnailUrl?: string;
+}
+
+export interface CompareQueueItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  kind: 'scene' | 'esri-day';
+  scene?: StacItem;
+  preset: VisualizationPresetId;
+  colormap?: ColormapName;
+  minVal?: number;
+  maxVal?: number;
+  gamma?: number;
+  center?: [number, number];
+  zoom?: number;
+  thumbnailUrl?: string;
+}
