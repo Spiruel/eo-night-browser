@@ -1,0 +1,216 @@
+export type BandKey =
+  | 'lwir11'
+  | 'lwir12'
+  | 'swir22'
+  | 'swir16'
+  | 'nir08'
+  | 'red'
+  | 'green'
+  | 'blue';
+
+export interface StacAsset {
+  title?: string;
+  description?: string;
+  type?: string;
+  roles?: string[];
+  href: string;
+  alternate?: {
+    s3?: {
+      href: string;
+      'storage:platform'?: string;
+      'storage:requester_pays'?: boolean;
+    };
+  };
+}
+
+export interface LandsatProperties {
+  datetime: string;
+  'view:sun_azimuth': number;
+  'view:sun_elevation': number;
+  platform: 'LANDSAT_8' | 'LANDSAT_9' | string;
+  instruments?: string[];
+  'view:off_nadir'?: number;
+  'eo:cloud_cover'?: number;
+  'landsat:cloud_cover_land'?: number;
+  'landsat:wrs_type'?: string;
+  'landsat:wrs_path'?: string;
+  'landsat:wrs_row'?: string;
+  'landsat:scene_id'?: string;
+  'landsat:collection_category'?: string;
+  'landsat:collection_number'?: string;
+  'landsat:correction'?: string;
+  'proj:epsg': number;
+  'proj:shape': [number, number]; // [height, width]
+  'proj:transform': [number, number, number, number, number, number]; // [pxSizeX, 0, originX, 0, -pxSizeY, originY]
+  created?: string;
+  updated?: string;
+}
+
+export interface StacItem {
+  id: string;
+  type: 'Feature';
+  stac_version: string;
+  description?: string;
+  bbox: [number, number, number, number]; // [west, south, east, north]
+  geometry:
+    | {
+        type: 'Polygon';
+        coordinates: number[][][];
+      }
+    | {
+        type: 'MultiPolygon';
+        coordinates: number[][][][];
+      };
+  properties: LandsatProperties;
+  assets: Record<string, StacAsset>;
+}
+
+export interface StacSearchResponse {
+  type: 'FeatureCollection';
+  numberMatched?: number;
+  numberReturned?: number;
+  features: StacItem[];
+}
+
+export interface MtlCalibration {
+  sceneId: string;
+  loadedFromMtl: boolean;
+  radianceMult: Record<number, number>;
+  radianceAdd: Record<number, number>;
+  reflectanceMult: Record<number, number>;
+  reflectanceAdd: Record<number, number>;
+  k1: Record<10 | 11, number>;
+  k2: Record<10 | 11, number>;
+}
+
+export type OrbitMode = 'night-only' | 'twilight-and-night' | 'day-only' | 'all';
+
+export type VisualizationPresetId =
+  | 'thermal-b10'
+  | 'thermal-b11'
+  | 'split-window'
+  | 'swir-fire'
+  | 'swir-thermal-fusion'
+  | 'true-color'
+  | 'custom-math';
+
+export type ColormapName =
+  | 'inferno'
+  | 'magma'
+  | 'viridis'
+  | 'plasma'
+  | 'turbo'
+  | 'cyan-hot'
+  | 'grayscale'
+  | 'rdbu';
+
+export type EsriBasemapId = 'dark-gray' | 'world-imagery' | 'terrain' | 'ocean';
+
+export type FootprintDisplayMode = 'active-only' | 'all' | 'none';
+
+export type JuxtaposeMode = 'esri-day-satellite' | 'landsat-day-pass' | 'dual-night-spectral';
+
+export interface CustomMathConfig {
+  mode: 'rgb' | 'index';
+  rBand: BandKey;
+  gBand: BandKey;
+  bBand: BandKey;
+  indexA: BandKey;
+  indexB: BandKey;
+}
+
+export interface ThresholdMaskConfig {
+  enabled: boolean;
+  minTempC: number;
+  highlightColor: string;
+}
+
+export interface VisualizationPresetMeta {
+  id: VisualizationPresetId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  bands: BandKey[];
+  isSingleBand: boolean;
+  unit: '°C' | 'Δ°C' | 'DN / Index' | 'RGB';
+  defaultColormap: ColormapName;
+  defaultRange: [number, number];
+}
+
+export interface RasterOverview {
+  data: Uint16Array;
+  width: number;
+  height: number;
+  fullWidth: number;
+  fullHeight: number;
+  ifdIndex: number;
+  bandKey: BandKey;
+}
+
+export interface RasterStats {
+  min: number;
+  max: number;
+  mean: number;
+  median: number;
+  p2: number;
+  p5: number;
+  p95: number;
+  p98: number;
+  stdDev: number;
+  validCount: number;
+  anomalyCount: number;
+  totalAreaKm2: number;
+  anomalyAreaKm2: number;
+  bins: number[];
+  binEdges: number[];
+  unit: string;
+}
+
+export interface RenderedSceneOutput {
+  dataUrl: string;
+  canvas: HTMLCanvasElement;
+  width: number;
+  height: number;
+  valuesGrid: Float32Array | null;
+  primaryRawDn: Uint16Array | null;
+  stats: RasterStats;
+}
+
+export interface CursorReadout {
+  lng: number;
+  lat: number;
+  easting: number;
+  northing: number;
+  epsg: number;
+  col: number;
+  row: number;
+  rawDn: number;
+  radiance: number | null;
+  tempC: number | null;
+  tempK: number | null;
+  metricValue: number | null;
+  metricUnit: string;
+}
+
+export interface PinnedMarker {
+  id: string;
+  lng: number;
+  lat: number;
+  label: string;
+  tempC: number | null;
+  tempK: number | null;
+  rawDn: number;
+  metricValue: number | null;
+  metricUnit: string;
+}
+
+export interface SearchFilters {
+  orbitMode: OrbitMode;
+  maxSunElevation: number;
+  startDate: string;
+  endDate: string;
+  platforms: ('LANDSAT_8' | 'LANDSAT_9')[];
+  wrsPath: string;
+  wrsRow: string;
+  limit: number;
+}
