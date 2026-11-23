@@ -108,6 +108,8 @@ export type EsriBasemapId = 'dark-gray' | 'world-imagery' | 'terrain' | 'ocean';
 
 export type FootprintDisplayMode = 'active-only' | 'all' | 'none';
 
+export type UpsamplingMode = 'bicubic' | 'nearest';
+
 export type JuxtaposeMode = 'esri-day-satellite' | 'landsat-day-pass' | 'dual-night-spectral';
 
 export interface CustomMathConfig {
@@ -174,6 +176,7 @@ export interface RenderedSceneOutput {
   valuesGrid: Float32Array | null;
   primaryRawDn: Uint16Array | null;
   stats: RasterStats;
+  upsampling?: UpsamplingMode;
 }
 
 export interface CursorReadout {
@@ -213,4 +216,41 @@ export interface SearchFilters {
   wrsPath: string;
   wrsRow: string;
   limit: number;
+}
+
+export type SidebarTabId = 'search' | 'visualize' | 'compare' | 'pins';
+export type SearchSubTab = 'search' | 'highlights';
+export type CompareMode = 'split' | 'opacity';
+
+export interface SavedPin {
+  id: string;
+  title: string;
+  dateStr: string;
+  scene: StacItem;
+  preset: VisualizationPresetId;
+  colormap: ColormapName;
+  minVal: number;
+  maxVal: number;
+  gamma: number;
+  center: [number, number];
+  zoom: number;
+  telemetry?: string;
+  description: string;
+  thumbnailUrl?: string;
+}
+
+export interface CompareQueueItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  kind: 'scene' | 'esri-day';
+  scene?: StacItem;
+  preset: VisualizationPresetId;
+  colormap?: ColormapName;
+  minVal?: number;
+  maxVal?: number;
+  gamma?: number;
+  center?: [number, number];
+  zoom?: number;
+  thumbnailUrl?: string;
 }

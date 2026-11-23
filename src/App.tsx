@@ -1,7 +1,9 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import type {
   BandKey,
   ColormapName,
+  CompareMode,
+  CompareQueueItem,
   CustomMathConfig,
   EsriBasemapId,
   FootprintDisplayMode,
@@ -10,18 +12,28 @@ import type {
   PinnedMarker,
   RasterOverview,
   RenderedSceneOutput,
+  SavedPin,
   SearchFilters,
+  SearchSubTab,
+  SidebarTabId,
   StacItem,
   ThresholdMaskConfig,
+  UpsamplingMode,
   VisualizationPresetId,
 } from './types/landsat';
 import { VISUALIZATION_PRESETS } from './constants/basemaps';
-import { NIGHTTIME_HOTSPOTS, type NighttimeHotspot } from './constants/hotspots';
+import {
+  HIGHLIGHT_PINS,
+  type HighlightPin,
+  type ThemeId,
+} from './constants/highlights';
 import { getDefaultCalibration } from './utils/calibration';
 import {
   fetchBandOverview,
   fetchSceneMtl,
+  fetchScenesByIds,
   findMatchingDaytimeScenes,
+  normalizeLng,
   searchLandsatScenes,
 } from './services/stacService';
 import {
@@ -29,11 +41,23 @@ import {
   getRecommendedRangeForPreset,
   renderSceneToCanvas,
 } from './services/rasterProcessor';
-import { HeaderBar } from './components/HeaderBar';
-import { Sidebar, type SidebarTab } from './components/Sidebar';
+import { Sidebar } from './components/Sidebar';
 import { MapWorkspace } from './components/MapWorkspace';
 import { ExportModal } from './components/ExportModal';
 import { InfoModal } from './components/InfoModal';
+
+const PINS_STORAGE_KEY = 'nightsight_saved_pins_v1';
+
+function loadInitialPins(): SavedPin[] {
+  try {
+    const raw = localStorage.getItem(PINS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SavedPin[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 function getRequiredBands(
   preset: VisualizationPresetId,
@@ -41,18 +65,59 @@ function getRequiredBands(
 ): BandKey[] {
   if (preset === 'custom-math') {
     if (customMath.mode === 'rgb') {
-      return Array.from(new Set([customMath.rBand, customMath.gBand, customMath.bBand]));
+      return Array.from(
+        new Set([customMath.rBand, customMath.gBand, customMath.bBand])
+      );
     }
     return Array.from(new Set([customMath.indexA, customMath.indexB]));
   }
   return VISUALIZATION_PRESETS[preset].bands;
 }
 
-const INITIAL_HOTSPOT = NIGHTTIME_HOTSPOTS[0];
+const DEFAULT_HIGHLIGHT: HighlightPin =
+  HIGHLIGHT_PINS.find((h) => h.id === 'kilauea-volcano') ?? HIGHLIGHT_PINS[0];
+
+const URL_PARAMS = new URLSearchParams(window.location.search);
+const URL_HIGHLIGHT_PARAM = URL_PARAMS.get('highlight');
+const URL_SCENE_PARAM = URL_PARAMS.get('scene');
+const URL_THEME_PARAM = URL_PARAMS.get('theme') as ThemeId | null;
+const URL_PRESET_PARAM = URL_PARAMS.get('preset') as
+  | VisualizationPresetId
+  | null;
+
+const INITIAL_HIGHLIGHT: HighlightPin =
+  (URL_HIGHLIGHT_PARAM &&
+    HIGHLIGHT_PINS.find((h) => h.id === URL_HIGHLIGHT_PARAM)) ||
+  DEFAULT_HIGHLIGHT;
+
+const INITIAL_PRESET: VisualizationPresetId =
+  URL_PRESET_PARAM && URL_PRESET_PARAM in VISUALIZATION_PRESETS
+    ? URL_PRESET_PARAM
+    : INITIAL_HIGHLIGHT.preset;
+
+const INITIAL_THEME: ThemeId =
+  URL_THEME_PARAM &&
+  ['all-nighttime', 'wildfires', 'conflict', 'volcanic', 'urban', 'industrial'].includes(
+    URL_THEME_PARAM
+  )
+    ? URL_THEME_PARAM
+    : URL_HIGHLIGHT_PARAM
+      ? INITIAL_HIGHLIGHT.themeId
+      : 'all-nighttime';
 
 export const App: React.FC = () => {
+  // Copernicus Browser sidebar navigation & view state
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [activeTab, setActiveTab] = useState<SidebarTab>('results');
+  const [activeTab, setActiveTab] = useState<SidebarTabId>(
+    URL_HIGHLIGHT_PARAM || URL_SCENE_PARAM ? 'visualize' : 'search'
+  );
+  const [searchSubTab, setSearchSubTab] = useState<SearchSubTab>('highlights');
+  const [displayingResults, setDisplayingResults] = useState(false);
+  const [selectedThemeId, setSelectedThemeId] = useState<ThemeId>(INITIAL_THEME);
+  const [activeHighlightId, setActiveHighlightId] = useState<string | null>(
+    URL_SCENE_PARAM && !URL_HIGHLIGHT_PARAM ? null : INITIAL_HIGHLIGHT.id
+  );
+  const [showEffects, setShowEffects] = useState(false);
   const [basemap, setBasemap] = useState<EsriBasemapId>('dark-gray');
   const [hdMode, setHdMode] = useState(false);
 
@@ -61,17 +126,19 @@ export const App: React.FC = () => {
     zoom: number;
     seq: number;
   }>({
-    center: INITIAL_HOTSPOT.center,
-    zoom: INITIAL_HOTSPOT.zoom,
+    center: INITIAL_HIGHLIGHT.center,
+    zoom: INITIAL_HIGHLIGHT.zoom,
     seq: 0,
   });
 
-  const currentMapBboxRef = useRef<[number, number, number, number]>(INITIAL_HOTSPOT.bbox);
+  const currentMapBboxRef = useRef<[number, number, number, number]>(
+    INITIAL_HIGHLIGHT.bbox
+  );
 
   const [filters, setFilters] = useState<SearchFilters>({
     orbitMode: 'night-only',
     maxSunElevation: 0,
-    startDate: '2023-01-01',
+    startDate: '2013-01-01',
     endDate: '2026-12-31',
     platforms: ['LANDSAT_9', 'LANDSAT_8'],
     wrsPath: '',
@@ -83,23 +150,30 @@ export const App: React.FC = () => {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [totalMatched, setTotalMatched] = useState<number | null>(null);
   const [results, setResults] = useState<StacItem[]>([]);
+  const [mapMovedFromScene, setMapMovedFromScene] = useState(false);
 
   // Active scene & loaded raster buffers
   const [activeScene, setActiveScene] = useState<StacItem | null>(null);
   const [calibration, setCalibration] = useState<MtlCalibration>(() =>
     getDefaultCalibration('default')
   );
-  const [loadedBands, setLoadedBands] = useState<Partial<Record<BandKey, RasterOverview>>>({});
+  const [loadedBands, setLoadedBands] = useState<
+    Partial<Record<BandKey, RasterOverview>>
+  >({});
   const [loadingStatus, setLoadingStatus] = useState<string | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
 
   // Visualization parameters
-  const [preset, setPreset] = useState<VisualizationPresetId>(INITIAL_HOTSPOT.defaultPreset);
-  const [colormap, setColormap] = useState<ColormapName>('inferno');
+  const [preset, setPreset] = useState<VisualizationPresetId>(INITIAL_PRESET);
+  const [colormap, setColormap] = useState<ColormapName>(
+    INITIAL_HIGHLIGHT.colormap ??
+      VISUALIZATION_PRESETS[INITIAL_PRESET].defaultColormap
+  );
   const [minVal, setMinVal] = useState<number>(5);
   const [maxVal, setMaxVal] = useState<number>(35);
   const [gamma, setGamma] = useState<number>(1.0);
   const [opacity, setOpacity] = useState<number>(0.92);
+  const [upsampling, setUpsampling] = useState<UpsamplingMode>('bicubic');
   const [thresholdMask, setThresholdMask] = useState<ThresholdMaskConfig>({
     enabled: false,
     minTempC: 35,
@@ -114,35 +188,63 @@ export const App: React.FC = () => {
     indexB: 'lwir11',
   });
 
-  // AOI & Markers
+  // AOI, POI markers, Histogram popover
   const [drawingAoi, setDrawingAoi] = useState(false);
-  const [aoiBbox, setAoiBbox] = useState<[number, number, number, number] | null>(null);
+  const [aoiBbox, setAoiBbox] = useState<
+    [number, number, number, number] | null
+  >(null);
   const [pinnedMarkers, setPinnedMarkers] = useState<PinnedMarker[]>([]);
+  const [histogramOpen, setHistogramOpen] = useState(false);
 
-  // Rendered output
+  // Rendered output & thumbnail cache
   const [rendered, setRendered] = useState<RenderedSceneOutput | null>(null);
-  const [renderedThumbs, setRenderedThumbs] = useState<Record<string, string>>({});
+  const [renderedThumbs, setRenderedThumbs] = useState<Record<string, string>>(
+    {}
+  );
   const autoStretchNextRenderRef = useRef<boolean>(true);
 
-  // Map layer visibility & ordering (Copernicus-style top-right Layers control)
+  // Map layer visibility & ordering
   const [showImageryLayer, setShowImageryLayer] = useState(true);
   const [showLabelsOverlay, setShowLabelsOverlay] = useState(true);
   const [labelsAboveImagery, setLabelsAboveImagery] = useState(true);
-  const [footprintMode, setFootprintMode] = useState<FootprintDisplayMode>('active-only');
+  const [footprintMode, setFootprintMode] =
+    useState<FootprintDisplayMode>('all');
 
-  // Juxtapose / Swipe comparison state
+  // Compare state (Copernicus Split / Opacity + ComparedLayer queue)
   const [swipeEnabled, setSwipeEnabled] = useState(false);
-  const [juxtaposeMode, setJuxtaposeMode] = useState<JuxtaposeMode>('esri-day-satellite');
+  const [compareMode, setCompareMode] = useState<CompareMode>('split');
+  const [compareOpacity, setCompareOpacity] = useState<number>(0.75);
+  const [swipePct, setSwipePct] = useState<number>(50);
+  const [autoSweep, setAutoSweep] = useState(false);
+  const [juxtaposeMode, setJuxtaposeMode] = useState<JuxtaposeMode>(
+    'esri-day-satellite'
+  );
   const [compareScene, setCompareScene] = useState<StacItem | null>(null);
   const [daytimeCandidates, setDaytimeCandidates] = useState<StacItem[]>([]);
-  const [comparePreset, setComparePreset] = useState<VisualizationPresetId>('true-color');
-  const [compareCalibration, setCompareCalibration] = useState<MtlCalibration>(() =>
-    getDefaultCalibration('compare')
+  const [comparePreset, setComparePreset] =
+    useState<VisualizationPresetId>('true-color');
+  const [compareCalibration, setCompareCalibration] = useState<MtlCalibration>(
+    () => getDefaultCalibration('compare')
   );
-  const [compareBands, setCompareBands] = useState<Partial<Record<BandKey, RasterOverview>>>({});
-  const [compareRendered, setCompareRendered] = useState<RenderedSceneOutput | null>(null);
+  const [compareBands, setCompareBands] = useState<
+    Partial<Record<BandKey, RasterOverview>>
+  >({});
+  const [compareRendered, setCompareRendered] =
+    useState<RenderedSceneOutput | null>(null);
   const [compareLoading, setCompareLoading] = useState(false);
   const [findingDaytime, setFindingDaytime] = useState(false);
+  const [compareQueue, setCompareQueue] = useState<CompareQueueItem[]>([]);
+
+  // Persistent Saved Pins (EO Browser PinPanel)
+  const [savedPins, setSavedPins] = useState<SavedPin[]>(loadInitialPins);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PINS_STORAGE_KEY, JSON.stringify(savedPins));
+    } catch {
+      // Ignore quota errors cleanly
+    }
+  }, [savedPins]);
 
   // Modals
   const [exportOpen, setExportOpen] = useState(false);
@@ -150,6 +252,13 @@ export const App: React.FC = () => {
 
   const loadSeqRef = useRef(0);
   const compareLoadSeqRef = useRef(0);
+  const sceneCacheRef = useRef<Record<string, StacItem>>({});
+
+  const cacheScenes = useCallback((items: StacItem[]) => {
+    for (const it of items) {
+      sceneCacheRef.current[it.id] = it;
+    }
+  }, []);
 
   // Load bands + MTL.json for activeScene + preset
   const loadSceneData = useCallback(
@@ -176,7 +285,10 @@ export const App: React.FC = () => {
           return [bk, ov] as const;
         });
 
-        const [mtl, bandEntries] = await Promise.all([mtlPromise, Promise.all(bandPromises)]);
+        const [mtl, bandEntries] = await Promise.all([
+          mtlPromise,
+          Promise.all(bandPromises),
+        ]);
         if (loadSeqRef.current !== seq) return;
 
         setCalibration(mtl);
@@ -192,7 +304,9 @@ export const App: React.FC = () => {
       } catch (err) {
         if (loadSeqRef.current !== seq) return;
         setLoadingStatus(null);
-        setRenderError(err instanceof Error ? err.message : 'Failed loading COG overview');
+        setRenderError(
+          err instanceof Error ? err.message : 'Failed loading COG overview'
+        );
       }
     },
     [activeScene?.id]
@@ -200,17 +314,24 @@ export const App: React.FC = () => {
 
   // Select a scene and load its active preset bands
   const handleSelectScene = useCallback(
-    (item: StacItem, overridePreset?: VisualizationPresetId) => {
+    (
+      item: StacItem,
+      overridePreset?: VisualizationPresetId,
+      preserveAoi = false
+    ) => {
       const p = overridePreset ?? preset;
+      cacheScenes([item]);
       setActiveScene(item);
       setLoadedBands({});
-      setAoiBbox(null);
+      if (!preserveAoi) {
+        setAoiBbox(null);
+      }
       setPinnedMarkers([]);
       setDaytimeCandidates([]);
       setShowImageryLayer(true);
       void loadSceneData(item, p, customMath, hdMode, true);
     },
-    [preset, customMath, hdMode, loadSceneData]
+    [preset, customMath, hdMode, loadSceneData, cacheScenes]
   );
 
   // Run STAC search over bbox
@@ -219,34 +340,121 @@ export const App: React.FC = () => {
       bbox: [number, number, number, number],
       overrideFilters?: SearchFilters,
       autoSelectFirst = true,
-      overridePreset?: VisualizationPresetId
+      overridePreset?: VisualizationPresetId,
+      targetSceneId?: string
     ) => {
       const f = overrideFilters ?? filters;
       setSearching(true);
       setSearchError(null);
       try {
         const data = await searchLandsatScenes(bbox, f);
-        setResults(data.features ?? []);
-        setTotalMatched(data.numberMatched ?? data.features?.length ?? 0);
-        if (autoSelectFirst && data.features && data.features.length > 0) {
-          handleSelectScene(data.features[0], overridePreset);
+        const fetched = data.features ?? [];
+        cacheScenes(fetched);
+        setResults(fetched);
+        setTotalMatched(data.numberMatched ?? fetched.length ?? 0);
+        if (autoSelectFirst && fetched.length > 0) {
+          const preferred = targetSceneId
+            ? fetched.find((item) => item.id === targetSceneId) ?? fetched[0]
+            : fetched[0];
+
+          if (!targetSceneId) {
+            setActiveHighlightId(null);
+            setFootprintMode('all');
+            setMapMovedFromScene(false);
+
+            const [w, s, e, n] = preferred.bbox;
+            const normCenterLng = normalizeLng((bbox[0] + bbox[2]) / 2);
+            const centerLat = (bbox[1] + bbox[3]) / 2;
+            const hasUnwrappedLng = bbox[0] < -180 || bbox[2] > 180;
+            const outsidePreferred =
+              normCenterLng < w ||
+              normCenterLng > e ||
+              centerLat < s ||
+              centerLat > n;
+            if (hasUnwrappedLng || outsidePreferred) {
+              const span = Math.max(bbox[2] - bbox[0], 0.1);
+              const approxZoom = Math.min(Math.max(Math.log2(180 / span), 8.2), 10);
+              setViewTarget((prev) => ({
+                center: [(w + e) / 2, (s + n) / 2],
+                zoom: approxZoom,
+                seq: prev.seq + 1,
+              }));
+            }
+
+            const sunElev = preferred.properties['view:sun_elevation'] ?? 0;
+            const effectivePreset =
+              overridePreset ??
+              (sunElev < 0 && preset === 'true-color' ? 'thermal-b10' : preset);
+            if (effectivePreset !== preset) {
+              setPreset(effectivePreset);
+              setColormap(VISUALIZATION_PRESETS[effectivePreset].defaultColormap);
+            }
+            handleSelectScene(preferred, effectivePreset);
+          } else {
+            handleSelectScene(preferred, overridePreset);
+          }
         }
       } catch (err) {
-        setSearchError(err instanceof Error ? err.message : 'STAC search failed');
+        setSearchError(
+          err instanceof Error ? err.message : 'STAC search failed'
+        );
       } finally {
         setSearching(false);
       }
     },
-    [filters, handleSelectScene]
+    [filters, preset, handleSelectScene, cacheScenes]
   );
 
-  // Initial load on mount: jump to Kīlauea Volcano and load latest nighttime thermal scene
+  // Initial load on mount: respect URL deep links (?highlight= / ?scene=) or load initial Kīlauea scene
   useEffect(() => {
-    void runSearch(INITIAL_HOTSPOT.bbox, undefined, true, INITIAL_HOTSPOT.defaultPreset);
+    const targetSceneId = URL_SCENE_PARAM || INITIAL_HIGHLIGHT.sceneId;
+    if (URL_HIGHLIGHT_PARAM || URL_SCENE_PARAM) {
+      void (async () => {
+        setLoadingStatus('Loading shared scene…');
+        try {
+          const fetched = await fetchScenesByIds([targetSceneId]);
+          if (fetched.length > 0) {
+            const sc = fetched[0];
+            cacheScenes([sc]);
+            setResults([sc]);
+            const [w, s, e, n] = sc.bbox;
+            if (!URL_HIGHLIGHT_PARAM) {
+              setViewTarget((prev) => ({
+                center: [(w + e) / 2, (s + n) / 2],
+                zoom: 9.2,
+                seq: prev.seq + 1,
+              }));
+            }
+            handleSelectScene(
+              sc,
+              INITIAL_PRESET,
+              Boolean(URL_HIGHLIGHT_PARAM && INITIAL_HIGHLIGHT.aoiBbox)
+            );
+            if (URL_HIGHLIGHT_PARAM && INITIAL_HIGHLIGHT.aoiBbox) {
+              setAoiBbox(INITIAL_HIGHLIGHT.aoiBbox);
+            }
+            return;
+          }
+        } catch {
+          // Fall back to bbox search below
+        } finally {
+          setLoadingStatus(null);
+        }
+      })();
+      return;
+    }
+
+    void runSearch(
+      INITIAL_HIGHLIGHT.bbox,
+      undefined,
+      true,
+      INITIAL_PRESET,
+      INITIAL_HIGHLIGHT.sceneId
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Re-fetch bands if HD mode or Custom Math bands change on active scene
+  // Re-fetch bands if preset / custom math changes on active scene
   useEffect(() => {
     if (!activeScene) return;
     const needed = getRequiredBands(preset, customMath);
@@ -264,7 +472,7 @@ export const App: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hdMode]);
 
-  // Synchronous high-speed Canvas Rendering whenever bands or visual sliders change
+  // Synchronous Canvas Rendering whenever bands or visual sliders change
   useEffect(() => {
     if (!activeScene) {
       setRendered(null);
@@ -278,7 +486,6 @@ export const App: React.FC = () => {
     let effectiveMin = minVal;
     let effectiveMax = maxVal;
 
-    // Auto-stretch on initial load of a scene/preset
     if (autoStretchNextRenderRef.current) {
       autoStretchNextRenderRef.current = false;
       const probe = renderSceneToCanvas({
@@ -293,9 +500,13 @@ export const App: React.FC = () => {
         thresholdMask,
         customMath,
         aoiBbox,
+        upsampling,
       });
       if (probe) {
-        const [recMin, recMax] = getRecommendedRangeForPreset(probe.stats, preset);
+        const [recMin, recMax] = getRecommendedRangeForPreset(
+          probe.stats,
+          preset
+        );
         effectiveMin = recMin;
         effectiveMax = recMax;
         setMinVal(recMin);
@@ -315,11 +526,14 @@ export const App: React.FC = () => {
       thresholdMask,
       customMath,
       aoiBbox,
+      upsampling,
     });
     if (output) {
       setRendered(output);
       setRenderedThumbs((prev) =>
-        prev[activeScene.id] === output.dataUrl ? prev : { ...prev, [activeScene.id]: output.dataUrl }
+        prev[activeScene.id] === output.dataUrl
+          ? prev
+          : { ...prev, [activeScene.id]: output.dataUrl }
       );
     }
   }, [
@@ -334,9 +548,10 @@ export const App: React.FC = () => {
     thresholdMask,
     customMath,
     aoiBbox,
+    upsampling,
   ]);
 
-  // Load & Render Secondary Comparison Scene for Juxtapose (only needed for USGS pass / Dual Night Spectral)
+  // Load & Render Secondary Comparison Scene
   useEffect(() => {
     if (!swipeEnabled || juxtaposeMode === 'esri-day-satellite' || !compareScene) {
       setCompareRendered(null);
@@ -353,7 +568,10 @@ export const App: React.FC = () => {
         const [mtl, entries] = await Promise.all([
           fetchSceneMtl(compareScene),
           Promise.all(
-            needed.map(async (bk) => [bk, await fetchBandOverview(compareScene, bk, false)] as const)
+            needed.map(
+              async (bk) =>
+                [bk, await fetchBandOverview(compareScene, bk, false)] as const
+            )
           ),
         ]);
         if (compareLoadSeqRef.current !== seq) return;
@@ -373,12 +591,20 @@ export const App: React.FC = () => {
           minVal: defaultRange[0],
           maxVal: defaultRange[1],
           gamma: 1.0,
-          thresholdMask: { enabled: false, minTempC: 35, highlightColor: '#22d3ee' },
+          thresholdMask: {
+            enabled: false,
+            minTempC: 35,
+            highlightColor: '#22d3ee',
+          },
           customMath,
           aoiBbox: null,
+          upsampling,
         });
         if (!probe || compareLoadSeqRef.current !== seq) return;
-        const [cMin, cMax] = getRecommendedRangeForPreset(probe.stats, comparePreset);
+        const [cMin, cMax] = getRecommendedRangeForPreset(
+          probe.stats,
+          comparePreset
+        );
         const finalOut = renderSceneToCanvas({
           item: compareScene,
           bands: bandsMap,
@@ -388,36 +614,287 @@ export const App: React.FC = () => {
           minVal: cMin,
           maxVal: cMax,
           gamma: comparePreset === 'true-color' ? 1.25 : 1.0,
-          thresholdMask: { enabled: false, minTempC: 35, highlightColor: '#22d3ee' },
+          thresholdMask: {
+            enabled: false,
+            minTempC: 35,
+            highlightColor: '#22d3ee',
+          },
           customMath,
           aoiBbox: null,
+          upsampling,
         });
         if (finalOut && compareLoadSeqRef.current === seq) {
           setCompareRendered(finalOut);
+          setRenderedThumbs((prev) =>
+            prev[compareScene.id]
+              ? prev
+              : { ...prev, [compareScene.id]: finalOut.dataUrl }
+          );
         }
       } catch {
-        // Silently ignore compare load errors so primary map stays unaffected
+        // Silently keep primary map responsive if secondary scene fails
       } finally {
         if (compareLoadSeqRef.current === seq) {
           setCompareLoading(false);
         }
       }
     })();
-  }, [swipeEnabled, juxtaposeMode, compareScene, comparePreset, customMath]);
+  }, [swipeEnabled, juxtaposeMode, compareScene, comparePreset, customMath, upsampling]);
 
-  // Keep unused compareCalibration/compareBands clean if needed later
   void compareCalibration;
   void compareBands;
 
-  const handleSelectHotspot = (hs: NighttimeHotspot) => {
-    setViewTarget((prev) => ({ center: hs.center, zoom: hs.zoom, seq: prev.seq + 1 }));
-    currentMapBboxRef.current = hs.bbox;
-    const nextPreset = hs.defaultPreset;
-    setPreset(nextPreset);
-    setColormap(VISUALIZATION_PRESETS[nextPreset].defaultColormap);
-    autoStretchNextRenderRef.current = true;
-    setActiveTab('results');
-    void runSearch(hs.bbox, undefined, true, nextPreset);
+  // Resolve a STAC item from cache, results, or live USGS STAC lookup by ID
+  const resolveSceneById = useCallback(
+    async (sceneId: string): Promise<StacItem | null> => {
+      if (sceneCacheRef.current[sceneId]) return sceneCacheRef.current[sceneId];
+      const inResults = results.find((r) => r.id === sceneId);
+      if (inResults) {
+        sceneCacheRef.current[sceneId] = inResults;
+        return inResults;
+      }
+      const fetched = await fetchScenesByIds([sceneId]);
+      cacheScenes(fetched);
+      if (fetched.length > 0) {
+        setResults((prev) => {
+          const existing = new Set(prev.map((p) => p.id));
+          const add = fetched.filter((f) => !existing.has(f.id));
+          return add.length > 0 ? [...add, ...prev] : prev;
+        });
+      }
+      return fetched.find((f) => f.id === sceneId) ?? fetched[0] ?? null;
+    },
+    [results, cacheScenes]
+  );
+
+  // Sync the active split/opacity comparator whenever compareQueue is modified
+  const syncComparatorWithQueue = useCallback(
+    (queue: CompareQueueItem[]) => {
+      if (queue.length === 0) {
+        setSwipeEnabled(false);
+        return;
+      }
+
+      const first = queue[0];
+      const second = queue[1];
+
+      if (first?.kind === 'scene' && first.scene) {
+        if (activeScene?.id !== first.scene.id || preset !== first.preset) {
+          setPreset(first.preset);
+          setColormap(
+            first.colormap ?? VISUALIZATION_PRESETS[first.preset].defaultColormap
+          );
+          handleSelectScene(first.scene, first.preset);
+        }
+      }
+
+      if (!second || second.kind === 'esri-day') {
+        setJuxtaposeMode('esri-day-satellite');
+        setSwipeEnabled(true);
+        return;
+      }
+
+      if (second.kind === 'scene' && second.scene) {
+        const rightScene = second.scene;
+        setCompareScene(rightScene);
+        setComparePreset(second.preset);
+        setJuxtaposeMode(
+          rightScene.id === first.scene?.id
+            ? 'dual-night-spectral'
+            : 'landsat-day-pass'
+        );
+        setDaytimeCandidates((prev) =>
+          prev.some((p) => p.id === rightScene.id) ? prev : [rightScene, ...prev]
+        );
+        setSwipeEnabled(true);
+      }
+    },
+    [activeScene?.id, preset, handleSelectScene]
+  );
+
+  const enqueueToCompare = useCallback(
+    (newItem: CompareQueueItem, switchTab = false) => {
+      setCompareQueue((prev) => {
+        // Avoid duplicates of identical scene + preset
+        const filtered = prev.filter(
+          (q) =>
+            !(
+              q.kind === newItem.kind &&
+              q.scene?.id === newItem.scene?.id &&
+              q.preset === newItem.preset
+            )
+        );
+
+        let next: CompareQueueItem[];
+        if (filtered.length === 0 && activeScene && activeScene.id !== newItem.scene?.id) {
+          const baseItem: CompareQueueItem = {
+            id: `cmp-${activeScene.id}-${preset}`,
+            title: `${activeScene.properties.datetime.slice(0, 10)} (${VISUALIZATION_PRESETS[preset].shortLabel})`,
+            subtitle: activeScene.id,
+            kind: 'scene',
+            scene: activeScene,
+            preset,
+            colormap,
+            thumbnailUrl: renderedThumbs[activeScene.id],
+          };
+          next = [baseItem, newItem];
+        } else {
+          next = [...filtered, newItem];
+        }
+
+        syncComparatorWithQueue(next);
+        return next;
+      });
+      if (switchTab) {
+        setActiveTab('compare');
+      }
+    },
+    [activeScene, preset, colormap, renderedThumbs, syncComparatorWithQueue]
+  );
+
+  // Unified Highlight selection (identical behavior for Bordeaux & all global themes)
+  const handleSelectHighlight = useCallback(
+    async (hl: HighlightPin) => {
+      setActiveHighlightId(hl.id);
+      setViewTarget((prev) => ({
+        center: hl.center,
+        zoom: hl.zoom,
+        seq: prev.seq + 1,
+      }));
+      currentMapBboxRef.current = hl.bbox;
+      setSearchError(null);
+      setLoadingStatus(`Loading ${hl.title}…`);
+
+      try {
+        // If part of multi-stage theme (e.g. Bordeaux wildfire progression), prefetch sibling scenes for instant < Date > stepping
+        const siblings = HIGHLIGHT_PINS.filter(
+          (p) => p.themeId === hl.themeId
+        ).map((p) => p.sceneId);
+        const missingIds = siblings.filter((id) => !sceneCacheRef.current[id]);
+        if (missingIds.length > 0) {
+          void fetchScenesByIds(missingIds).then((fetched) => {
+            cacheScenes(fetched);
+            setResults((prev) => {
+              const existing = new Set(prev.map((x) => x.id));
+              const add = fetched.filter((f) => !existing.has(f.id));
+              return add.length > 0 ? [...add, ...prev] : prev;
+            });
+          });
+        }
+
+        const primary = await resolveSceneById(hl.sceneId);
+        if (!primary) {
+          setSearchError(`Scene ${hl.sceneId} not found in USGS STAC.`);
+          setLoadingStatus(null);
+          return;
+        }
+
+        setPreset(hl.preset);
+        setColormap(
+          hl.colormap ?? VISUALIZATION_PRESETS[hl.preset].defaultColormap
+        );
+        autoStretchNextRenderRef.current = true;
+        handleSelectScene(primary, hl.preset, Boolean(hl.aoiBbox));
+        if (hl.aoiBbox) {
+          setAoiBbox(hl.aoiBbox);
+        }
+        setShowEffects(false);
+        setActiveTab('visualize');
+      } catch (err) {
+        setLoadingStatus(null);
+        setSearchError(
+          err instanceof Error ? err.message : 'Failed loading highlight scene'
+        );
+      }
+    },
+    [resolveSceneById, cacheScenes, handleSelectScene]
+  );
+
+  const handleZoomToHighlight = (hl: HighlightPin) => {
+    setViewTarget((prev) => ({
+      center: hl.center,
+      zoom: hl.zoom,
+      seq: prev.seq + 1,
+    }));
+    currentMapBboxRef.current = hl.bbox;
+  };
+
+  const handleAddHighlightToCompare = async (hl: HighlightPin) => {
+    setLoadingStatus(`Fetching ${hl.dateStr} for Compare…`);
+    try {
+      const scene = await resolveSceneById(hl.sceneId);
+      setLoadingStatus(null);
+      if (!scene) return;
+      enqueueToCompare({
+        id: `cmp-hl-${hl.id}-${hl.preset}`,
+        title: hl.title,
+        subtitle: `${hl.dateStr} • ${VISUALIZATION_PRESETS[hl.preset].shortLabel}`,
+        kind: 'scene',
+        scene,
+        preset: hl.preset,
+        colormap: hl.colormap ?? VISUALIZATION_PRESETS[hl.preset].defaultColormap,
+        center: hl.center,
+        zoom: hl.zoom,
+        thumbnailUrl: renderedThumbs[hl.sceneId],
+      });
+    } catch {
+      setLoadingStatus(null);
+    }
+  };
+
+  // Chronological timeline for Copernicus Date Stepper (< YYYY-MM-DD >)
+  const timelineScenes = useMemo(() => {
+    if (!activeScene) return [] as StacItem[];
+    const [aw, as, ae, an] = activeScene.bbox;
+    const cx = (aw + ae) / 2;
+    const cy = (as + an) / 2;
+
+    const map = new Map<string, StacItem>();
+    for (const r of [...results, ...Object.values(sceneCacheRef.current)]) {
+      const [rw, rs, re, rn] = r.bbox;
+      const rcx = (rw + re) / 2;
+      const rcy = (rs + rn) / 2;
+      if (Math.abs(rcx - cx) < 2.2 && Math.abs(rcy - cy) < 2.2) {
+        map.set(r.id, r);
+      }
+    }
+    map.set(activeScene.id, activeScene);
+
+    return Array.from(map.values()).sort((a, b) =>
+      a.properties.datetime.localeCompare(b.properties.datetime)
+    );
+  }, [activeScene, results]);
+
+  const currentTimelineIdx = activeScene
+    ? timelineScenes.findIndex((s) => s.id === activeScene.id)
+    : -1;
+  const canStepPrev = currentTimelineIdx > 0;
+  const canStepNext =
+    currentTimelineIdx >= 0 && currentTimelineIdx < timelineScenes.length - 1;
+
+  const handleStepSceneDate = (delta: -1 | 1) => {
+    if (currentTimelineIdx < 0) return;
+    const target = timelineScenes[currentTimelineIdx + delta];
+    if (!target) return;
+    const matchingHl = HIGHLIGHT_PINS.find((h) => h.sceneId === target.id);
+    if (matchingHl) {
+      setActiveHighlightId(matchingHl.id);
+      setPreset(matchingHl.preset);
+      setColormap(
+        matchingHl.colormap ?? VISUALIZATION_PRESETS[matchingHl.preset].defaultColormap
+      );
+      handleSelectScene(target, matchingHl.preset);
+    } else {
+      const isDay = (target.properties['view:sun_elevation'] ?? 0) > 10;
+      const nextPreset: VisualizationPresetId = isDay
+        ? 'true-color'
+        : preset === 'true-color'
+          ? 'thermal-b10'
+          : preset;
+      setPreset(nextPreset);
+      setColormap(VISUALIZATION_PRESETS[nextPreset].defaultColormap);
+      handleSelectScene(target, nextPreset);
+    }
   };
 
   const handleChangePreset = (nextPreset: VisualizationPresetId) => {
@@ -430,20 +907,19 @@ export const App: React.FC = () => {
   };
 
   const handleAutoStretch = () => {
-    if (!rendered) return;
-    // Compute full-scene or AOI stats for recommendation
-    const stats = rendered.valuesGrid
+    if (!rendered || !activeScene) return;
+    const st = rendered.valuesGrid
       ? computeStats(
           rendered.valuesGrid,
           rendered.width,
           rendered.height,
-          activeScene!,
+          activeScene,
           rendered.stats.unit,
           aoiBbox,
           null
         )
       : rendered.stats;
-    const [lo, hi] = getRecommendedRangeForPreset(stats, preset);
+    const [lo, hi] = getRecommendedRangeForPreset(st, preset);
     setMinVal(lo);
     setMaxVal(hi);
   };
@@ -452,13 +928,42 @@ export const App: React.FC = () => {
     if (!activeScene) return;
     setFindingDaytime(true);
     try {
-      const candidates = await findMatchingDaytimeScenes(activeScene, currentMapBboxRef.current);
+      const candidates = await findMatchingDaytimeScenes(
+        activeScene,
+        currentMapBboxRef.current
+      );
       setDaytimeCandidates(candidates);
       if (candidates.length > 0) {
-        setCompareScene(candidates[0]);
+        const dayItem = candidates[0];
+        setCompareScene(dayItem);
         setComparePreset('true-color');
         setJuxtaposeMode('landsat-day-pass');
         setSwipeEnabled(true);
+        setCompareQueue((prev) => {
+          const base =
+            prev.length > 0
+              ? prev[0]
+              : {
+                  id: `cmp-${activeScene.id}-${preset}`,
+                  title: `${activeScene.properties.datetime.slice(0, 10)} (${VISUALIZATION_PRESETS[preset].shortLabel})`,
+                  subtitle: activeScene.id,
+                  kind: 'scene' as const,
+                  scene: activeScene,
+                  preset,
+                  thumbnailUrl: renderedThumbs[activeScene.id],
+                };
+          return [
+            base,
+            {
+              id: `cmp-day-${dayItem.id}`,
+              title: `Daytime ${dayItem.properties.datetime.slice(0, 10)}`,
+              subtitle: `True Color • ${dayItem.id}`,
+              kind: 'scene',
+              scene: dayItem,
+              preset: 'true-color',
+            },
+          ];
+        });
       } else {
         setSearchError('No matching daytime optical scene found over this tile.');
       }
@@ -467,115 +972,350 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleToggleSwipe = () => {
-    setSwipeEnabled((prev) => !prev);
-  };
-
   const handleChangeJuxtaposeMode = (nextMode: JuxtaposeMode) => {
     setJuxtaposeMode(nextMode);
     if (nextMode === 'dual-night-spectral' && activeScene) {
+      const rightPreset = preset === 'swir-fire' ? 'split-window' : 'swir-fire';
       setCompareScene(activeScene);
-      setComparePreset(preset === 'swir-fire' ? 'split-window' : 'swir-fire');
+      setComparePreset(rightPreset);
+      setSwipeEnabled(true);
     } else if (nextMode === 'landsat-day-pass' && activeScene) {
       if (daytimeCandidates.length > 0) {
         setCompareScene(daytimeCandidates[0]);
         setComparePreset('true-color');
+        setSwipeEnabled(true);
       } else {
         void handleAutoFindDaytime();
       }
+    } else if (nextMode === 'esri-day-satellite') {
+      setSwipeEnabled(true);
     }
   };
 
-  const handleCompareWithScene = (item: StacItem) => {
-    const isNightCompare = item.properties['view:sun_elevation'] < 0;
-    setCompareScene(item);
-    setComparePreset(isNightCompare ? 'thermal-b10' : 'true-color');
-    setJuxtaposeMode(isNightCompare ? 'dual-night-spectral' : 'landsat-day-pass');
-    if (!isNightCompare) {
-      setDaytimeCandidates((prev) =>
-        prev.some((p) => p.id === item.id) ? prev : [item, ...prev]
-      );
-    }
-    setSwipeEnabled(true);
+  const handleAddSceneToCompare = (item: StacItem, switchTab = true) => {
+    const isNight = (item.properties['view:sun_elevation'] ?? 0) < 0;
+    const itemPreset: VisualizationPresetId = isNight
+      ? preset === 'true-color'
+        ? 'thermal-b10'
+        : preset
+      : 'true-color';
+    enqueueToCompare(
+      {
+        id: `cmp-${item.id}-${itemPreset}`,
+        title: `${item.properties.datetime.slice(0, 10)} (${VISUALIZATION_PRESETS[itemPreset].shortLabel})`,
+        subtitle: item.id,
+        kind: 'scene',
+        scene: item,
+        preset: itemPreset,
+        thumbnailUrl: renderedThumbs[item.id],
+      },
+      switchTab
+    );
+  };
+
+  const handleAddEsriDayToCompare = () => {
+    setJuxtaposeMode('esri-day-satellite');
+    enqueueToCompare(
+      {
+        id: 'cmp-esri-day-satellite',
+        title: 'Esri World Imagery (Day)',
+        subtitle: 'Daytime optical basemap overlay',
+        kind: 'esri-day',
+        preset: 'true-color',
+      },
+      false
+    );
+  };
+
+  const handleMoveCompareItem = (id: string, delta: -1 | 1) => {
+    setCompareQueue((prev) => {
+      const idx = prev.findIndex((x) => x.id === id);
+      const targetIdx = idx + delta;
+      if (idx < 0 || targetIdx < 0 || targetIdx >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(idx, 1);
+      next.splice(targetIdx, 0, moved);
+      syncComparatorWithQueue(next);
+      return next;
+    });
+  };
+
+  const handleRemoveCompareItem = (id: string) => {
+    setCompareQueue((prev) => {
+      const next = prev.filter((x) => x.id !== id);
+      syncComparatorWithQueue(next);
+      return next;
+    });
+  };
+
+  const handleClearCompareQueue = () => {
+    setCompareQueue([]);
+    setSwipeEnabled(false);
+    setAutoSweep(false);
+  };
+
+  // Pin handlers (EO Browser PinPanel.jsx)
+  const isActiveScenePinned = Boolean(
+    activeScene &&
+      savedPins.some(
+        (p) => p.scene.id === activeScene.id && p.preset === preset
+      )
+  );
+
+  const handleSaveCurrentPin = () => {
+    if (!activeScene) return;
+    const dateStr = activeScene.properties.datetime.slice(0, 10);
+    const matchedHl = HIGHLIGHT_PINS.find((h) => h.sceneId === activeScene.id);
+    const [w, s, e, n] = activeScene.bbox;
+    const center: [number, number] = matchedHl
+      ? matchedHl.center
+      : [(w + e) / 2, (s + n) / 2];
+    const zoom = matchedHl ? matchedHl.zoom : 9.2;
+    const pinId = `pin-${activeScene.id}-${preset}-${Date.now().toString(36)}`;
+    const newPin: SavedPin = {
+      id: pinId,
+      title:
+        matchedHl?.title ??
+        `Landsat ${activeScene.properties.platform === 'LANDSAT_9' ? '9' : '8'} — ${VISUALIZATION_PRESETS[preset].shortLabel}`,
+      dateStr,
+      scene: activeScene,
+      preset,
+      colormap,
+      minVal,
+      maxVal,
+      gamma,
+      center,
+      zoom,
+      telemetry: matchedHl?.telemetry,
+      description:
+        matchedHl?.description ??
+        `${VISUALIZATION_PRESETS[preset].label} (${minVal}..${maxVal} ${VISUALIZATION_PRESETS[preset].unit}) on WRS ${activeScene.properties['landsat:wrs_path']}/${activeScene.properties['landsat:wrs_row']}.`,
+      thumbnailUrl: renderedThumbs[activeScene.id],
+    };
+    setSavedPins((prev) => [newPin, ...prev]);
+  };
+
+  const handleSelectPin = (pin: SavedPin) => {
+    setPreset(pin.preset);
+    setColormap(pin.colormap);
+    setMinVal(pin.minVal);
+    setMaxVal(pin.maxVal);
+    setGamma(pin.gamma);
+    setViewTarget((prev) => ({
+      center: pin.center,
+      zoom: pin.zoom,
+      seq: prev.seq + 1,
+    }));
+    handleSelectScene(pin.scene, pin.preset);
+    setActiveTab('visualize');
+  };
+
+  const handleZoomToPin = (pin: SavedPin) => {
+    setViewTarget((prev) => ({
+      center: pin.center,
+      zoom: pin.zoom,
+      seq: prev.seq + 1,
+    }));
+  };
+
+  const handleAddPinToCompare = (pin: SavedPin) => {
+    enqueueToCompare({
+      id: `cmp-pin-${pin.id}`,
+      title: pin.title,
+      subtitle: `${pin.dateStr} • ${VISUALIZATION_PRESETS[pin.preset].shortLabel}`,
+      kind: 'scene',
+      scene: pin.scene,
+      preset: pin.preset,
+      colormap: pin.colormap,
+      thumbnailUrl: pin.thumbnailUrl ?? renderedThumbs[pin.scene.id],
+    });
+  };
+
+  const handleAddAllPinsToCompare = () => {
+    if (savedPins.length === 0) return;
+    const next: CompareQueueItem[] = savedPins.map((pin) => ({
+      id: `cmp-pin-${pin.id}`,
+      title: pin.title,
+      subtitle: `${pin.dateStr} • ${VISUALIZATION_PRESETS[pin.preset].shortLabel}`,
+      kind: 'scene',
+      scene: pin.scene,
+      preset: pin.preset,
+      colormap: pin.colormap,
+      thumbnailUrl: pin.thumbnailUrl ?? renderedThumbs[pin.scene.id],
+    }));
+    setCompareQueue(next);
+    syncComparatorWithQueue(next);
+    setActiveTab('compare');
   };
 
   const handleZoomToScene = (item: StacItem) => {
     const [w, s, e, n] = item.bbox;
     setViewTarget((prev) => ({
       center: [(w + e) / 2, (s + n) / 2],
-      zoom: 8.4,
+      zoom: 8.6,
       seq: prev.seq + 1,
     }));
   };
 
+  const handleCopyShareLink = async (): Promise<boolean> => {
+    const params = new URLSearchParams();
+    params.set('theme', selectedThemeId);
+    if (activeHighlightId) params.set('highlight', activeHighlightId);
+    if (activeScene) params.set('scene', activeScene.id);
+    params.set('preset', preset);
+    const nextUrl = `${window.location.pathname}?${params.toString()}`;
+    window.history.replaceState(null, '', nextUrl);
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   return (
-    <div className="w-screen h-screen flex flex-col bg-[#070b14] text-slate-100 overflow-hidden">
-      <HeaderBar
-        activeScene={activeScene}
-        basemap={basemap}
-        onSelectBasemap={setBasemap}
-        onSelectHotspot={handleSelectHotspot}
-        swipeEnabled={swipeEnabled}
-        onToggleSwipe={handleToggleSwipe}
-        hdMode={hdMode}
-        onToggleHd={() => setHdMode((v) => !v)}
-        onOpenExport={() => setExportOpen(true)}
-        onOpenInfo={() => setInfoOpen(true)}
+    <div className="w-screen h-screen flex bg-[#070b14] text-slate-100 overflow-hidden">
+      <Sidebar
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+        activeTab={activeTab}
+        onChangeTab={(nextTab) => {
+          setActiveTab(nextTab);
+          if (nextTab === 'search' && mapMovedFromScene && !searching) {
+            setSearchSubTab('search');
+            setDisplayingResults(true);
+            void runSearch(currentMapBboxRef.current, filters, true);
+          }
+        }}
+        searchSubTab={searchSubTab}
+        onChangeSearchSubTab={(nextSubTab) => {
+          setSearchSubTab(nextSubTab);
+          if (nextSubTab === 'search' && mapMovedFromScene && !searching) {
+            setDisplayingResults(true);
+            void runSearch(currentMapBboxRef.current, filters, true);
+          }
+        }}
+        displayingResults={displayingResults}
+        onChangeDisplayingResults={setDisplayingResults}
+        selectedThemeId={selectedThemeId}
+        onChangeThemeId={setSelectedThemeId}
+        filters={filters}
+        onChangeFilters={setFilters}
+        onSearchMapView={() => {
+          setSearchSubTab('search');
+          setDisplayingResults(true);
+          void runSearch(currentMapBboxRef.current, filters, true);
+        }}
+        onSearchAllPassesMapView={() => {
+          const nextFilters: SearchFilters = { ...filters, orbitMode: 'all' };
+          setFilters(nextFilters);
+          setSearchSubTab('search');
+          setDisplayingResults(true);
+          void runSearch(currentMapBboxRef.current, nextFilters, true);
+        }}
+        onSelectHighlight={(hl) => void handleSelectHighlight(hl)}
+        onZoomToHighlight={handleZoomToHighlight}
+        onAddHighlightToCompare={(hl) => void handleAddHighlightToCompare(hl)}
+        activeHighlightId={activeHighlightId}
         loadingStatus={loadingStatus}
+        renderError={renderError}
+        searching={searching}
+        searchError={searchError}
+        totalMatched={totalMatched}
+        results={results}
+        renderedThumbs={renderedThumbs}
+        activeScene={activeScene}
+        compareScene={compareScene}
+        onSelectScene={(item) => {
+          setActiveHighlightId(null);
+          handleSelectScene(item);
+          setShowEffects(false);
+          setActiveTab('visualize');
+        }}
+        onAddSceneToCompare={(item) => handleAddSceneToCompare(item, false)}
+        onZoomToScene={handleZoomToScene}
+        onStepSceneDate={handleStepSceneDate}
+        canStepPrev={canStepPrev}
+        canStepNext={canStepNext}
+        showEffects={showEffects}
+        onToggleShowEffects={(show) =>
+          setShowEffects((prev) => (show !== undefined ? show : !prev))
+        }
+        showImageryLayer={showImageryLayer}
+        onToggleImageryLayer={() => setShowImageryLayer((v) => !v)}
+        preset={preset}
+        onChangePreset={handleChangePreset}
+        colormap={colormap}
+        onChangeColormap={setColormap}
+        minVal={minVal}
+        maxVal={maxVal}
+        onChangeRange={(lo, hi) => {
+          setMinVal(lo);
+          setMaxVal(hi);
+        }}
+        onAutoStretch={handleAutoStretch}
+        gamma={gamma}
+        onChangeGamma={setGamma}
+        opacity={opacity}
+        onChangeOpacity={setOpacity}
+        upsampling={upsampling}
+        onChangeUpsampling={setUpsampling}
+        thresholdMask={thresholdMask}
+        onChangeThresholdMask={setThresholdMask}
+        customMath={customMath}
+        onChangeCustomMath={setCustomMath}
+        stats={rendered?.stats ?? null}
+        drawingAoi={drawingAoi}
+        onToggleDrawAoi={() => setDrawingAoi((v) => !v)}
+        aoiBbox={aoiBbox}
+        onClearAoi={() => setAoiBbox(null)}
+        swipeEnabled={swipeEnabled}
+        onToggleSwipe={() => setSwipeEnabled((v) => !v)}
+        compareMode={compareMode}
+        onChangeCompareMode={setCompareMode}
+        compareOpacity={compareOpacity}
+        onChangeCompareOpacity={setCompareOpacity}
+        swipePct={swipePct}
+        onChangeSwipePct={setSwipePct}
+        autoSweep={autoSweep}
+        onToggleAutoSweep={() => setAutoSweep((v) => !v)}
+        juxtaposeMode={juxtaposeMode}
+        onChangeJuxtaposeMode={handleChangeJuxtaposeMode}
+        daytimeCandidates={daytimeCandidates}
+        onSelectCompareScene={setCompareScene}
+        comparePreset={comparePreset}
+        onChangeComparePreset={setComparePreset}
+        onAutoFindDaytime={() => void handleAutoFindDaytime()}
+        findingDaytime={findingDaytime}
+        compareLoading={compareLoading}
+        compareQueue={compareQueue}
+        onMoveCompareItem={handleMoveCompareItem}
+        onRemoveCompareItem={handleRemoveCompareItem}
+        onClearCompareQueue={handleClearCompareQueue}
+        onAddActiveSceneToCompare={() => {
+          if (activeScene) handleAddSceneToCompare(activeScene, false);
+        }}
+        onAddEsriDayToCompare={handleAddEsriDayToCompare}
+        onAddAllPinsToCompare={handleAddAllPinsToCompare}
+        savedPins={savedPins}
+        isActiveScenePinned={isActiveScenePinned}
+        onSaveCurrentPin={handleSaveCurrentPin}
+        onSelectPin={handleSelectPin}
+        onZoomToPin={handleZoomToPin}
+        onAddPinToCompare={handleAddPinToCompare}
+        onRemovePin={(id) =>
+          setSavedPins((prev) => prev.filter((p) => p.id !== id))
+        }
+        onRenamePin={(id, title) =>
+          setSavedPins((prev) =>
+            prev.map((p) => (p.id === id ? { ...p, title } : p))
+          )
+        }
+        onClearPins={() => setSavedPins([])}
+        onCopyShareLink={handleCopyShareLink}
       />
 
-      <div className="flex-1 flex relative min-h-0 overflow-hidden">
-        <Sidebar
-          collapsed={sidebarCollapsed}
-          onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
-          activeTab={activeTab}
-          onChangeTab={setActiveTab}
-          filters={filters}
-          onChangeFilters={setFilters}
-          onSearchMapView={() => {
-            setActiveTab('results');
-            void runSearch(currentMapBboxRef.current, filters, false);
-          }}
-          onSelectHotspot={handleSelectHotspot}
-          searching={searching}
-          searchError={searchError || renderError}
-          totalMatched={totalMatched}
-          results={results}
-          renderedThumbs={renderedThumbs}
-          activeScene={activeScene}
-          compareScene={compareScene}
-          onSelectScene={(item) => {
-            handleSelectScene(item);
-            setActiveTab('visualize');
-          }}
-          onCompareWithScene={handleCompareWithScene}
-          onZoomToScene={handleZoomToScene}
-          preset={preset}
-          onChangePreset={handleChangePreset}
-          colormap={colormap}
-          onChangeColormap={setColormap}
-          minVal={minVal}
-          maxVal={maxVal}
-          onChangeRange={(lo, hi) => {
-            setMinVal(lo);
-            setMaxVal(hi);
-          }}
-          onAutoStretch={handleAutoStretch}
-          gamma={gamma}
-          onChangeGamma={setGamma}
-          opacity={opacity}
-          onChangeOpacity={setOpacity}
-          thresholdMask={thresholdMask}
-          onChangeThresholdMask={setThresholdMask}
-          customMath={customMath}
-          onChangeCustomMath={setCustomMath}
-          stats={rendered?.stats ?? null}
-          drawingAoi={drawingAoi}
-          onToggleDrawAoi={() => setDrawingAoi((v) => !v)}
-          aoiBbox={aoiBbox}
-          onClearAoi={() => setAoiBbox(null)}
-        />
-
+      <div className="relative flex-1 h-full overflow-hidden">
         <MapWorkspace
           sidebarCollapsed={sidebarCollapsed}
           basemap={basemap}
@@ -591,6 +1331,7 @@ export const App: React.FC = () => {
           maxVal={maxVal}
           opacity={opacity}
           onChangeOpacity={setOpacity}
+          upsampling={upsampling}
           showImageryLayer={showImageryLayer}
           onToggleImageryLayer={() => setShowImageryLayer((v) => !v)}
           showLabelsOverlay={showLabelsOverlay}
@@ -599,34 +1340,61 @@ export const App: React.FC = () => {
           onToggleLabelsAboveImagery={() => setLabelsAboveImagery((v) => !v)}
           footprintMode={footprintMode}
           onChangeFootprintMode={setFootprintMode}
-          onSelectScene={(item) => handleSelectScene(item)}
+          onSelectScene={(item) => {
+            setActiveHighlightId(null);
+            handleSelectScene(item);
+            setActiveTab('visualize');
+          }}
           onMapBoundsChanged={(bbox) => {
             currentMapBboxRef.current = bbox;
+            if (activeScene) {
+              const centerLng = normalizeLng((bbox[0] + bbox[2]) / 2);
+              const centerLat = (bbox[1] + bbox[3]) / 2;
+              const [sw, ss, se, sn] = activeScene.bbox;
+              const outside =
+                centerLng < sw || centerLng > se || centerLat < ss || centerLat > sn;
+              setMapMovedFromScene(outside);
+            } else {
+              setMapMovedFromScene(false);
+            }
           }}
           onSearchHere={(bbox) => {
             currentMapBboxRef.current = bbox;
-            setActiveTab('results');
-            void runSearch(bbox, filters, false);
+            setActiveTab('search');
+            setSearchSubTab('search');
+            setDisplayingResults(true);
+            void runSearch(bbox, filters, true);
           }}
+          searching={searching}
+          mapMovedFromScene={mapMovedFromScene}
           drawingAoi={drawingAoi}
+          onToggleDrawAoi={() => setDrawingAoi((v) => !v)}
           onFinishDrawAoi={(bbox) => {
             setDrawingAoi(false);
             setAoiBbox(bbox);
           }}
           aoiBbox={aoiBbox}
+          onClearAoi={() => setAoiBbox(null)}
+          histogramOpen={histogramOpen}
+          onToggleHistogram={() => setHistogramOpen((v) => !v)}
+          thresholdEnabled={thresholdMask.enabled}
+          thresholdTempC={thresholdMask.minTempC}
+          hdMode={hdMode}
+          onToggleHdMode={() => setHdMode((v) => !v)}
+          onOpenExport={() => setExportOpen(true)}
+          onOpenInfo={() => setInfoOpen(true)}
           swipeEnabled={swipeEnabled}
-          onToggleSwipe={handleToggleSwipe}
+          compareMode={compareMode}
+          compareOpacity={compareOpacity}
+          swipePct={swipePct}
+          onChangeSwipePct={setSwipePct}
+          autoSweep={autoSweep}
+          onToggleAutoSweep={() => setAutoSweep((v) => !v)}
           juxtaposeMode={juxtaposeMode}
-          onChangeJuxtaposeMode={handleChangeJuxtaposeMode}
           compareScene={compareScene}
-          daytimeCandidates={daytimeCandidates}
-          onSelectCompareScene={setCompareScene}
           compareRendered={compareRendered}
           compareLoading={compareLoading}
           comparePreset={comparePreset}
-          onChangeComparePreset={setComparePreset}
-          onAutoFindDaytime={handleAutoFindDaytime}
-          findingDaytime={findingDaytime}
           pinnedMarkers={pinnedMarkers}
           onAddMarker={(m) => setPinnedMarkers((prev) => [...prev, m])}
           onRemoveMarker={(id) =>

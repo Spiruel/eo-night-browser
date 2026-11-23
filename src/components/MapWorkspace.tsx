@@ -4,8 +4,6 @@ import {
   Crosshair,
   MapPin,
   Trash2,
-  Sun,
-  Moon,
   GripVertical,
   Crop,
   Maximize2,
@@ -13,15 +11,16 @@ import {
   Layers,
   Eye,
   EyeOff,
-  SplitSquareHorizontal,
-  Play,
-  Pause,
   X,
-  Sparkles,
   Tag,
+  BarChart2,
+  Download,
+  Info,
+  Zap,
 } from 'lucide-react';
 import type {
   ColormapName,
+  CompareMode,
   CursorReadout,
   EsriBasemapId,
   FootprintDisplayMode,
@@ -30,12 +29,15 @@ import type {
   PinnedMarker,
   RenderedSceneOutput,
   StacItem,
+  UpsamplingMode,
   VisualizationPresetId,
 } from '../types/landsat';
 import { ESRI_BASEMAPS, VISUALIZATION_PRESETS } from '../constants/basemaps';
 import { getColormapCssGradient } from '../utils/colormaps';
 import { getSceneCornerCoordinates, lngLatToRasterPixel } from '../utils/projection';
 import { dnToCelsius, dnToKelvin, dnToRadiance } from '../utils/calibration';
+import { normalizeBbox, normalizeLng } from '../services/stacService';
+import { HistogramChart } from './HistogramChart';
 
 interface MapWorkspaceProps {
   sidebarCollapsed?: boolean;
@@ -52,6 +54,7 @@ interface MapWorkspaceProps {
   maxVal: number;
   opacity: number;
   onChangeOpacity: (o: number) => void;
+  upsampling?: UpsamplingMode;
   showImageryLayer: boolean;
   onToggleImageryLayer: () => void;
   showLabelsOverlay: boolean;
@@ -63,24 +66,36 @@ interface MapWorkspaceProps {
   onSelectScene: (item: StacItem) => void;
   onMapBoundsChanged: (bbox: [number, number, number, number]) => void;
   onSearchHere: (bbox: [number, number, number, number]) => void;
+  searching?: boolean;
+  mapMovedFromScene?: boolean;
   // AOI drawing
   drawingAoi: boolean;
+  onToggleDrawAoi: () => void;
   onFinishDrawAoi: (bbox: [number, number, number, number]) => void;
   aoiBbox: [number, number, number, number] | null;
-  // Juxtapose / Swipe mode
+  onClearAoi: () => void;
+  // Copernicus right-edge Controls.jsx actions
+  histogramOpen: boolean;
+  onToggleHistogram: () => void;
+  thresholdEnabled: boolean;
+  thresholdTempC: number;
+  hdMode: boolean;
+  onToggleHdMode: () => void;
+  onOpenExport: () => void;
+  onOpenInfo: () => void;
+  // Compare (Split / Opacity) mode
   swipeEnabled: boolean;
-  onToggleSwipe: () => void;
+  compareMode: CompareMode;
+  compareOpacity: number;
+  swipePct: number;
+  onChangeSwipePct: (pct: number) => void;
+  autoSweep: boolean;
+  onToggleAutoSweep: () => void;
   juxtaposeMode: JuxtaposeMode;
-  onChangeJuxtaposeMode: (mode: JuxtaposeMode) => void;
   compareScene: StacItem | null;
-  daytimeCandidates: StacItem[];
-  onSelectCompareScene: (item: StacItem) => void;
   compareRendered: RenderedSceneOutput | null;
   compareLoading?: boolean;
   comparePreset: VisualizationPresetId;
-  onChangeComparePreset: (p: VisualizationPresetId) => void;
-  onAutoFindDaytime: () => void;
-  findingDaytime: boolean;
   // Markers
   pinnedMarkers: PinnedMarker[];
   onAddMarker: (marker: PinnedMarker) => void;
@@ -268,6 +283,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   maxVal,
   opacity,
   onChangeOpacity,
+  upsampling = 'bicubic',
   showImageryLayer,
   onToggleImageryLayer,
   showLabelsOverlay,
@@ -279,22 +295,33 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   onSelectScene,
   onMapBoundsChanged,
   onSearchHere,
+  searching = false,
+  mapMovedFromScene = false,
   drawingAoi,
+  onToggleDrawAoi,
   onFinishDrawAoi,
   aoiBbox,
+  onClearAoi,
+  histogramOpen,
+  onToggleHistogram,
+  thresholdEnabled,
+  thresholdTempC,
+  hdMode,
+  onToggleHdMode,
+  onOpenExport,
+  onOpenInfo,
   swipeEnabled,
-  onToggleSwipe,
+  compareMode,
+  compareOpacity,
+  swipePct,
+  onChangeSwipePct,
+  autoSweep,
+  onToggleAutoSweep,
   juxtaposeMode,
-  onChangeJuxtaposeMode,
   compareScene,
-  daytimeCandidates,
-  onSelectCompareScene,
   compareRendered,
   compareLoading = false,
   comparePreset,
-  onChangeComparePreset,
-  onAutoFindDaytime,
-  findingDaytime,
   pinnedMarkers,
   onAddMarker,
   onRemoveMarker,
@@ -308,14 +335,14 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   const compareMapRef = useRef<maplibregl.Map | null>(null);
   const compareLoadedRef = useRef(false);
   const isSyncingRef = useRef(false);
+  const lastActiveSceneIdRef = useRef<string | null>(null);
+  const lastCompareSceneIdRef = useRef<string | null>(null);
 
   const layersPopoverRef = useRef<HTMLDivElement>(null);
   const [layersOpen, setLayersOpen] = useState(false);
   const [peekingBasemap, setPeekingBasemap] = useState(false);
 
-  const [swipePct, setSwipePct] = useState(50);
   const [draggingSwipe, setDraggingSwipe] = useState(false);
-  const [autoSweep, setAutoSweep] = useState(false);
 
   const [pinMode, setPinMode] = useState(false);
   const [cursorReadout, setCursorReadout] = useState<CursorReadout | null>(null);
@@ -336,6 +363,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     preset,
     opacity,
     effectiveOpacity,
+    upsampling,
     showLabelsOverlay,
     labelsAboveImagery,
     footprintMode,
@@ -357,6 +385,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     preset,
     opacity,
     effectiveOpacity,
+    upsampling,
     showLabelsOverlay,
     labelsAboveImagery,
     footprintMode,
@@ -414,26 +443,26 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     };
   }, []);
 
-  // Auto-Sweep animation for Juxtapose curtain
+  // Auto-Sweep animation for Compare curtain
   useEffect(() => {
-    if (!swipeEnabled || !autoSweep) return;
+    if (!swipeEnabled || compareMode !== 'split' || !autoSweep) return;
     let rafId = 0;
     const start = performance.now();
     const tick = (now: number) => {
       const elapsed = (now - start) / 1000;
       const pct = 50 + 32 * Math.sin(elapsed * 1.35);
-      setSwipePct(pct);
+      onChangeSwipePct(pct);
       rafId = requestAnimationFrame(tick);
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [swipeEnabled, autoSweep]);
+  }, [swipeEnabled, compareMode, autoSweep, onChangeSwipePct]);
 
   useEffect(() => {
     if (!swipeEnabled && autoSweep) {
-      setAutoSweep(false);
+      onToggleAutoSweep();
     }
-  }, [swipeEnabled, autoSweep]);
+  }, [swipeEnabled, autoSweep, onToggleAutoSweep]);
 
   // Compute pixel readout for any lngLat
   const evaluatePixelAt = useCallback((lng: number, lat: number): CursorReadout | null => {
@@ -499,8 +528,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       attributionControl: { compact: true },
     });
 
-    map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-left');
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'bottom-left');
 
     map.on('load', () => {
       mapLoadedRef.current = true;
@@ -600,22 +629,20 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       }
 
       const b = map.getBounds();
-      latestPropsRef.current.onMapBoundsChanged([
-        b.getWest(),
-        b.getSouth(),
-        b.getEast(),
-        b.getNorth(),
-      ]);
+      latestPropsRef.current.onMapBoundsChanged(
+        normalizeBbox([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()])
+      );
     });
 
     map.on('moveend', () => {
+      const c = map.getCenter();
+      if (c.lng < -180 || c.lng > 180) {
+        map.setCenter([normalizeLng(c.lng), c.lat]);
+      }
       const b = map.getBounds();
-      latestPropsRef.current.onMapBoundsChanged([
-        b.getWest(),
-        b.getSouth(),
-        b.getEast(),
-        b.getNorth(),
-      ]);
+      latestPropsRef.current.onMapBoundsChanged(
+        normalizeBbox([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()])
+      );
     });
 
     map.on('move', () => {
@@ -782,6 +809,14 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       }
 
       const coordinates = getSceneCornerCoordinates(activeScene);
+      const rasterKey = `${activeScene.id}:${rendered.width}x${rendered.height}`;
+      const sceneChanged = lastActiveSceneIdRef.current !== rasterKey;
+      if (sceneChanged) {
+        if (map.getLayer('active-raster-layer')) map.removeLayer('active-raster-layer');
+        if (map.getSource('active-raster-source')) map.removeSource('active-raster-source');
+        lastActiveSceneIdRef.current = rasterKey;
+      }
+
       const existing = map.getSource('active-raster-source') as ImageSource | undefined;
       const targetOpacity = latestPropsRef.current.effectiveOpacity;
 
@@ -812,7 +847,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             paint: {
               'raster-fade-duration': 0,
               'raster-opacity': targetOpacity,
-              'raster-resampling': 'nearest',
+              'raster-resampling':
+                latestPropsRef.current.upsampling === 'bicubic' ? 'linear' : 'nearest',
             },
           },
           beforeId
@@ -821,6 +857,11 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
       if (map.getLayer('active-raster-layer')) {
         map.setPaintProperty('active-raster-layer', 'raster-opacity', targetOpacity);
+        map.setPaintProperty(
+          'active-raster-layer',
+          'raster-resampling',
+          latestPropsRef.current.upsampling === 'bicubic' ? 'linear' : 'nearest'
+        );
       }
     };
 
@@ -829,7 +870,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     } else {
       map.once('load', applyRaster);
     }
-  }, [activeScene, rendered, effectiveOpacity]);
+  }, [activeScene, rendered, effectiveOpacity, upsampling]);
 
   // Render Pinned Thermal Markers on Map
   useEffect(() => {
@@ -880,7 +921,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       attributionControl: false,
     });
 
-    cmap.on('load', () => {
+    const onStyleReady = () => {
       compareLoadedRef.current = true;
       const {
         juxtaposeMode: jMode,
@@ -897,6 +938,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
       if (jMode !== 'esri-day-satellite' && cs && cr) {
         const coords = getSceneCornerCoordinates(cs);
+        lastCompareSceneIdRef.current = cs.id;
         if (!cmap.getSource('compare-raster-source')) {
           const beforeId =
             lblTop && cmap.getLayer('esri-ref-layer') ? 'esri-ref-layer' : undefined;
@@ -913,14 +955,22 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               paint: {
                 'raster-fade-duration': 0,
                 'raster-opacity': op,
-                'raster-resampling': 'nearest',
+                'raster-resampling':
+                  latestPropsRef.current.upsampling === 'bicubic' ? 'linear' : 'nearest',
               },
             },
             beforeId
           );
         }
       }
-    });
+    };
+
+    if (cmap.isStyleLoaded()) {
+      onStyleReady();
+    } else {
+      cmap.once('style.load', onStyleReady);
+      cmap.once('load', onStyleReady);
+    }
 
     cmap.on('move', () => {
       if (isSyncingRef.current || !mapRef.current) return;
@@ -970,9 +1020,15 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       if (juxtaposeMode === 'esri-day-satellite' || !compareScene || !compareRendered) {
         if (cmap.getLayer('compare-raster-layer')) cmap.removeLayer('compare-raster-layer');
         if (cmap.getSource('compare-raster-source')) cmap.removeSource('compare-raster-source');
+        lastCompareSceneIdRef.current = null;
         return;
       }
       const coords = getSceneCornerCoordinates(compareScene);
+      if (lastCompareSceneIdRef.current !== compareScene.id) {
+        if (cmap.getLayer('compare-raster-layer')) cmap.removeLayer('compare-raster-layer');
+        if (cmap.getSource('compare-raster-source')) cmap.removeSource('compare-raster-source');
+        lastCompareSceneIdRef.current = compareScene.id;
+      }
       const existing = cmap.getSource('compare-raster-source') as ImageSource | undefined;
       if (existing) {
         existing.updateImage({ url: compareRendered.dataUrl, coordinates: coords });
@@ -994,7 +1050,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             paint: {
               'raster-fade-duration': 0,
               'raster-opacity': opacity,
-              'raster-resampling': 'nearest',
+              'raster-resampling':
+                latestPropsRef.current.upsampling === 'bicubic' ? 'linear' : 'nearest',
             },
           },
           beforeId
@@ -1002,15 +1059,24 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       }
       if (cmap.getLayer('compare-raster-layer')) {
         cmap.setPaintProperty('compare-raster-layer', 'raster-opacity', opacity);
+        cmap.setPaintProperty(
+          'compare-raster-layer',
+          'raster-resampling',
+          latestPropsRef.current.upsampling === 'bicubic' ? 'linear' : 'nearest'
+        );
       }
     };
 
-    if (compareLoadedRef.current) {
+    if (compareLoadedRef.current || cmap.isStyleLoaded()) {
+      compareLoadedRef.current = true;
       applyCompare();
-    } else {
-      cmap.once('load', applyCompare);
+      return;
     }
-  }, [swipeEnabled, juxtaposeMode, compareScene, compareRendered, opacity]);
+    cmap.once('style.load', applyCompare);
+    return () => {
+      cmap.off('style.load', applyCompare);
+    };
+  }, [swipeEnabled, juxtaposeMode, compareScene, compareRendered, opacity, upsampling]);
 
   // Swipe Divider Drag Handling
   useEffect(() => {
@@ -1019,7 +1085,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       if (!containerRef.current) return;
       const rect = containerRef.current.getBoundingClientRect();
       const pct = ((e.clientX - rect.left) / rect.width) * 100;
-      setSwipePct(Math.max(4, Math.min(96, pct)));
+      onChangeSwipePct(Math.max(4, Math.min(96, pct)));
     };
     const onUp = () => setDraggingSwipe(false);
     window.addEventListener('mousemove', onMove);
@@ -1028,7 +1094,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
-  }, [draggingSwipe]);
+  }, [draggingSwipe, onChangeSwipePct]);
 
   // AOI Rectangle Drag Handler overlay
   const handleAoiMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -1070,8 +1136,14 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   const triggerSearchHere = () => {
     const map = mapRef.current;
     if (!map) return;
+    const c = map.getCenter();
+    if (c.lng < -180 || c.lng > 180) {
+      map.setCenter([normalizeLng(c.lng), c.lat]);
+    }
     const b = map.getBounds();
-    onSearchHere([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+    onSearchHere(
+      normalizeBbox([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()])
+    );
   };
 
   const triggerZoomToScene = () => {
@@ -1109,43 +1181,55 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         className={`w-full h-full ${pinMode ? 'cursor-crosshair' : ''}`}
       />
 
-      {/* Secondary Synchronized Map for Juxtapose Split-Screen */}
+      {/* Secondary Synchronized Map for Compare (Split or Opacity) */}
       {swipeEnabled && (
         <>
           <div
             className="absolute inset-0 z-[5] pointer-events-none"
-            style={{ clipPath: `inset(0 0 0 ${swipePct}%)` }}
+            style={
+              compareMode === 'split'
+                ? { clipPath: `inset(0 0 0 ${swipePct}%)` }
+                : { opacity: compareOpacity }
+            }
           >
             <div ref={compareContainerRef} className="w-full h-full pointer-events-auto" />
           </div>
 
-          {/* Wide Draggable Curtain Handle + Attached On-Curtain Labels */}
-          <div
-            className="absolute top-0 bottom-0 z-25 w-7 -translate-x-1/2 cursor-ew-resize flex items-center justify-center group"
-            style={{ left: `${swipePct}%` }}
-            onMouseDown={(e) => {
-              e.preventDefault();
-              setAutoSweep(false);
-              setDraggingSwipe(true);
-            }}
-          >
-            <div className="w-0.5 h-full bg-cyan-400 shadow-[0_0_12px_rgba(34,211,238,0.85)]" />
+          {/* Wide Draggable Curtain Handle + Attached On-Curtain Pills (Split Mode) */}
+          {compareMode === 'split' ? (
+            <div
+              className="absolute top-0 bottom-0 z-25 w-7 -translate-x-1/2 cursor-ew-resize flex items-center justify-center group"
+              style={{ left: `${swipePct}%` }}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                if (autoSweep) onToggleAutoSweep();
+                setDraggingSwipe(true);
+              }}
+            >
+              <div className="w-0.5 h-full bg-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.85)]" />
 
-            {/* Left On-Curtain Pill */}
-            <div className="absolute top-[18%] right-5 pointer-events-none px-2 py-1 rounded-md bg-[#0b101d]/92 border border-amber-500/40 text-[10px] font-semibold text-amber-200 whitespace-nowrap shadow-lg backdrop-blur">
-              ◀ NIGHT • {presetMeta.shortLabel}
-            </div>
+              <div className="absolute top-3.5 right-5 pointer-events-none px-2 py-1 rounded-md bg-[#0b101d]/92 border border-amber-500/40 text-[10px] font-semibold text-amber-200 whitespace-nowrap shadow-lg backdrop-blur">
+                ◀ {presetMeta.shortLabel}
+              </div>
 
-            {/* Right On-Curtain Pill */}
-            <div className="absolute top-[18%] left-5 pointer-events-none px-2 py-1 rounded-md bg-[#0b101d]/92 border border-sky-400/50 text-[10px] font-semibold text-sky-200 whitespace-nowrap shadow-lg backdrop-blur">
-              {rightCurtainLabel} ▶
-            </div>
+              <div className="absolute top-3.5 left-5 pointer-events-none px-2 py-1 rounded-md bg-[#0b101d]/92 border border-sky-400/50 text-[10px] font-semibold text-sky-200 whitespace-nowrap shadow-lg backdrop-blur">
+                {rightCurtainLabel} ▶
+              </div>
 
-            {/* Center Grab Knob */}
-            <div className="absolute top-1/2 -translate-y-1/2 w-8 h-10 rounded-full bg-slate-900/95 border-2 border-cyan-400 flex items-center justify-center shadow-xl text-cyan-300 group-hover:scale-105 transition">
-              <GripVertical className="w-4 h-4" />
+              <div className="absolute top-1/2 -translate-y-1/2 w-8 h-10 rounded-full bg-slate-900/95 border-2 border-emerald-400 flex items-center justify-center shadow-xl text-emerald-300 group-hover:scale-105 transition">
+                <GripVertical className="w-4 h-4" />
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-25 pointer-events-none px-3 py-1 rounded-full bg-[#0b101d]/92 border border-emerald-500/40 text-[10.5px] font-semibold text-slate-200 shadow-lg backdrop-blur flex items-center gap-2">
+              <span className="text-amber-300">{presetMeta.shortLabel}</span>
+              <span className="text-slate-500">↔</span>
+              <span className="text-sky-300">{rightCurtainLabel}</span>
+              <span className="font-mono text-emerald-300">
+                ({Math.round(compareOpacity * 100)}%)
+              </span>
+            </div>
+          )}
         </>
       )}
 
@@ -1174,10 +1258,10 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Top-Right Copernicus-Style Floating Layers & Basemap Peek Control */}
+      {/* Top-Right Copernicus-Style Floating Layers & Right-Edge Controls Stack */}
       <div
         ref={layersPopoverRef}
-        className="absolute top-2.5 right-13 z-25 flex flex-col items-end gap-2"
+        className="absolute top-2.5 right-2.5 z-25 flex flex-col items-end gap-2"
       >
         <div className="flex items-center gap-1 bg-[#0b101d]/92 border border-slate-700/90 backdrop-blur-md rounded-lg p-1 shadow-xl">
           <button
@@ -1376,6 +1460,137 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             </div>
           </div>
         )}
+
+        {/* Copernicus Controls.jsx Vertical Right-Edge Action Rail (AOI, POI, Histogram, Download, HD, Info) */}
+        <div className="flex items-start gap-2">
+          {histogramOpen && (
+            <div className="w-72 bg-[#0b101d]/95 border border-slate-700/90 backdrop-blur-xl rounded-xl p-3 shadow-2xl space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-200 border-b border-slate-800 pb-1.5">
+                <span className="flex items-center gap-1.5">
+                  <BarChart2 className="w-3.5 h-3.5 text-emerald-400" />
+                  {aoiBbox ? 'AOI Histogram' : 'Scene Histogram'}
+                </span>
+                <button
+                  type="button"
+                  onClick={onToggleHistogram}
+                  className="text-slate-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {rendered?.stats ? (
+                <HistogramChart
+                  stats={rendered.stats}
+                  minVal={minVal}
+                  maxVal={maxVal}
+                  thresholdEnabled={thresholdEnabled}
+                  thresholdTempC={thresholdTempC}
+                />
+              ) : (
+                <p className="text-[11px] text-slate-400 py-3 text-center">
+                  Load a scene to inspect pixel distribution.
+                </p>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-col gap-1 bg-[#0b101d]/92 border border-slate-700/90 backdrop-blur-md rounded-lg p-1 shadow-xl">
+            <button
+              type="button"
+              onClick={() => (aoiBbox ? onClearAoi() : onToggleDrawAoi())}
+              title={
+                aoiBbox
+                  ? 'Clear AOI box'
+                  : drawingAoi
+                    ? 'Cancel AOI drawing'
+                    : 'Draw Area of Interest (AOI)'
+              }
+              aria-label="AOI Tool"
+              className={`p-2 rounded transition cursor-pointer ${
+                drawingAoi || aoiBbox
+                  ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/40'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white border border-transparent'
+              }`}
+            >
+              <Crop className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPinMode((v) => !v)}
+              disabled={!activeScene}
+              title={
+                pinMode
+                  ? 'Click map to drop thermal pin (click again to exit)'
+                  : 'Drop Temperature POI Pin on Map'
+              }
+              aria-label="POI Thermal Pin Tool"
+              className={`p-2 rounded transition cursor-pointer disabled:opacity-35 ${
+                pinMode
+                  ? 'bg-amber-500 text-slate-950 font-semibold'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              <MapPin className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleHistogram}
+              title="Toggle Distribution Histogram"
+              aria-label="Histogram Tool"
+              className={`p-2 rounded transition cursor-pointer ${
+                histogramOpen
+                  ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/40'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white border border-transparent'
+              }`}
+            >
+              <BarChart2 className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenExport}
+              disabled={!rendered}
+              title="Download / Export Imagery & Script"
+              aria-label="Download Imagery"
+              className="p-2 rounded text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-35 transition cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+            </button>
+
+            <div className="h-px bg-slate-800 my-0.5" />
+
+            <button
+              type="button"
+              onClick={onToggleHdMode}
+              title={
+                hdMode
+                  ? 'HD Mode Active (higher COG overview resolution)'
+                  : 'Standard Fast Streaming (click for HD resolution)'
+              }
+              aria-label="Toggle HD Resolution"
+              className={`px-1.5 py-1.5 rounded text-[10px] font-mono font-bold transition cursor-pointer flex items-center justify-center gap-0.5 ${
+                hdMode
+                  ? 'bg-amber-500/25 text-amber-300 border border-amber-500/40'
+                  : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100 border border-transparent'
+              }`}
+            >
+              <Zap className="w-3 h-3" />
+              <span>HD</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenInfo}
+              title="Nighttime Band & Calibration Guide"
+              aria-label="Scientific Guide"
+              className="p-2 rounded text-slate-400 hover:bg-slate-800 hover:text-white transition cursor-pointer"
+            >
+              <Info className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Peeking Status Pill */}
@@ -1385,19 +1600,36 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Top-Left Floating Map Action Pill Bar (away from Top-Right Layers bar) */}
+      {/* Top-Left Compact Map Action Bar */}
       <div
-        className={`absolute top-2.5 z-20 flex items-center gap-1.5 bg-[#0b101d]/92 border border-slate-700/80 backdrop-blur-md rounded-full px-2.5 py-1 shadow-xl transition-all ${
-          sidebarCollapsed ? 'left-16' : 'left-3'
-        }`}
+        className={`absolute top-2.5 z-20 flex items-center gap-1.5 bg-[#0b101d]/92 border backdrop-blur-md rounded-full px-2.5 py-1 shadow-xl transition-all ${
+          mapMovedFromScene
+            ? 'border-emerald-400/80 shadow-[0_0_16px_rgba(16,185,129,0.45)]'
+            : 'border-slate-700/80'
+        } ${sidebarCollapsed ? 'left-14' : 'left-3'}`}
       >
         <button
           type="button"
           onClick={triggerSearchHere}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium text-cyan-200 hover:bg-cyan-500/20 transition cursor-pointer"
+          disabled={searching}
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition cursor-pointer disabled:opacity-60 ${
+            mapMovedFromScene && !searching
+              ? 'bg-emerald-600/90 hover:bg-emerald-500 text-white font-semibold'
+              : 'text-emerald-200 hover:bg-emerald-500/20'
+          }`}
         >
-          <Search className="w-3.5 h-3.5 text-cyan-400" />
-          <span>Search Here</span>
+          <Search
+            className={`w-3.5 h-3.5 ${
+              mapMovedFromScene && !searching ? 'text-white' : 'text-emerald-400'
+            }`}
+          />
+          <span>
+            {searching
+              ? 'Searching STAC…'
+              : mapMovedFromScene
+                ? 'Search This Area'
+                : 'Search Here'}
+          </span>
         </button>
 
         {activeScene && (
@@ -1411,188 +1643,17 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               <Maximize2 className="w-3 h-3 text-slate-400" />
               <span>Fit Scene</span>
             </button>
-            <div className="w-px h-4 bg-slate-700" />
-            <button
-              type="button"
-              onClick={() => setPinMode((v) => !v)}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition cursor-pointer ${
-                pinMode
-                  ? 'bg-cyan-500 text-slate-950 font-semibold'
-                  : 'text-slate-200 hover:bg-slate-800'
-              }`}
-            >
-              <MapPin className="w-3 h-3" />
-              <span>{pinMode ? 'Click Map to Pin' : 'Pin Temp'}</span>
-            </button>
-            <div className="w-px h-4 bg-slate-700" />
-            <button
-              type="button"
-              onClick={onToggleSwipe}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold transition cursor-pointer ${
-                swipeEnabled
-                  ? 'bg-violet-500 text-white shadow-sm shadow-violet-500/40'
-                  : 'text-violet-200 hover:bg-violet-500/20'
-              }`}
-            >
-              <SplitSquareHorizontal className="w-3 h-3" />
-              <span>Juxtapose</span>
-            </button>
           </>
         )}
       </div>
 
-      {/* Upgraded Juxtapose Control Dock */}
-      {swipeEnabled && (
-        <div className="absolute top-13 left-1/2 -translate-x-1/2 z-25 flex flex-col items-center gap-1.5 max-w-[92%]">
-          <div className="bg-[#0b101d]/95 border border-slate-700/90 backdrop-blur-xl rounded-xl p-1.5 shadow-2xl flex flex-wrap items-center justify-center gap-1.5">
-            {/* 3-Mode Segmented Switcher */}
-            <div className="flex items-center bg-slate-950/80 rounded-lg p-0.5 border border-slate-800">
-              <button
-                type="button"
-                onClick={() => onChangeJuxtaposeMode('esri-day-satellite')}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
-                  juxtaposeMode === 'esri-day-satellite'
-                    ? 'bg-sky-500/25 text-sky-200 border border-sky-400/50'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                }`}
-              >
-                <Sun className="w-3 h-3 text-sky-400" />
-                <span>Esri Day Satellite</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onChangeJuxtaposeMode('landsat-day-pass')}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
-                  juxtaposeMode === 'landsat-day-pass'
-                    ? 'bg-violet-500/25 text-violet-200 border border-violet-400/50'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                }`}
-              >
-                <Moon className="w-3 h-3 text-violet-400" />
-                <span>USGS Day Landsat</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onChangeJuxtaposeMode('dual-night-spectral')}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition cursor-pointer ${
-                  juxtaposeMode === 'dual-night-spectral'
-                    ? 'bg-orange-500/25 text-orange-200 border border-orange-400/50'
-                    : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                }`}
-              >
-                <Sparkles className="w-3 h-3 text-orange-400" />
-                <span>Dual Night Spectral</span>
-              </button>
-            </div>
-
-            {/* Context Controls for USGS Day Pass */}
-            {juxtaposeMode === 'landsat-day-pass' && (
-              <div className="flex items-center gap-1.5 px-1">
-                {daytimeCandidates.length > 0 ? (
-                  <select
-                    value={compareScene?.id ?? ''}
-                    onChange={(e) => {
-                      const found = daytimeCandidates.find((c) => c.id === e.target.value);
-                      if (found) onSelectCompareScene(found);
-                    }}
-                    className="bg-slate-900 border border-slate-700 rounded-md px-2 py-1 text-[10px] font-mono text-sky-200 max-w-[195px]"
-                  >
-                    {daytimeCandidates.map((c) => {
-                      const cc = c.properties['eo:cloud_cover'];
-                      const ccStr = cc !== undefined ? `${cc.toFixed(0)}% cld` : 'Day';
-                      const sat = c.properties.platform === 'LANDSAT_9' ? 'L9' : 'L8';
-                      return (
-                        <option key={c.id} value={c.id}>
-                          {c.properties.datetime.slice(0, 10)} • {ccStr} • {sat}
-                        </option>
-                      );
-                    })}
-                  </select>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={onAutoFindDaytime}
-                    disabled={findingDaytime}
-                    className="px-2 py-1 rounded bg-violet-600 hover:bg-violet-500 text-white text-[10px] font-semibold cursor-pointer"
-                  >
-                    {findingDaytime ? 'Searching…' : 'Find Daytime Pass'}
-                  </button>
-                )}
-
-                <select
-                  value={comparePreset}
-                  onChange={(e) => onChangeComparePreset(e.target.value as VisualizationPresetId)}
-                  className="bg-slate-900 border border-slate-700 rounded-md px-1.5 py-1 text-[10px] text-slate-100"
-                >
-                  <option value="true-color">True Color (B4-B3-B2)</option>
-                  <option value="thermal-b10">Day Thermal B10</option>
-                  <option value="swir-fire">SWIR (B7-B6-B5)</option>
-                </select>
-              </div>
-            )}
-
-            {/* Context Controls for Dual Night Spectral */}
-            {juxtaposeMode === 'dual-night-spectral' && (
-              <div className="flex items-center gap-1.5 px-1 text-[10px]">
-                <span className="text-slate-400">Right:</span>
-                <select
-                  value={comparePreset}
-                  onChange={(e) => onChangeComparePreset(e.target.value as VisualizationPresetId)}
-                  className="bg-slate-900 border border-slate-700 rounded-md px-2 py-1 text-[10px] text-orange-200"
-                >
-                  <option value="swir-fire">SWIR Fire/Flare (B7-B6-B5)</option>
-                  <option value="split-window">Split-Window (B10 − B11)</option>
-                  <option value="swir-thermal-fusion">SWIR + Thermal Fusion</option>
-                  <option value="thermal-b11">Thermal B11 (12.0 µm)</option>
-                  <option value="thermal-b10">Thermal B10 (10.9 µm)</option>
-                </select>
-              </div>
-            )}
-
-            {/* Quick Actions: 50/50, Auto-Sweep, Close */}
-            <div className="flex items-center gap-1 border-l border-slate-800 pl-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setAutoSweep(false);
-                  setSwipePct(50);
-                }}
-                title="Reset curtain to 50 / 50"
-                className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] font-mono text-slate-300 cursor-pointer"
-              >
-                50/50
-              </button>
-              <button
-                type="button"
-                onClick={() => setAutoSweep((v) => !v)}
-                title="Animate Split-Screen Sweep"
-                className={`flex items-center gap-1 px-2 py-1 rounded border text-[10px] font-medium transition cursor-pointer ${
-                  autoSweep
-                    ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
-                    : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-slate-300'
-                }`}
-              >
-                {autoSweep ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                <span>Sweep</span>
-              </button>
-              <button
-                type="button"
-                onClick={onToggleSwipe}
-                title="Exit Juxtapose Mode"
-                className="p-1 rounded bg-slate-900 hover:bg-rose-950/60 border border-slate-700 hover:border-rose-500/50 text-slate-400 hover:text-rose-300 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Pinned Markers Summary List (Top Right below nav controls if any pins exist) */}
+      {/* Pinned Thermal POIs Summary List */}
       {pinnedMarkers.length > 0 && (
-        <div className="absolute top-32 right-3 z-20 w-52 bg-[#0b101d]/92 border border-slate-700/80 backdrop-blur rounded-lg p-2 shadow-xl space-y-1.5">
+        <div
+          className={`absolute top-14 z-20 w-52 bg-[#0b101d]/92 border border-slate-700/80 backdrop-blur rounded-lg p-2 shadow-xl space-y-1.5 transition-all ${
+            sidebarCollapsed ? 'left-14' : 'left-3'
+          }`}
+        >
           <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
             <span>Pinned Points ({pinnedMarkers.length})</span>
             <button
@@ -1634,7 +1695,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               <div className="flex items-center justify-between text-[10px] text-slate-300 mb-1">
                 <span className="font-semibold">{presetMeta.shortLabel}</span>
                 <span className="font-mono text-slate-400">
-                  {rendered.width}×{rendered.height} px • {calibration.loadedFromMtl ? 'MTL Calibrated' : 'L1 Planck'}
+                  {rendered.width}×{rendered.height} px • {upsampling === 'bicubic' ? 'Bicubic' : 'Nearest'} • {calibration.loadedFromMtl ? 'MTL Calibrated' : 'L1 Planck'}
                 </span>
               </div>
               <div

@@ -8,25 +8,139 @@ import type {
   RenderedSceneOutput,
   StacItem,
   ThresholdMaskConfig,
+  UpsamplingMode,
   VisualizationPresetId,
 } from '../types/landsat';
 import { buildCelsiusLut } from '../utils/calibration';
 import { getColormapLut, parseHexColor } from '../utils/colormaps';
 import { aoiBboxToPixelBounds, getOverviewPixelAreaKm2 } from '../utils/projection';
 
-function sampleBandValue(
-  band: RasterOverview,
-  x: number,
-  y: number,
-  outW: number,
-  outH: number
-): number {
-  if (band.width === outW && band.height === outH) {
-    return band.data[y * outW + x];
+interface CubicAxisTable {
+  idx: Int32Array;
+  weights: Float32Array;
+  nearest: Int32Array;
+}
+
+function buildCubicAxisTable(srcLen: number, outLen: number): CubicAxisTable {
+  const idx = new Int32Array(outLen * 4);
+  const weights = new Float32Array(outLen * 4);
+  const nearest = new Int32Array(outLen);
+  const maxSrc = srcLen - 1;
+
+  for (let i = 0; i < outLen; i++) {
+    const srcCoord = ((i + 0.5) / outLen) * srcLen - 0.5;
+    const base = Math.floor(srcCoord);
+    const t = srcCoord - base;
+    const t2 = t * t;
+    const t3 = t2 * t;
+    const off = i * 4;
+
+    idx[off] = Math.min(maxSrc, Math.max(0, base - 1));
+    idx[off + 1] = Math.min(maxSrc, Math.max(0, base));
+    idx[off + 2] = Math.min(maxSrc, Math.max(0, base + 1));
+    idx[off + 3] = Math.min(maxSrc, Math.max(0, base + 2));
+
+    // Catmull-Rom spline (a = -0.5) matching Sentinel Hub / Copernicus BICUBIC kernel
+    weights[off] = -0.5 * t3 + t2 - 0.5 * t;
+    weights[off + 1] = 1.5 * t3 - 2.5 * t2 + 1.0;
+    weights[off + 2] = -1.5 * t3 + 2.0 * t2 + 0.5 * t;
+    weights[off + 3] = 0.5 * t3 - 0.5 * t2;
+
+    nearest[i] = Math.min(maxSrc, Math.max(0, Math.round(srcCoord)));
   }
-  const bx = Math.min(Math.floor((x / outW) * band.width), band.width - 1);
-  const by = Math.min(Math.floor((y / outH) * band.height), band.height - 1);
-  return band.data[by * band.width + bx];
+
+  return { idx, weights, nearest };
+}
+
+function upsampleBandGrid(
+  band: RasterOverview,
+  outW: number,
+  outH: number,
+  mode: UpsamplingMode
+): Uint16Array {
+  const srcW = band.width;
+  const srcH = band.height;
+  const data = band.data;
+
+  if (srcW === outW && srcH === outH) {
+    return data;
+  }
+
+  const total = outW * outH;
+  const out = new Uint16Array(total);
+
+  if (mode === 'nearest') {
+    const xMap = new Int32Array(outW);
+    for (let x = 0; x < outW; x++) {
+      xMap[x] = Math.min(srcW - 1, Math.floor((x / outW) * srcW));
+    }
+    for (let y = 0; y < outH; y++) {
+      const srcRow = Math.min(srcH - 1, Math.floor((y / outH) * srcH)) * srcW;
+      const dstRow = y * outW;
+      for (let x = 0; x < outW; x++) {
+        out[dstRow + x] = data[srcRow + xMap[x]];
+      }
+    }
+    return out;
+  }
+
+  const xTab = buildCubicAxisTable(srcW, outW);
+  const yTab = buildCubicAxisTable(srcH, outH);
+
+  for (let y = 0; y < outH; y++) {
+    const yOff = y * 4;
+    const r0 = yTab.idx[yOff] * srcW;
+    const r1 = yTab.idx[yOff + 1] * srcW;
+    const r2 = yTab.idx[yOff + 2] * srcW;
+    const r3 = yTab.idx[yOff + 3] * srcW;
+    const wy0 = yTab.weights[yOff];
+    const wy1 = yTab.weights[yOff + 1];
+    const wy2 = yTab.weights[yOff + 2];
+    const wy3 = yTab.weights[yOff + 3];
+    const nearRow = yTab.nearest[y] * srcW;
+    const dstRow = y * outW;
+
+    for (let x = 0; x < outW; x++) {
+      const centerDn = data[nearRow + xTab.nearest[x]];
+      if (centerDn === 0) continue; // preserve transparent nodata border cleanly
+
+      const xOff = x * 4;
+      const x0 = xTab.idx[xOff];
+      const x1 = xTab.idx[xOff + 1];
+      const x2 = xTab.idx[xOff + 2];
+      const x3 = xTab.idx[xOff + 3];
+      const wx0 = xTab.weights[xOff];
+      const wx1 = xTab.weights[xOff + 1];
+      const wx2 = xTab.weights[xOff + 2];
+      const wx3 = xTab.weights[xOff + 3];
+
+      const v0 =
+        wx0 * (data[r0 + x0] || centerDn) +
+        wx1 * (data[r0 + x1] || centerDn) +
+        wx2 * (data[r0 + x2] || centerDn) +
+        wx3 * (data[r0 + x3] || centerDn);
+      const v1 =
+        wx0 * (data[r1 + x0] || centerDn) +
+        wx1 * (data[r1 + x1] || centerDn) +
+        wx2 * (data[r1 + x2] || centerDn) +
+        wx3 * (data[r1 + x3] || centerDn);
+      const v2 =
+        wx0 * (data[r2 + x0] || centerDn) +
+        wx1 * (data[r2 + x1] || centerDn) +
+        wx2 * (data[r2 + x2] || centerDn) +
+        wx3 * (data[r2 + x3] || centerDn);
+      const v3 =
+        wx0 * (data[r3 + x0] || centerDn) +
+        wx1 * (data[r3 + x1] || centerDn) +
+        wx2 * (data[r3 + x2] || centerDn) +
+        wx3 * (data[r3 + x3] || centerDn);
+
+      const val = wy0 * v0 + wy1 * v1 + wy2 * v2 + wy3 * v3;
+      out[dstRow + x] = val <= 1 ? 1 : val >= 65535 ? 65535 : Math.round(val);
+    }
+  }
+
+  return out;
 }
 
 function clamp01(v: number): number {
@@ -212,6 +326,7 @@ export interface RenderParams {
   thresholdMask: ThresholdMaskConfig;
   customMath: CustomMathConfig;
   aoiBbox: [number, number, number, number] | null;
+  upsampling?: UpsamplingMode;
 }
 
 export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput | null {
@@ -227,22 +342,54 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
     thresholdMask,
     customMath,
     aoiBbox,
+    upsampling = 'bicubic',
   } = params;
 
-  const availableBands = Object.values(bands).filter((b): b is RasterOverview => Boolean(b));
-  if (availableBands.length === 0) return null;
+  const presetBandKeys: BandKey[] =
+    preset === 'thermal-b10'
+      ? ['lwir11']
+      : preset === 'thermal-b11'
+        ? ['lwir12']
+        : preset === 'split-window'
+          ? ['lwir11', 'lwir12']
+          : preset === 'swir-fire'
+            ? ['swir22', 'swir16', 'nir08']
+            : preset === 'swir-thermal-fusion'
+              ? ['swir22', 'swir16', 'lwir11']
+              : preset === 'true-color'
+                ? ['red', 'green', 'blue']
+                : customMath.mode === 'rgb'
+                  ? [customMath.rBand, customMath.gBand, customMath.bBand]
+                  : [customMath.indexA, customMath.indexB];
 
-  // Pick primary reference dimensions (prefer highest resolution loaded band)
-  let primary = bands.lwir11 ?? availableBands[0];
-  for (const b of availableBands) {
+  const activeBands = presetBandKeys
+    .map((k) => bands[k])
+    .filter((b): b is RasterOverview => Boolean(b));
+  if (activeBands.length === 0) return null;
+
+  // Pick reference dimensions ONLY from active preset bands (prevents stale high-res cached SWIR/optical bands from distorting thermal canvas stride)
+  let primary = activeBands[0];
+  for (const b of activeBands) {
     if (b.width * b.height > primary.width * primary.height) {
       primary = b;
     }
   }
 
-  const width = primary.width;
-  const height = primary.height;
+  // In Bicubic mode, apply 2x radiometric Catmull-Rom upsampling on standard IFD-3 overviews (< 1400px) matching Copernicus Browser
+  const upscaleFactor = upsampling === 'bicubic' && primary.width < 1400 ? 2 : 1;
+  const width = primary.width * upscaleFactor;
+  const height = primary.height * upscaleFactor;
   const totalPixels = width * height;
+
+  const resampled: Partial<Record<BandKey, Uint16Array>> = {};
+  const getGrid = (key: BandKey): Uint16Array | null => {
+    if (resampled[key]) return resampled[key] ?? null;
+    const raw = bands[key];
+    if (!raw) return null;
+    const grid = upsampleBandGrid(raw, width, height, upsampling);
+    resampled[key] = grid;
+    return grid;
+  };
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -261,20 +408,20 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
   const valuesGrid = new Float32Array(totalPixels);
   valuesGrid.fill(NaN);
 
-  let primaryRawDn: Uint16Array | null = null;
+  const primaryRawDn = new Uint16Array(totalPixels);
   let unit = '°C';
   let thresholdValueForStats: number | null = thresholdMask.enabled ? thresholdMask.minTempC : null;
 
   if (preset === 'thermal-b10' || preset === 'thermal-b11') {
     const key: BandKey = preset === 'thermal-b10' ? 'lwir11' : 'lwir12';
-    const band = bands[key];
-    if (!band) return null;
-    primaryRawDn = band.data;
+    const grid = getGrid(key);
+    if (!grid) return null;
     const bandNum: 10 | 11 = preset === 'thermal-b10' ? 10 : 11;
     const tempLut = buildCelsiusLut(bandNum, calibration);
 
     for (let i = 0; i < totalPixels; i++) {
-      const dn = band.data[i];
+      const dn = grid[i];
+      primaryRawDn[i] = dn;
       if (dn === 0) continue; // alpha stays 0
       const tempC = tempLut[dn];
       if (!Number.isFinite(tempC)) continue;
@@ -296,144 +443,156 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
       }
     }
   } else if (preset === 'split-window') {
-    const b10 = bands.lwir11;
-    const b11 = bands.lwir12;
+    const b10 = getGrid('lwir11');
+    const b11 = getGrid('lwir12');
     if (!b10 || !b11) return null;
-    primaryRawDn = b10.data;
     unit = 'Δ°C';
     thresholdValueForStats = null;
 
     const lut10 = buildCelsiusLut(10, calibration);
     const lut11 = buildCelsiusLut(11, calibration);
 
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const i = y * width + x;
-        const dn10 = sampleBandValue(b10, x, y, width, height);
-        const dn11 = sampleBandValue(b11, x, y, width, height);
-        if (dn10 === 0 || dn11 === 0) continue;
-        const t10 = lut10[dn10];
-        const t11 = lut11[dn11];
-        if (!Number.isFinite(t10) || !Number.isFinite(t11)) continue;
-        const diff = t10 - t11;
-        valuesGrid[i] = diff;
+    for (let i = 0; i < totalPixels; i++) {
+      const dn10 = b10[i];
+      const dn11 = b11[i];
+      primaryRawDn[i] = dn10;
+      if (dn10 === 0 || dn11 === 0) continue;
+      const t10 = lut10[dn10];
+      const t11 = lut11[dn11];
+      if (!Number.isFinite(t10) || !Number.isFinite(t11)) continue;
+      const diff = t10 - t11;
+      valuesGrid[i] = diff;
 
-        const norm = Math.pow(clamp01((diff - minVal) / safeSpan), invGamma);
-        const cIdx = Math.min(255, Math.max(0, Math.round(norm * 255))) * 3;
-        const pIdx = i * 4;
-        rgba[pIdx] = lut[cIdx];
-        rgba[pIdx + 1] = lut[cIdx + 1];
-        rgba[pIdx + 2] = lut[cIdx + 2];
-        rgba[pIdx + 3] = 255;
-      }
+      const norm = Math.pow(clamp01((diff - minVal) / safeSpan), invGamma);
+      const cIdx = Math.min(255, Math.max(0, Math.round(norm * 255))) * 3;
+      const pIdx = i * 4;
+      rgba[pIdx] = lut[cIdx];
+      rgba[pIdx + 1] = lut[cIdx + 1];
+      rgba[pIdx + 2] = lut[cIdx + 2];
+      rgba[pIdx + 3] = 255;
     }
   } else if (preset === 'swir-fire') {
-    const b7 = bands.swir22;
-    const b6 = bands.swir16;
-    const b5 = bands.nir08;
+    const b7 = getGrid('swir22');
+    const b6 = getGrid('swir16');
+    const b5 = getGrid('nir08');
     if (!b7 || !b6 || !b5) return null;
-    primaryRawDn = b7.data;
     unit = 'DN';
     thresholdValueForStats = null;
 
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const i = y * width + x;
-        const dn7 = sampleBandValue(b7, x, y, width, height);
-        const dn6 = sampleBandValue(b6, x, y, width, height);
-        const dn5 = sampleBandValue(b5, x, y, width, height);
-        if (dn7 === 0 && dn6 === 0 && dn5 === 0) continue;
+    for (let i = 0; i < totalPixels; i++) {
+      const dn7 = b7[i];
+      const dn6 = b6[i];
+      const dn5 = b5[i];
+      primaryRawDn[i] = dn7;
+      if (dn7 === 0 && dn6 === 0 && dn5 === 0) continue;
 
-        const maxDn = Math.max(dn7, dn6);
-        valuesGrid[i] = maxDn;
+      const maxDn = Math.max(dn7, dn6);
+      valuesGrid[i] = maxDn;
 
-        const r = Math.round(Math.pow(clamp01((dn7 - minVal) / safeSpan), invGamma) * 255);
-        const g = Math.round(Math.pow(clamp01((dn6 - minVal) / safeSpan), invGamma) * 255);
-        const b = Math.round(Math.pow(clamp01((dn5 - minVal) / safeSpan), invGamma) * 255);
+      const r = Math.round(Math.pow(clamp01((dn7 - minVal) / safeSpan), invGamma) * 255);
+      const g = Math.round(Math.pow(clamp01((dn6 - minVal) / safeSpan), invGamma) * 255);
+      const b = Math.round(Math.pow(clamp01((dn5 - minVal) / safeSpan), invGamma) * 255);
 
-        const pIdx = i * 4;
-        // Slight floor boost so active scene bounds remain discernible over basemap
-        rgba[pIdx] = Math.max(6, r);
-        rgba[pIdx + 1] = Math.max(8, g);
-        rgba[pIdx + 2] = Math.max(14, b);
-        rgba[pIdx + 3] = 255;
-      }
+      const pIdx = i * 4;
+      // Slight floor boost so active scene bounds remain discernible over basemap
+      rgba[pIdx] = Math.max(6, r);
+      rgba[pIdx + 1] = Math.max(8, g);
+      rgba[pIdx + 2] = Math.max(14, b);
+      rgba[pIdx + 3] = 255;
     }
   } else if (preset === 'swir-thermal-fusion') {
-    const b7 = bands.swir22;
-    const b6 = bands.swir16;
-    const b10 = bands.lwir11;
+    const b7 = getGrid('swir22');
+    const b6 = getGrid('swir16');
+    const b10 = getGrid('lwir11');
     if (!b7 || !b6 || !b10) return null;
-    primaryRawDn = b10.data;
     unit = '°C';
 
     const tempLut = buildCelsiusLut(10, calibration);
 
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const i = y * width + x;
-        const dn10 = sampleBandValue(b10, x, y, width, height);
-        const dn7 = sampleBandValue(b7, x, y, width, height);
-        const dn6 = sampleBandValue(b6, x, y, width, height);
-        if (dn10 === 0) continue;
+    for (let i = 0; i < totalPixels; i++) {
+      const dn10 = b10[i];
+      const dn7 = b7[i];
+      const dn6 = b6[i];
+      primaryRawDn[i] = dn10;
+      if (dn10 === 0) continue;
 
-        const tempC = tempLut[dn10];
-        if (!Number.isFinite(tempC)) continue;
-        valuesGrid[i] = tempC;
+      const tempC = tempLut[dn10];
+      if (!Number.isFinite(tempC)) continue;
+      valuesGrid[i] = tempC;
 
-        const pIdx = i * 4;
-        if (thresholdMask.enabled && tempC >= thresholdMask.minTempC) {
-          rgba[pIdx] = maskR;
-          rgba[pIdx + 1] = maskG;
-          rgba[pIdx + 2] = maskB;
-          rgba[pIdx + 3] = 255;
-          continue;
-        }
-
-        // Ambient thermal mapped to deep slate-indigo/teal terrain background
-        const tNorm = Math.pow(clamp01((tempC - minVal) / safeSpan), invGamma);
-        const baseR = 8 + tNorm * 55;
-        const baseG = 14 + tNorm * 105;
-        const baseB = 28 + tNorm * 145;
-
-        // SWIR intense heat anomalies (> 5060 DN above OLI 5000 dark offset) blaze orange/yellow/white
-        const swir7Boost = Math.pow(clamp01((dn7 - 5060) / 6500), 0.55);
-        const swir6Boost = Math.pow(clamp01((dn6 - 5060) / 6500), 0.55);
-        const fireIntensity = Math.max(swir7Boost, swir6Boost);
-
-        if (fireIntensity > 0.03) {
-          rgba[pIdx] = Math.min(255, Math.round(baseR * (1 - fireIntensity) + 255 * fireIntensity));
-          rgba[pIdx + 1] = Math.min(
-            255,
-            Math.round(baseG * (1 - fireIntensity) + (90 + 165 * swir6Boost) * fireIntensity)
-          );
-          rgba[pIdx + 2] = Math.min(
-            255,
-            Math.round(baseB * (1 - fireIntensity) + 220 * swir6Boost * swir6Boost)
-          );
-        } else {
-          rgba[pIdx] = Math.round(baseR);
-          rgba[pIdx + 1] = Math.round(baseG);
-          rgba[pIdx + 2] = Math.round(baseB);
-        }
+      const pIdx = i * 4;
+      if (thresholdMask.enabled && tempC >= thresholdMask.minTempC) {
+        rgba[pIdx] = maskR;
+        rgba[pIdx + 1] = maskG;
+        rgba[pIdx + 2] = maskB;
         rgba[pIdx + 3] = 255;
+        continue;
       }
+
+      // Ambient thermal mapped to deep slate-indigo/teal terrain background
+      const tNorm = Math.pow(clamp01((tempC - minVal) / safeSpan), invGamma);
+      const baseR = 8 + tNorm * 55;
+      const baseG = 14 + tNorm * 105;
+      const baseB = 28 + tNorm * 145;
+
+      // SWIR intense heat anomalies (> 5060 DN above OLI 5000 dark offset) blaze orange/yellow/white
+      const swir7Boost = Math.pow(clamp01((dn7 - 5060) / 6500), 0.55);
+      const swir6Boost = Math.pow(clamp01((dn6 - 5060) / 6500), 0.55);
+      const fireIntensity = Math.max(swir7Boost, swir6Boost);
+
+      if (fireIntensity > 0.03) {
+        rgba[pIdx] = Math.min(255, Math.round(baseR * (1 - fireIntensity) + 255 * fireIntensity));
+        rgba[pIdx + 1] = Math.min(
+          255,
+          Math.round(baseG * (1 - fireIntensity) + (90 + 165 * swir6Boost) * fireIntensity)
+        );
+        rgba[pIdx + 2] = Math.min(
+          255,
+          Math.round(baseB * (1 - fireIntensity) + 220 * swir6Boost * swir6Boost)
+        );
+      } else {
+        rgba[pIdx] = Math.round(baseR);
+        rgba[pIdx + 1] = Math.round(baseG);
+        rgba[pIdx + 2] = Math.round(baseB);
+      }
+      rgba[pIdx + 3] = 255;
     }
   } else if (preset === 'true-color') {
-    const rBand = bands.red;
-    const gBand = bands.green;
-    const bBand = bands.blue;
+    const rBand = getGrid('red');
+    const gBand = getGrid('green');
+    const bBand = getGrid('blue');
     if (!rBand || !gBand || !bBand) return null;
-    primaryRawDn = rBand.data;
     unit = 'DN';
     thresholdValueForStats = null;
 
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const i = y * width + x;
-        const dnR = sampleBandValue(rBand, x, y, width, height);
-        const dnG = sampleBandValue(gBand, x, y, width, height);
-        const dnB = sampleBandValue(bBand, x, y, width, height);
+    for (let i = 0; i < totalPixels; i++) {
+      const dnR = rBand[i];
+      const dnG = gBand[i];
+      const dnB = bBand[i];
+      primaryRawDn[i] = dnR;
+      if (dnR === 0 && dnG === 0 && dnB === 0) continue;
+
+      valuesGrid[i] = (dnR + dnG + dnB) / 3;
+      const pIdx = i * 4;
+      rgba[pIdx] = Math.round(Math.pow(clamp01((dnR - minVal) / safeSpan), invGamma) * 255);
+      rgba[pIdx + 1] = Math.round(Math.pow(clamp01((dnG - minVal) / safeSpan), invGamma) * 255);
+      rgba[pIdx + 2] = Math.round(Math.pow(clamp01((dnB - minVal) / safeSpan), invGamma) * 255);
+      rgba[pIdx + 3] = 255;
+    }
+  } else if (preset === 'custom-math') {
+    thresholdValueForStats = null;
+    if (customMath.mode === 'rgb') {
+      const rBand = getGrid(customMath.rBand);
+      const gBand = getGrid(customMath.gBand);
+      const bBand = getGrid(customMath.bBand);
+      if (!rBand || !gBand || !bBand) return null;
+      unit = 'DN';
+
+      for (let i = 0; i < totalPixels; i++) {
+        const dnR = rBand[i];
+        const dnG = gBand[i];
+        const dnB = bBand[i];
+        primaryRawDn[i] = dnR;
         if (dnR === 0 && dnG === 0 && dnB === 0) continue;
 
         valuesGrid[i] = (dnR + dnG + dnB) / 3;
@@ -443,59 +602,29 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
         rgba[pIdx + 2] = Math.round(Math.pow(clamp01((dnB - minVal) / safeSpan), invGamma) * 255);
         rgba[pIdx + 3] = 255;
       }
-    }
-  } else if (preset === 'custom-math') {
-    thresholdValueForStats = null;
-    if (customMath.mode === 'rgb') {
-      const rBand = bands[customMath.rBand];
-      const gBand = bands[customMath.gBand];
-      const bBand = bands[customMath.bBand];
-      if (!rBand || !gBand || !bBand) return null;
-      primaryRawDn = rBand.data;
-      unit = 'DN';
-
-      for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-          const i = y * width + x;
-          const dnR = sampleBandValue(rBand, x, y, width, height);
-          const dnG = sampleBandValue(gBand, x, y, width, height);
-          const dnB = sampleBandValue(bBand, x, y, width, height);
-          if (dnR === 0 && dnG === 0 && dnB === 0) continue;
-
-          valuesGrid[i] = (dnR + dnG + dnB) / 3;
-          const pIdx = i * 4;
-          rgba[pIdx] = Math.round(Math.pow(clamp01((dnR - minVal) / safeSpan), invGamma) * 255);
-          rgba[pIdx + 1] = Math.round(Math.pow(clamp01((dnG - minVal) / safeSpan), invGamma) * 255);
-          rgba[pIdx + 2] = Math.round(Math.pow(clamp01((dnB - minVal) / safeSpan), invGamma) * 255);
-          rgba[pIdx + 3] = 255;
-        }
-      }
     } else {
-      const bandA = bands[customMath.indexA];
-      const bandB = bands[customMath.indexB];
+      const bandA = getGrid(customMath.indexA);
+      const bandB = getGrid(customMath.indexB);
       if (!bandA || !bandB) return null;
-      primaryRawDn = bandA.data;
       unit = 'Index';
 
-      for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-          const i = y * width + x;
-          const va = sampleBandValue(bandA, x, y, width, height);
-          const vb = sampleBandValue(bandB, x, y, width, height);
-          if (va === 0 && vb === 0) continue;
-          const denom = va + vb;
-          if (denom === 0) continue;
-          const idxVal = (va - vb) / denom;
-          valuesGrid[i] = idxVal;
+      for (let i = 0; i < totalPixels; i++) {
+        const va = bandA[i];
+        const vb = bandB[i];
+        primaryRawDn[i] = va;
+        if (va === 0 && vb === 0) continue;
+        const denom = va + vb;
+        if (denom === 0) continue;
+        const idxVal = (va - vb) / denom;
+        valuesGrid[i] = idxVal;
 
-          const norm = Math.pow(clamp01((idxVal - minVal) / safeSpan), invGamma);
-          const cIdx = Math.min(255, Math.max(0, Math.round(norm * 255))) * 3;
-          const pIdx = i * 4;
-          rgba[pIdx] = lut[cIdx];
-          rgba[pIdx + 1] = lut[cIdx + 1];
-          rgba[pIdx + 2] = lut[cIdx + 2];
-          rgba[pIdx + 3] = 255;
-        }
+        const norm = Math.pow(clamp01((idxVal - minVal) / safeSpan), invGamma);
+        const cIdx = Math.min(255, Math.max(0, Math.round(norm * 255))) * 3;
+        const pIdx = i * 4;
+        rgba[pIdx] = lut[cIdx];
+        rgba[pIdx + 1] = lut[cIdx + 1];
+        rgba[pIdx + 2] = lut[cIdx + 2];
+        rgba[pIdx + 3] = 255;
       }
     }
   }
@@ -520,5 +649,6 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
     valuesGrid,
     primaryRawDn,
     stats,
+    upsampling,
   };
 }
