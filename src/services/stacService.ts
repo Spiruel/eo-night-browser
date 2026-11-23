@@ -9,8 +9,11 @@ import type {
 } from '../types/landsat';
 import { getDefaultCalibration, parseMtlJson } from '../utils/calibration';
 
+const DEFAULT_WORKER_URL = 'https://nightsight-usgs-proxy.spiruel.workers.dev';
+
 export const API_BASE = (
-  (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ''
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) ??
+  (import.meta.env.DEV ? '' : DEFAULT_WORKER_URL)
 )
   .trim()
   .replace(/\/$/, '');
