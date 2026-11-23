@@ -74,10 +74,32 @@ Removing the friction between **catalog query → calibrated visual inspection**
 
 ---
 
-## Highlighted Case Studies Ready to Explore
+## What Nighttime Landsat Unlocks (That Daytime Optical & Coarse 375 m–1 km Sensors Miss)
 
-- **Bordeaux Wildfire Progression (July–August 2026):** 4-stage sequence tracking the Médoc / Le Porge forest fire from pre-fire baseline (`2026-07-16`), `103.5 °C` peak firestorm (`2026-07-24`), and containment (`2026-08-01`) to the daytime post-fire burn scar (`2026-08-07`).
-- **Ukraine Conflict & Infrastructure (2022–2023):** Nocturnal SWIR/TIRS observations over the Nova Kakhovka strike (`2022-07-11`), Black Sea *Boyko Towers* offshore gas platforms (`2022-07-02`), Southern Donetsk frontline fires (`2023-08-26`), and Zaporizhzhia NPP cooling ponds beside the drained reservoir (`2023-08-17`).
-- **Global Volcanoes, Heat Islands & Gas Flares:** Kīlauea, Mount Etna, Reykjanes/Grindavík, Las Vegas, Los Angeles, Basra gas flares, plus dynamic **Pan & Search** anywhere on Earth across the 2013–2026 Landsat archive.
+Even among remote-sensing practitioners, nighttime Landsat OLI/TIRS remains surprisingly underused. Most people picture Earth-observation thermal mapping as coarse `375 m–1 km` active-fire dots from VIIRS or MODIS. Yet at `30 m` (SWIR `B7 2.2 µm` / `B6 1.6 µm`) and `100 m` (TIRS `B10 10.9 µm` / `B11 12.0 µm`), nocturnal Landsat bridges the gap between wide-area monitoring and facility-level forensics—with direct clickable examples you can open straight in your browser:
+
+### 1. Conflict & Critical Infrastructure OSINT (Ukraine, 2022–2023)
+During nighttime hours, zero reflected sunlight eliminates false positives from bright roofs or bare fields, while `30 m` SWIR pinpoints high-temperature combustion far more tightly than a `375 m` VIIRS FIRMS pixel (an area `>150×` coarser). At the same time, `100 m` TIRS isolates thermal water mass and cooling infrastructure without solar heating:
+
+- [**Nova Kakhovka — Nocturnal Depot Strike & Fires (`2022-07-11`)**](https://spiruel.github.io/landsat-night-browser/?highlight=ukraine-nova-kakhovka-2022) *(scene `LC08_L1GT_039216_20220711_20220722_02_T2`)*: Captured at `19:28 UTC` (`22:28` local, sun `−14.2°`), resolving a peak **`43.3 °C` (`35,896 DN`)** Band 10 plume and saturated **`34,420 DN`** `2.2 µm` SWIR core (`34` pixels `>6,500 DN`) centered at `[33.378, 46.761]`.
+- [**Black Sea “Boyko Towers” — Offshore Gas Platforms (`2022-07-02`)**](https://spiruel.github.io/landsat-night-browser/?highlight=ukraine-boyko-towers-2022) *(scene `LC08_L1GT_040216_20220702_20220707_02_T2`)*: Separates individual burning Chornomornaftohaz drilling platforms (`SWIR B7: 10,553 DN`, `B10: 25.8 °C` at `[30.927, 45.375]`) east of Snake Island cleanly against cold open Black Sea water.
+- [**Southern Donetsk Corridor — Frontline Fires & Heavy Industry (`2023-08-26`)**](https://spiruel.github.io/landsat-night-browser/?highlight=ukraine-donetsk-frontline-2023) *(scene `LC08_L1GT_036217_20230826_20230905_02_T2`)*: Captured at `sun −23.8°`, exposing intense SWIR combustion clusters (`32,705 DN`, `45` hot pixels `>6,500 DN`) and **`50.6 °C` (`39,553 DN`)** Band 10 anomalies along the Donetsk / Volnovakha sector.
+- [**Zaporizhzhia NPP & Drained Kakhovka Reservoir (`2023-08-17`)**](https://spiruel.github.io/landsat-night-browser/?highlight=ukraine-zaporizhzhia-kakhovka-2023) *(scene `LC08_L1GT_037217_20230817_20230825_02_T2`)*: A textbook demonstration of nocturnal **thermal inertia**—two months after the June 2023 Kakhovka Dam breach, exposed reservoir silt loses heat rapidly after sunset while the isolated Zaporizhzhia Nuclear Power Plant cooling pond at Enerhodar stands out starkly in Band 10 brightness temperature (scene max `31.8 °C`).
+
+### 2. Measuring Industrial Output, Gas Flaring & Energy Plumes
+During daytime, sunlit concrete, desert sand, and metal roofs wash out thermal contrast and trigger false `SWIR` reflections. At night, ambient terrain stays near the OLI dark-current floor (`~5,000 DN`), so virtually every elevated `2.2 µm` / `1.6 µm` signal tracks active `> 400 °C` industrial combustion (flaring stacks, blast furnaces, kilns), while `B10` maps port corridors and thermal water discharges:
+
+- [**Basra Oil & Gas Flares (`2026-11-02`)**](https://spiruel.github.io/landsat-night-browser/?highlight=basra-oil-flares) *(scene `LC09_L1GT_032205_20261102_20261102_02_T2`)*: Resolves individual flaring stacks across Southern Iraq’s Rumaila and Zubair oilfields simultaneously in `30 m` SWIR and `100 m` Thermal fusion.
+- [**Los Angeles Metropolitan Basin & Port Corridor (`2026-11-16`)**](https://spiruel.github.io/landsat-night-browser/?highlight=los-angeles-basin) *(scene `LC09_L1GT_139207_20261116_20261116_02_T2`)* & [**Dungeness & English Channel (`2023-12-01`)**](https://spiruel.github.io/landsat-night-browser/?highlight=dungeness-channel) *(scene `LC08_L1GT_059220_20231201_20231209_02_T2`)*: Track retained urban-basin industrial heat around the Port of Long Beach and coastal maritime/nuclear cooling water temperature contrasts along the English Channel.
+
+### 3. Nighttime Wildfire Intelligence Through Dense Smoke (Bordeaux, Summer 2026)
+Wildfire smoke plumes scatter visible light (`B4-B3-B2`), frequently blinding daytime optical inspections—while solar-heated clearings complicate daytime thermal interpretation. At `2.2 µm`, **SWIR penetrates dry smoke plumes**, letting firefighters inspect the active `30 m` flaming front against a `10.9 µm` TIRS smoldering heat envelope:
+
+- [**Stage 1 — Pre-Fire Baseline (`2026-07-16`)**](https://spiruel.github.io/landsat-night-browser/?highlight=bordeaux-prefire-2026-07-16): Undisturbed Médoc / Landes pine canopy cooling to `16–19 °C` at night (`B7 max: 5,076 DN`, `0` fire pixels).
+- [**Stage 2 — Peak Firestorm (`2026-07-24`)**](https://spiruel.github.io/landsat-night-browser/?highlight=bordeaux-peak-2026-07-24): Active nocturnal firefront near Le Porge / Salaunes hitting **`103.5 °C` (`376.6 K`)** in Band 10 with saturated **`65,535 DN`** SWIR Band 7 across `6,853` pixels (`>6,000 DN`).
+- [**Stage 3 — Smoldering Containment (`2026-08-01`)**](https://spiruel.github.io/landsat-night-browser/?highlight=bordeaux-containment-2026-08-01): Eight days later, lingering embers hold Band 10 at `30.7 °C` and SWIR Band 7 at `8,078 DN` around `[-1.146, 44.812]` inside the cooling perimeter.
+- [**Stage 4 — Daytime Post-Fire Burn Scar (`2026-08-07`)**](https://spiruel.github.io/landsat-night-browser/?highlight=bordeaux-scar-2026-08-07): Cloud-free (`0.01%`) daytime Landsat 9 `L1TP` capture wired directly into NightSight’s **Split/Opacity** comparator against the July 24 nighttime firefront.
+
+Plus active volcanoes ([Kīlauea](https://spiruel.github.io/landsat-night-browser/?highlight=kilauea-volcano), [Mount Etna](https://spiruel.github.io/landsat-night-browser/?highlight=mount-etna), [Reykjanes / Grindavík](https://spiruel.github.io/landsat-night-browser/?highlight=reykjanes-grindavik)), urban heat islands ([Las Vegas](https://spiruel.github.io/landsat-night-browser/?highlight=las-vegas-valley)), and **Pan & Search** anywhere across Earth's 2013–2026 Landsat archive.
 
 Try it live at **[https://spiruel.github.io/landsat-night-browser/](https://spiruel.github.io/landsat-night-browser/)** or self-host straight from this repository.
