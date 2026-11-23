@@ -229,12 +229,31 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
     aoiBbox,
   } = params;
 
-  const availableBands = Object.values(bands).filter((b): b is RasterOverview => Boolean(b));
-  if (availableBands.length === 0) return null;
+  const presetBandKeys: BandKey[] =
+    preset === 'thermal-b10'
+      ? ['lwir11']
+      : preset === 'thermal-b11'
+        ? ['lwir12']
+        : preset === 'split-window'
+          ? ['lwir11', 'lwir12']
+          : preset === 'swir-fire'
+            ? ['swir22', 'swir16', 'nir08']
+            : preset === 'swir-thermal-fusion'
+              ? ['swir22', 'swir16', 'lwir11']
+              : preset === 'true-color'
+                ? ['red', 'green', 'blue']
+                : customMath.mode === 'rgb'
+                  ? [customMath.rBand, customMath.gBand, customMath.bBand]
+                  : [customMath.indexA, customMath.indexB];
 
-  // Pick primary reference dimensions (prefer highest resolution loaded band)
-  let primary = bands.lwir11 ?? availableBands[0];
-  for (const b of availableBands) {
+  const activeBands = presetBandKeys
+    .map((k) => bands[k])
+    .filter((b): b is RasterOverview => Boolean(b));
+  if (activeBands.length === 0) return null;
+
+  // Pick reference dimensions ONLY from active preset bands (prevents stale high-res cached SWIR/optical bands from distorting thermal canvas stride)
+  let primary = activeBands[0];
+  for (const b of activeBands) {
     if (b.width * b.height > primary.width * primary.height) {
       primary = b;
     }
@@ -261,7 +280,7 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
   const valuesGrid = new Float32Array(totalPixels);
   valuesGrid.fill(NaN);
 
-  let primaryRawDn: Uint16Array | null = null;
+  const primaryRawDn = new Uint16Array(totalPixels);
   let unit = '°C';
   let thresholdValueForStats: number | null = thresholdMask.enabled ? thresholdMask.minTempC : null;
 
@@ -269,37 +288,39 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
     const key: BandKey = preset === 'thermal-b10' ? 'lwir11' : 'lwir12';
     const band = bands[key];
     if (!band) return null;
-    primaryRawDn = band.data;
     const bandNum: 10 | 11 = preset === 'thermal-b10' ? 10 : 11;
     const tempLut = buildCelsiusLut(bandNum, calibration);
 
-    for (let i = 0; i < totalPixels; i++) {
-      const dn = band.data[i];
-      if (dn === 0) continue; // alpha stays 0
-      const tempC = tempLut[dn];
-      if (!Number.isFinite(tempC)) continue;
-      valuesGrid[i] = tempC;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = y * width + x;
+        const dn = sampleBandValue(band, x, y, width, height);
+        primaryRawDn[i] = dn;
+        if (dn === 0) continue; // alpha stays 0
+        const tempC = tempLut[dn];
+        if (!Number.isFinite(tempC)) continue;
+        valuesGrid[i] = tempC;
 
-      const pIdx = i * 4;
-      if (thresholdMask.enabled && tempC >= thresholdMask.minTempC) {
-        rgba[pIdx] = maskR;
-        rgba[pIdx + 1] = maskG;
-        rgba[pIdx + 2] = maskB;
-        rgba[pIdx + 3] = 255;
-      } else {
-        const norm = Math.pow(clamp01((tempC - minVal) / safeSpan), invGamma);
-        const cIdx = Math.min(255, Math.max(0, Math.round(norm * 255))) * 3;
-        rgba[pIdx] = lut[cIdx];
-        rgba[pIdx + 1] = lut[cIdx + 1];
-        rgba[pIdx + 2] = lut[cIdx + 2];
-        rgba[pIdx + 3] = 255;
+        const pIdx = i * 4;
+        if (thresholdMask.enabled && tempC >= thresholdMask.minTempC) {
+          rgba[pIdx] = maskR;
+          rgba[pIdx + 1] = maskG;
+          rgba[pIdx + 2] = maskB;
+          rgba[pIdx + 3] = 255;
+        } else {
+          const norm = Math.pow(clamp01((tempC - minVal) / safeSpan), invGamma);
+          const cIdx = Math.min(255, Math.max(0, Math.round(norm * 255))) * 3;
+          rgba[pIdx] = lut[cIdx];
+          rgba[pIdx + 1] = lut[cIdx + 1];
+          rgba[pIdx + 2] = lut[cIdx + 2];
+          rgba[pIdx + 3] = 255;
+        }
       }
     }
   } else if (preset === 'split-window') {
     const b10 = bands.lwir11;
     const b11 = bands.lwir12;
     if (!b10 || !b11) return null;
-    primaryRawDn = b10.data;
     unit = 'Δ°C';
     thresholdValueForStats = null;
 
@@ -311,6 +332,7 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
         const i = y * width + x;
         const dn10 = sampleBandValue(b10, x, y, width, height);
         const dn11 = sampleBandValue(b11, x, y, width, height);
+        primaryRawDn[i] = dn10;
         if (dn10 === 0 || dn11 === 0) continue;
         const t10 = lut10[dn10];
         const t11 = lut11[dn11];
@@ -332,7 +354,6 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
     const b6 = bands.swir16;
     const b5 = bands.nir08;
     if (!b7 || !b6 || !b5) return null;
-    primaryRawDn = b7.data;
     unit = 'DN';
     thresholdValueForStats = null;
 
@@ -342,6 +363,7 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
         const dn7 = sampleBandValue(b7, x, y, width, height);
         const dn6 = sampleBandValue(b6, x, y, width, height);
         const dn5 = sampleBandValue(b5, x, y, width, height);
+        primaryRawDn[i] = dn7;
         if (dn7 === 0 && dn6 === 0 && dn5 === 0) continue;
 
         const maxDn = Math.max(dn7, dn6);
@@ -364,7 +386,6 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
     const b6 = bands.swir16;
     const b10 = bands.lwir11;
     if (!b7 || !b6 || !b10) return null;
-    primaryRawDn = b10.data;
     unit = '°C';
 
     const tempLut = buildCelsiusLut(10, calibration);
@@ -375,6 +396,7 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
         const dn10 = sampleBandValue(b10, x, y, width, height);
         const dn7 = sampleBandValue(b7, x, y, width, height);
         const dn6 = sampleBandValue(b6, x, y, width, height);
+        primaryRawDn[i] = dn10;
         if (dn10 === 0) continue;
 
         const tempC = tempLut[dn10];
@@ -424,7 +446,6 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
     const gBand = bands.green;
     const bBand = bands.blue;
     if (!rBand || !gBand || !bBand) return null;
-    primaryRawDn = rBand.data;
     unit = 'DN';
     thresholdValueForStats = null;
 
@@ -434,6 +455,7 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
         const dnR = sampleBandValue(rBand, x, y, width, height);
         const dnG = sampleBandValue(gBand, x, y, width, height);
         const dnB = sampleBandValue(bBand, x, y, width, height);
+        primaryRawDn[i] = dnR;
         if (dnR === 0 && dnG === 0 && dnB === 0) continue;
 
         valuesGrid[i] = (dnR + dnG + dnB) / 3;
@@ -451,7 +473,6 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
       const gBand = bands[customMath.gBand];
       const bBand = bands[customMath.bBand];
       if (!rBand || !gBand || !bBand) return null;
-      primaryRawDn = rBand.data;
       unit = 'DN';
 
       for (let y = 0; y < height; y++) {
@@ -460,6 +481,7 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
           const dnR = sampleBandValue(rBand, x, y, width, height);
           const dnG = sampleBandValue(gBand, x, y, width, height);
           const dnB = sampleBandValue(bBand, x, y, width, height);
+          primaryRawDn[i] = dnR;
           if (dnR === 0 && dnG === 0 && dnB === 0) continue;
 
           valuesGrid[i] = (dnR + dnG + dnB) / 3;
@@ -474,7 +496,6 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
       const bandA = bands[customMath.indexA];
       const bandB = bands[customMath.indexB];
       if (!bandA || !bandB) return null;
-      primaryRawDn = bandA.data;
       unit = 'Index';
 
       for (let y = 0; y < height; y++) {
@@ -482,6 +503,7 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
           const i = y * width + x;
           const va = sampleBandValue(bandA, x, y, width, height);
           const vb = sampleBandValue(bandB, x, y, width, height);
+          primaryRawDn[i] = va;
           if (va === 0 && vb === 0) continue;
           const denom = va + vb;
           if (denom === 0) continue;

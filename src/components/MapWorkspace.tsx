@@ -801,11 +801,12 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       }
 
       const coordinates = getSceneCornerCoordinates(activeScene);
-      const sceneChanged = lastActiveSceneIdRef.current !== activeScene.id;
+      const rasterKey = `${activeScene.id}:${rendered.width}x${rendered.height}`;
+      const sceneChanged = lastActiveSceneIdRef.current !== rasterKey;
       if (sceneChanged) {
         if (map.getLayer('active-raster-layer')) map.removeLayer('active-raster-layer');
         if (map.getSource('active-raster-source')) map.removeSource('active-raster-source');
-        lastActiveSceneIdRef.current = activeScene.id;
+        lastActiveSceneIdRef.current = rasterKey;
       }
 
       const existing = map.getSource('active-raster-source') as ImageSource | undefined;

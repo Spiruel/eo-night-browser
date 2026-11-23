@@ -12,25 +12,56 @@ const COG_DIR = path.join(OUT_DIR, 'cog');
 const USGS_STAC_SEARCH_URL = 'https://landsatlook.usgs.gov/stac-server/search';
 const USGS_SIGN_URL = 'https://landsatlook.usgs.gov/dynamic-tiler/sign';
 
-const NIGHT_BANDS = ['lwir11', 'lwir12', 'swir22', 'swir16', 'nir08'];
-const DAY_BANDS = ['red', 'green', 'blue', 'swir22', 'swir16', 'lwir11'];
+const ALL_BANDS = [
+  'lwir11',
+  'lwir12',
+  'swir22',
+  'swir16',
+  'nir08',
+  'red',
+  'green',
+  'blue',
+];
 
-async function extractSceneIds() {
+const DAY_COMPANION_BANDS = [
+  'red',
+  'green',
+  'blue',
+  'lwir11',
+  'swir22',
+  'swir16',
+];
+
+async function extractHighlightsConfig() {
   const onlyArg = process.argv.find((a) => a.startsWith('--only='));
+  const src = await fs.readFile(HIGHLIGHTS_TS, 'utf8');
+
   if (onlyArg) {
-    return onlyArg
+    const ids = onlyArg
       .slice('--only='.length)
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
+    return { ids, centers: [], isFiltered: true };
   }
 
-  const src = await fs.readFile(HIGHLIGHTS_TS, 'utf8');
   const ids = new Set();
   for (const m of src.matchAll(/(?:sceneId|comparePartnerSceneId):\s*'([^']+)'/g)) {
     ids.add(m[1]);
   }
-  return Array.from(ids);
+
+  const centers = [];
+  for (const m of src.matchAll(/center:\s*\[\s*([-\d.]+)\s*,\s*([-\d.]+)\s*\]/g)) {
+    const lon = Number(m[1]);
+    const lat = Number(m[2]);
+    // Deduplicate clusters within ~1.2 deg so multi-stage themes share 1 daytime companion
+    const dup = centers.some(
+      (c) => Math.abs(c[0] - lon) < 1.2 && Math.abs(c[1] - lat) < 1.2
+    );
+    if (!dup) centers.push([lon, lat]);
+  }
+
+  return { ids: Array.from(ids), centers, isFiltered: false };
 }
 
 async function fetchStacItems(ids) {
@@ -50,6 +81,33 @@ async function fetchStacItems(ids) {
   return data.features ?? [];
 }
 
+async function findDaytimeCompanionForCenter(center) {
+  const [cx, cy] = center;
+  const resp = await fetch(USGS_STAC_SEARCH_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      collections: ['landsat-c2l1'],
+      bbox: [cx - 0.12, cy - 0.12, cx + 0.12, cy + 0.12],
+      limit: 6,
+      query: {
+        'view:sun_elevation': { gt: 20 },
+        platform: { in: ['LANDSAT_8', 'LANDSAT_9'] },
+      },
+    }),
+  });
+  if (!resp.ok) return null;
+  const data = await resp.json();
+  const list = data.features ?? [];
+  if (list.length === 0) return null;
+  list.sort(
+    (a, b) =>
+      (a.properties?.['eo:cloud_cover'] ?? 50) -
+      (b.properties?.['eo:cloud_cover'] ?? 50)
+  );
+  return list[0];
+}
+
 async function signS3Batch(s3Urls) {
   const resp = await fetch(USGS_SIGN_URL, {
     method: 'POST',
@@ -63,18 +121,17 @@ async function signS3Batch(s3Urls) {
   return json.signed_urls ?? [];
 }
 
-function getTrimmedPrefixLength(buffer, chosenImg) {
-  const fd = chosenImg.fileDirectory;
+function getMaxEndForImage(img) {
+  const fd = img.fileDirectory;
   const offsets = fd.TileOffsets ?? fd.StripOffsets;
   const counts = fd.TileByteCounts ?? fd.StripByteCounts;
-  if (!offsets || !counts || offsets.length === 0) return buffer.byteLength;
-
+  if (!offsets || !counts || offsets.length === 0) return Infinity;
   let maxEnd = 0;
   for (let i = 0; i < offsets.length; i++) {
     const end = Number(offsets[i]) + Number(counts[i]);
     if (end > maxEnd) maxEnd = end;
   }
-  return maxEnd > 0 ? Math.min(buffer.byteLength, maxEnd + 4096) : buffer.byteLength;
+  return maxEnd;
 }
 
 async function cacheBandOverview(item, bandKey, signedUrl) {
@@ -95,24 +152,17 @@ async function cacheBandOverview(item, bandKey, signedUrl) {
   }
   const ab = await resp.arrayBuffer();
 
-  // Keep complete prefix covering the highest-resolution IFD that fits (typically IFD 3)
+  // Target IFD 3 (~975x990) so all 8 bands remain compact (~300 KB optical/SWIR, ~1.3 MB thermal)
   let trimmedLength = ab.byteLength;
   try {
     const tiff = await GeoTIFF.fromArrayBuffer(ab);
     const count = await tiff.getImageCount();
-    for (let idx = 0; idx < count; idx++) {
+    const startIdx = count > 3 ? 3 : 0;
+    for (let idx = startIdx; idx < count; idx++) {
       const img = await tiff.getImage(idx);
-      const fd = img.fileDirectory;
-      const offsets = fd.TileOffsets ?? fd.StripOffsets;
-      const counts = fd.TileByteCounts ?? fd.StripByteCounts;
-      if (!offsets || !counts || offsets.length === 0) continue;
-      let maxEnd = 0;
-      for (let i = 0; i < offsets.length; i++) {
-        const end = Number(offsets[i]) + Number(counts[i]);
-        if (end > maxEnd) maxEnd = end;
-      }
-      if (maxEnd <= ab.byteLength) {
-        trimmedLength = getTrimmedPrefixLength(ab, img);
+      const maxEnd = getMaxEndForImage(img);
+      if (maxEnd > 0 && maxEnd <= ab.byteLength) {
+        trimmedLength = Math.min(ab.byteLength, maxEnd + 4096);
         break;
       }
     }
@@ -127,26 +177,44 @@ async function cacheBandOverview(item, bandKey, signedUrl) {
 
 async function main() {
   await fs.mkdir(COG_DIR, { recursive: true });
-  const ids = await extractSceneIds();
-  console.log(`Prefetching ${ids.length} USGS STAC highlight scenes for static Pages bundle...`);
+  const { ids, centers, isFiltered } = await extractHighlightsConfig();
+  console.log(`Prefetching ${ids.length} USGS STAC highlight scenes...`);
 
-  const items = await fetchStacItems(ids);
-  if (items.length === 0) {
+  const highlightItems = await fetchStacItems(ids);
+  if (highlightItems.length === 0) {
     throw new Error('Zero STAC items returned from USGS');
   }
 
-  // Strip unused non-needed metadata stays intact; save full STAC items for client-side search & projection
+  const byId = new Map(highlightItems.map((it) => [it.id, it]));
+  const companionIds = new Set();
+
+  if (!isFiltered && centers.length > 0) {
+    console.log(
+      `Matching clear daytime companion scenes for ${centers.length} regions...`
+    );
+    const companions = await Promise.all(
+      centers.map((c) => findDaytimeCompanionForCenter(c))
+    );
+    for (const c of companions) {
+      if (c && !byId.has(c.id)) {
+        byId.set(c.id, c);
+        companionIds.add(c.id);
+      }
+    }
+  }
+
+  const allItems = Array.from(byId.values());
   await fs.writeFile(
     path.join(OUT_DIR, 'stac-highlights.json'),
-    JSON.stringify({ generatedAt: new Date().toISOString(), items }, null, 2)
+    JSON.stringify({ generatedAt: new Date().toISOString(), items: allItems }, null, 2)
   );
-  console.log(`Saved stac-highlights.json (${items.length} items)`);
+  console.log(
+    `Saved stac-highlights.json (${highlightItems.length} highlights + ${companionIds.size} daytime companions = ${allItems.length} scenes)`
+  );
 
-  // Collect all S3 band URLs to presign in a single batch
   const tasks = [];
-  for (const item of items) {
-    const isDay = (item.properties?.['view:sun_elevation'] ?? 0) > 10;
-    const bands = isDay ? DAY_BANDS : NIGHT_BANDS;
+  for (const item of allItems) {
+    const bands = companionIds.has(item.id) ? DAY_COMPANION_BANDS : ALL_BANDS;
     for (const bandKey of bands) {
       const s3Href = item.assets?.[bandKey]?.alternate?.s3?.href;
       if (s3Href) {
@@ -156,12 +224,10 @@ async function main() {
   }
 
   let totalBytes = 0;
-  // Sign and download in clean batches
   const SIGN_BATCH = 25;
   for (let i = 0; i < tasks.length; i += SIGN_BATCH) {
     const chunk = tasks.slice(i, i + SIGN_BATCH);
     const signedUrls = await signS3Batch(chunk.map((c) => c.s3Href));
-    // Fetch 6 files concurrently per wave
     for (let j = 0; j < chunk.length; j += 6) {
       const wave = chunk.slice(j, j + 6);
       const res = await Promise.all(
