@@ -38,9 +38,10 @@ During research across open-source EO catalogs and viewers, we found three syste
 
 - **EO Browser-Style 3-Tab Dock (`Discover` / `Results` / `Visualize`):**
   - Filter by Orbit / Sun Elevation (`Night Only < 0°`, `Night + Twilight < 10°`, `Daytime > 15°`, `All`), Date Range, Satellite (`Landsat 9` / `Landsat 8`), and WRS-2 Path/Row.
-  - **Nighttime Hotspots Quick-Jump Gallery:** Kīlauea Volcano, Las Vegas Urban Heat Island, Basra Oil & Gas Flares, Mount Etna, Reykjanes Peninsula (Iceland), Los Angeles Basin, and English Channel / Dungeness.
-- **Esri Basemap Suite:**
-  - Esri Dark Gray Canvas (default), Esri World Imagery + Reference Labels, Esri World Topographic, and Esri Ocean Basemap.
+  - **Nighttime Hotspots Quick-Jump Gallery:** Bordeaux / Médoc Wildfire '26 (2026 Case Study), Kīlauea Volcano, Las Vegas Urban Heat Island, Basra Oil & Gas Flares, Mount Etna, Reykjanes Peninsula (Iceland), Los Angeles Basin, and English Channel / Dungeness.
+  - **2026 Bordeaux / Médoc Wildfire Case Study:** Guided 4-stage narrative dock covering pre-fire baseline (`2026-07-16`), peak nocturnal firestorm (`2026-07-24` L9, `103.5 °C` B10 & saturated `65,535 DN` SWIR B7), split-screen night fire vs. cloudless `2026-08-07` daytime burn scar juxtaposition, and `2026-08-01` containment.
+- **Copernicus-Style Top-Right Layers & Basemap Control:**
+  - Instant `Imagery On / Hidden` toggle, `Hold to Peek` (or `Spacebar`) basemap inspection, opacity slider, `Place Labels & Borders` above/below imagery ordering, scene footprint visibility (`Active / All / Hidden`), and 2×2 Esri Basemap switcher (`Dark Gray`, `World Imagery`, `Topographic`, `Ocean`).
 - **Nighttime Spectral & Calibration Presets:**
   - `Thermal B10 (10.9 µm)` & `Thermal B11 (12.0 µm)` Brightness Temperature (°C / K)
   - `Split-Window Thermal Diff (B10 − B11)` (Δ°C)

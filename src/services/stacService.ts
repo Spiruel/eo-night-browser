@@ -11,6 +11,36 @@ import { getDefaultCalibration, parseMtlJson } from '../utils/calibration';
 
 const overviewCache = new Map<string, Promise<RasterOverview>>();
 const mtlCache = new Map<string, Promise<MtlCalibration>>();
+const itemCache = new Map<string, StacItem>();
+
+export async function fetchScenesByIds(ids: string[]): Promise<StacItem[]> {
+  if (ids.length === 0) return [];
+  const missing = ids.filter((id) => !itemCache.has(id));
+
+  if (missing.length > 0) {
+    const resp = await fetch('/api/stac/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        collections: ['landsat-c2l1'],
+        ids: missing,
+        limit: missing.length,
+      }),
+    });
+
+    if (!resp.ok) {
+      const text = await resp.text();
+      throw new Error(`Failed loading scenes by ID (${resp.status}): ${text}`);
+    }
+
+    const data = (await resp.json()) as StacSearchResponse;
+    for (const feat of data.features ?? []) {
+      itemCache.set(feat.id, feat);
+    }
+  }
+
+  return ids.map((id) => itemCache.get(id)).filter((item): item is StacItem => Boolean(item));
+}
 
 export function getS3AssetHref(item: StacItem, assetKey: string): string | null {
   const asset = item.assets?.[assetKey];

@@ -48,6 +48,7 @@ interface SidebarProps {
   onChangeFilters: (next: SearchFilters) => void;
   onSearchMapView: () => void;
   onSelectHotspot: (hs: NighttimeHotspot) => void;
+  onOpenCaseStudy: () => void;
   searching: boolean;
   searchError: string | null;
   totalMatched: number | null;
@@ -111,6 +112,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onChangeFilters,
   onSearchMapView,
   onSelectHotspot,
+  onOpenCaseStudy,
   searching,
   searchError,
   totalMatched,
@@ -279,6 +281,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* ==================== TAB 1: DISCOVER ==================== */}
         {activeTab === 'discover' && (
           <>
+            {/* Featured 2026 Case Study Banner */}
+            <button
+              type="button"
+              onClick={onOpenCaseStudy}
+              className="w-full text-left rounded-lg bg-gradient-to-r from-rose-950/70 via-orange-950/40 to-slate-900 border border-rose-500/45 hover:border-rose-400 p-3 transition cursor-pointer group"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-rose-300">
+                  <Flame className="w-3.5 h-3.5 text-rose-400 group-hover:scale-110 transition-transform" />
+                  2026 Case Study
+                </span>
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-500/30">
+                  103.5 °C • 65,535 DN
+                </span>
+              </div>
+              <div className="text-xs font-bold text-white mt-1">
+                Bordeaux / Médoc Nighttime Wildfire (July 2026)
+              </div>
+              <p className="text-[11px] text-slate-300 mt-0.5 leading-snug">
+                4-stage timeline: Pre-fire baseline, Jul 24 L9 peak firestorm, Aug 07 daytime burn
+                scar swipe, &amp; Aug 1 containment.
+              </p>
+            </button>
+
             <div className="rounded-lg bg-gradient-to-br from-slate-900 to-[#0e1526] border border-slate-800 p-3 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">

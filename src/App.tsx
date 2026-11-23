@@ -17,10 +17,12 @@ import type {
 } from './types/landsat';
 import { VISUALIZATION_PRESETS } from './constants/basemaps';
 import { NIGHTTIME_HOTSPOTS, type NighttimeHotspot } from './constants/hotspots';
+import { BORDEAUX_CASE_STUDY, type CaseStudyStage } from './constants/bordeauxCaseStudy';
 import { getDefaultCalibration } from './utils/calibration';
 import {
   fetchBandOverview,
   fetchSceneMtl,
+  fetchScenesByIds,
   findMatchingDaytimeScenes,
   searchLandsatScenes,
 } from './services/stacService';
@@ -32,6 +34,7 @@ import {
 import { HeaderBar } from './components/HeaderBar';
 import { Sidebar, type SidebarTab } from './components/Sidebar';
 import { MapWorkspace } from './components/MapWorkspace';
+import { CaseStudyPanel } from './components/CaseStudyPanel';
 import { ExportModal } from './components/ExportModal';
 import { InfoModal } from './components/InfoModal';
 
@@ -48,7 +51,8 @@ function getRequiredBands(
   return VISUALIZATION_PRESETS[preset].bands;
 }
 
-const INITIAL_HOTSPOT = NIGHTTIME_HOTSPOTS[0];
+const INITIAL_HOTSPOT =
+  NIGHTTIME_HOTSPOTS.find((h) => h.id === 'kilauea') ?? NIGHTTIME_HOTSPOTS[0];
 
 export const App: React.FC = () => {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -144,9 +148,14 @@ export const App: React.FC = () => {
   const [compareLoading, setCompareLoading] = useState(false);
   const [findingDaytime, setFindingDaytime] = useState(false);
 
-  // Modals
+  // Modals & Case Study Dock
   const [exportOpen, setExportOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [caseStudyOpen, setCaseStudyOpen] = useState(false);
+  const [activeCaseStudyStageId, setActiveCaseStudyStageId] = useState(
+    BORDEAUX_CASE_STUDY.stages[1].id
+  );
+  const [loadingCaseStudyStage, setLoadingCaseStudyStage] = useState(false);
 
   const loadSeqRef = useRef(0);
   const compareLoadSeqRef = useRef(0);
@@ -219,7 +228,8 @@ export const App: React.FC = () => {
       bbox: [number, number, number, number],
       overrideFilters?: SearchFilters,
       autoSelectFirst = true,
-      overridePreset?: VisualizationPresetId
+      overridePreset?: VisualizationPresetId,
+      targetSceneId?: string
     ) => {
       const f = overrideFilters ?? filters;
       setSearching(true);
@@ -229,7 +239,10 @@ export const App: React.FC = () => {
         setResults(data.features ?? []);
         setTotalMatched(data.numberMatched ?? data.features?.length ?? 0);
         if (autoSelectFirst && data.features && data.features.length > 0) {
-          handleSelectScene(data.features[0], overridePreset);
+          const preferred = targetSceneId
+            ? data.features.find((item) => item.id === targetSceneId) ?? data.features[0]
+            : data.features[0];
+          handleSelectScene(preferred, overridePreset);
         }
       } catch (err) {
         setSearchError(err instanceof Error ? err.message : 'STAC search failed');
@@ -409,7 +422,91 @@ export const App: React.FC = () => {
   void compareCalibration;
   void compareBands;
 
+  const handleActivateCaseStudyStage = useCallback(
+    async (stage: CaseStudyStage) => {
+      setCaseStudyOpen(true);
+      setActiveCaseStudyStageId(stage.id);
+      setLoadingCaseStudyStage(true);
+      setViewTarget((prev) => ({ center: stage.center, zoom: stage.zoom, seq: prev.seq + 1 }));
+      currentMapBboxRef.current = BORDEAUX_CASE_STUDY.aoiBbox;
+
+      try {
+        const idsToFetch = stage.compareSceneId
+          ? [stage.sceneId, stage.compareSceneId]
+          : [stage.sceneId];
+        const fetched = await fetchScenesByIds(idsToFetch);
+        const primary = fetched.find((it) => it.id === stage.sceneId);
+        const compare = stage.compareSceneId
+          ? fetched.find((it) => it.id === stage.compareSceneId)
+          : undefined;
+
+        if (primary) {
+          setResults((prev) => {
+            const existingIds = new Set(prev.map((p) => p.id));
+            const additions = fetched.filter((f) => !existingIds.has(f.id));
+            return additions.length > 0 ? [...additions, ...prev] : prev;
+          });
+
+          setPreset(stage.preset);
+          setColormap(VISUALIZATION_PRESETS[stage.preset].defaultColormap);
+          autoStretchNextRenderRef.current = true;
+          handleSelectScene(primary, stage.preset);
+        }
+
+        if (compare) {
+          setCompareScene(compare);
+          setComparePreset(stage.comparePreset ?? 'true-color');
+          setJuxtaposeMode(stage.juxtaposeMode ?? 'landsat-day-pass');
+          setDaytimeCandidates((prev) =>
+            prev.some((p) => p.id === compare.id) ? prev : [compare, ...prev]
+          );
+          setSwipeEnabled(true);
+        } else {
+          setSwipeEnabled(false);
+        }
+      } catch (err) {
+        setSearchError(err instanceof Error ? err.message : 'Failed loading case study stage');
+      } finally {
+        setLoadingCaseStudyStage(false);
+      }
+    },
+    [handleSelectScene]
+  );
+
+  const handleOpenBordeauxCaseStudy = useCallback(() => {
+    const peakStage =
+      BORDEAUX_CASE_STUDY.stages.find((s) => s.id === 'peak-firestorm') ??
+      BORDEAUX_CASE_STUDY.stages[0];
+    void handleActivateCaseStudyStage(peakStage);
+  }, [handleActivateCaseStudyStage]);
+
+  const handleFocusBordeauxAoiAndMask = () => {
+    setAoiBbox(BORDEAUX_CASE_STUDY.aoiBbox);
+    setViewTarget((prev) => ({
+      center: BORDEAUX_CASE_STUDY.center,
+      zoom: 10.7,
+      seq: prev.seq + 1,
+    }));
+    setThresholdMask({
+      enabled: true,
+      minTempC: 32,
+      highlightColor: '#22d3ee',
+    });
+    if (
+      preset !== 'thermal-b10' &&
+      preset !== 'thermal-b11' &&
+      preset !== 'swir-thermal-fusion'
+    ) {
+      handleChangePreset('swir-thermal-fusion');
+    }
+    setActiveTab('visualize');
+  };
+
   const handleSelectHotspot = (hs: NighttimeHotspot) => {
+    if (hs.id === 'bordeaux-wildfire-2026') {
+      handleOpenBordeauxCaseStudy();
+      return;
+    }
     setViewTarget((prev) => ({ center: hs.center, zoom: hs.zoom, seq: prev.seq + 1 }));
     currentMapBboxRef.current = hs.bbox;
     const nextPreset = hs.defaultPreset;
@@ -417,7 +514,7 @@ export const App: React.FC = () => {
     setColormap(VISUALIZATION_PRESETS[nextPreset].defaultColormap);
     autoStretchNextRenderRef.current = true;
     setActiveTab('results');
-    void runSearch(hs.bbox, undefined, true, nextPreset);
+    void runSearch(hs.bbox, undefined, true, nextPreset, hs.targetSceneId);
   };
 
   const handleChangePreset = (nextPreset: VisualizationPresetId) => {
@@ -521,6 +618,8 @@ export const App: React.FC = () => {
         onToggleHd={() => setHdMode((v) => !v)}
         onOpenExport={() => setExportOpen(true)}
         onOpenInfo={() => setInfoOpen(true)}
+        onOpenCaseStudy={handleOpenBordeauxCaseStudy}
+        caseStudyOpen={caseStudyOpen}
         loadingStatus={loadingStatus}
       />
 
@@ -537,6 +636,7 @@ export const App: React.FC = () => {
             void runSearch(currentMapBboxRef.current, filters, false);
           }}
           onSelectHotspot={handleSelectHotspot}
+          onOpenCaseStudy={handleOpenBordeauxCaseStudy}
           searching={searching}
           searchError={searchError || renderError}
           totalMatched={totalMatched}
@@ -576,64 +676,75 @@ export const App: React.FC = () => {
           onClearAoi={() => setAoiBbox(null)}
         />
 
-        <MapWorkspace
-          sidebarCollapsed={sidebarCollapsed}
-          basemap={basemap}
-          onSelectBasemap={setBasemap}
-          viewTarget={viewTarget}
-          results={results}
-          activeScene={activeScene}
-          calibration={calibration}
-          rendered={rendered}
-          preset={preset}
-          colormap={colormap}
-          minVal={minVal}
-          maxVal={maxVal}
-          opacity={opacity}
-          onChangeOpacity={setOpacity}
-          showImageryLayer={showImageryLayer}
-          onToggleImageryLayer={() => setShowImageryLayer((v) => !v)}
-          showLabelsOverlay={showLabelsOverlay}
-          onToggleLabelsOverlay={() => setShowLabelsOverlay((v) => !v)}
-          labelsAboveImagery={labelsAboveImagery}
-          onToggleLabelsAboveImagery={() => setLabelsAboveImagery((v) => !v)}
-          footprintMode={footprintMode}
-          onChangeFootprintMode={setFootprintMode}
-          onSelectScene={(item) => handleSelectScene(item)}
-          onMapBoundsChanged={(bbox) => {
-            currentMapBboxRef.current = bbox;
-          }}
-          onSearchHere={(bbox) => {
-            currentMapBboxRef.current = bbox;
-            setActiveTab('results');
-            void runSearch(bbox, filters, false);
-          }}
-          drawingAoi={drawingAoi}
-          onFinishDrawAoi={(bbox) => {
-            setDrawingAoi(false);
-            setAoiBbox(bbox);
-          }}
-          aoiBbox={aoiBbox}
-          swipeEnabled={swipeEnabled}
-          onToggleSwipe={handleToggleSwipe}
-          juxtaposeMode={juxtaposeMode}
-          onChangeJuxtaposeMode={handleChangeJuxtaposeMode}
-          compareScene={compareScene}
-          daytimeCandidates={daytimeCandidates}
-          onSelectCompareScene={setCompareScene}
-          compareRendered={compareRendered}
-          compareLoading={compareLoading}
-          comparePreset={comparePreset}
-          onChangeComparePreset={setComparePreset}
-          onAutoFindDaytime={handleAutoFindDaytime}
-          findingDaytime={findingDaytime}
-          pinnedMarkers={pinnedMarkers}
-          onAddMarker={(m) => setPinnedMarkers((prev) => [...prev, m])}
-          onRemoveMarker={(id) =>
-            setPinnedMarkers((prev) => prev.filter((item) => item.id !== id))
-          }
-          onClearMarkers={() => setPinnedMarkers([])}
-        />
+        <div className="relative flex-1 h-full overflow-hidden">
+          <MapWorkspace
+            sidebarCollapsed={sidebarCollapsed}
+            basemap={basemap}
+            onSelectBasemap={setBasemap}
+            viewTarget={viewTarget}
+            results={results}
+            activeScene={activeScene}
+            calibration={calibration}
+            rendered={rendered}
+            preset={preset}
+            colormap={colormap}
+            minVal={minVal}
+            maxVal={maxVal}
+            opacity={opacity}
+            onChangeOpacity={setOpacity}
+            showImageryLayer={showImageryLayer}
+            onToggleImageryLayer={() => setShowImageryLayer((v) => !v)}
+            showLabelsOverlay={showLabelsOverlay}
+            onToggleLabelsOverlay={() => setShowLabelsOverlay((v) => !v)}
+            labelsAboveImagery={labelsAboveImagery}
+            onToggleLabelsAboveImagery={() => setLabelsAboveImagery((v) => !v)}
+            footprintMode={footprintMode}
+            onChangeFootprintMode={setFootprintMode}
+            onSelectScene={(item) => handleSelectScene(item)}
+            onMapBoundsChanged={(bbox) => {
+              currentMapBboxRef.current = bbox;
+            }}
+            onSearchHere={(bbox) => {
+              currentMapBboxRef.current = bbox;
+              setActiveTab('results');
+              void runSearch(bbox, filters, false);
+            }}
+            drawingAoi={drawingAoi}
+            onFinishDrawAoi={(bbox) => {
+              setDrawingAoi(false);
+              setAoiBbox(bbox);
+            }}
+            aoiBbox={aoiBbox}
+            swipeEnabled={swipeEnabled}
+            onToggleSwipe={handleToggleSwipe}
+            juxtaposeMode={juxtaposeMode}
+            onChangeJuxtaposeMode={handleChangeJuxtaposeMode}
+            compareScene={compareScene}
+            daytimeCandidates={daytimeCandidates}
+            onSelectCompareScene={setCompareScene}
+            compareRendered={compareRendered}
+            compareLoading={compareLoading}
+            comparePreset={comparePreset}
+            onChangeComparePreset={setComparePreset}
+            onAutoFindDaytime={handleAutoFindDaytime}
+            findingDaytime={findingDaytime}
+            pinnedMarkers={pinnedMarkers}
+            onAddMarker={(m) => setPinnedMarkers((prev) => [...prev, m])}
+            onRemoveMarker={(id) =>
+              setPinnedMarkers((prev) => prev.filter((item) => item.id !== id))
+            }
+            onClearMarkers={() => setPinnedMarkers([])}
+          />
+
+          <CaseStudyPanel
+            open={caseStudyOpen}
+            activeStageId={activeCaseStudyStageId}
+            loadingStage={loadingCaseStudyStage}
+            onSelectStage={handleActivateCaseStudyStage}
+            onFocusFireAoiAndMask={handleFocusBordeauxAoiAndMask}
+            onClose={() => setCaseStudyOpen(false)}
+          />
+        </div>
       </div>
 
       <ExportModal

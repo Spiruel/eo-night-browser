@@ -26,6 +26,8 @@ interface HeaderBarProps {
   onToggleHd: () => void;
   onOpenExport: () => void;
   onOpenInfo: () => void;
+  onOpenCaseStudy: () => void;
+  caseStudyOpen: boolean;
   loadingStatus: string | null;
 }
 
@@ -40,6 +42,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onToggleHd,
   onOpenExport,
   onOpenInfo,
+  onOpenCaseStudy,
+  caseStudyOpen,
   loadingStatus,
 }) => {
   const [hotspotsOpen, setHotspotsOpen] = useState(false);
@@ -111,6 +115,22 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
       {/* Right Toolbar Controls */}
       <div className="flex items-center gap-2 shrink-0">
+        {/* Featured Bordeaux '26 Wildfire Case Study Trigger */}
+        <button
+          type="button"
+          onClick={onOpenCaseStudy}
+          title="Explore July 2026 Bordeaux / Médoc Nocturnal Wildfire Case Study (4-Stage Timeline)"
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold border transition cursor-pointer ${
+            caseStudyOpen
+              ? 'bg-rose-500/25 text-rose-100 border-rose-400/70 shadow-sm shadow-rose-500/20'
+              : 'bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border-rose-500/35'
+          }`}
+        >
+          <Flame className="w-3.5 h-3.5 text-rose-400" />
+          <span className="hidden xl:inline">Bordeaux &apos;26 Case Study</span>
+          <span className="xl:hidden">Bordeaux &apos;26</span>
+        </button>
+
         {/* Nighttime Hotspots Quick-Jump */}
         <div className="relative" ref={hotspotsRef}>
           <button

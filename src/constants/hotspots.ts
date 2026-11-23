@@ -11,9 +11,24 @@ export interface NighttimeHotspot {
   bbox: [number, number, number, number];
   defaultPreset: VisualizationPresetId;
   accentColor: string;
+  targetSceneId?: string;
 }
 
 export const NIGHTTIME_HOTSPOTS: NighttimeHotspot[] = [
+  {
+    id: 'bordeaux-wildfire-2026',
+    name: "Bordeaux / Médoc Wildfire '26",
+    region: 'Gironde, France',
+    tag: '2026 Case Study',
+    description:
+      'July 24, 2026 nocturnal pine forest firestorm NW of Bordeaux: 16-bit SWIR B7 saturation (65,535 DN) and 103.5°C TIRS B10 plume.',
+    center: [-1.01, 44.87],
+    zoom: 10.3,
+    bbox: [-1.22, 44.74, -0.82, 45.02],
+    defaultPreset: 'swir-thermal-fusion',
+    accentColor: '#f43f5e',
+    targetSceneId: 'LC09_L1GT_061215_20260724_20260724_02_T2',
+  },
   {
     id: 'kilauea',
     name: 'Kīlauea Volcano',
