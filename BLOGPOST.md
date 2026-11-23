@@ -117,4 +117,18 @@ Wildfire smoke plumes scatter visible light (`B4-B3-B2`), frequently blinding da
 
 Plus active volcanoes ([Kīlauea](https://spiruel.github.io/landsat-night-browser/?highlight=kilauea-volcano), [Mount Etna](https://spiruel.github.io/landsat-night-browser/?highlight=mount-etna), [Reykjanes / Grindavík](https://spiruel.github.io/landsat-night-browser/?highlight=reykjanes-grindavik)), urban heat islands ([Las Vegas](https://spiruel.github.io/landsat-night-browser/?highlight=las-vegas-valley)), and **Pan & Search** anywhere across Earth's 2013–2026 Landsat archive.
 
+---
+
+## How NightSight Fits Into OSINT Workflows
+
+If you investigate strikes, industrial outages, sanctions evasion, or energy infrastructure using **NASA FIRMS**, **Sentinel-2**, or commercial imagery, nighttime Landsat fills an overlooked tactical gap in five concrete ways:
+
+1. **Pinpoint Burning Infrastructure `>150×` Sharper Than FIRMS:** A single `375 m` VIIRS FIRMS pixel spans `140,625 m²`—telling you *which facility* is hot, not *which tank farm, ammo bunker, or refinery unit* is burning. Landsat `30 m` nighttime SWIR (`900 m²` pixels) isolates individual burning structures with zero daytime solar glare.
+2. **Separate Routine Gas Flares from Strikes (and Spot Unscheduled Shutdowns):** One of the most common FIRMS mistakes on oil refinery strike reporting is confusing a routine flare stack with a drone hit. With NightSight’s **`< YYYY-MM-DD >` Date Stepper** and **Compare** queue, you can step across prior nighttime passes in seconds to confirm whether a `30 m` SWIR source is a stationary flare stack vs. a new strike—or detect a sudden industrial shutdown when a persistent flare disappears.
+3. **Measure Cooling-Pond Thermal Plumes Without Solar Clutter:** Daytime surface temperature measurements over nuclear and thermal power-plant cooling ponds are confounded by sun-warmed shallow banks. Ascending nighttime `TIRS B10 (10.9 µm)` eliminates solar heating, letting you inspect calibrated discharge temperatures (`°C / K`) directly with the **Live Pixel Inspector** and **POI Thermal Pins**.
+4. **Geolocate Targets Through Smoke & Darkness:** Thick fuel or munitions smoke blinds daytime optical sensors while `2.2 µm` SWIR cuts right through dry smoke plumes. Swiping NightSight’s **Split Curtain** directly over daytime Esri World Imagery aligns the exact `30 m` heat signature with roads, buildings, and rail sidings in seconds—no `~1 GB` blind download required.
+5. **Reproducible, Paywall-Free Evidence for Reports & Threads:** Share exact scene states via URL permalink (`?scene=...&preset=...`), export **`1600×1080` Annotated PNGs** ready for publication, download **Float32 Calibrated GeoTIFFs** for QGIS, or copy auto-generated **Python (`rasterio`)** calibration scripts backed directly by public USGS Collection 2 scenes.
+
+> **Operational Caveat:** Unlike VIIRS (which images globally every night), Landsat 8/9 nighttime passes are **targeted/campaign acquisitions** rather than continuous daily coverage. NightSight works best as a high-resolution verification microscope paired with FIRMS alerts, Sentinel-1 SAR, and daytime optical imagery—not a standalone 24/7 alert feed.
+
 Try it live at **[https://spiruel.github.io/landsat-night-browser/](https://spiruel.github.io/landsat-night-browser/)** or self-host straight from this repository.
