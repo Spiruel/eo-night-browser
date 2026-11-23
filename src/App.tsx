@@ -28,10 +28,6 @@ import {
 } from './constants/highlights';
 import { getDefaultCalibration } from './utils/calibration';
 import {
-  aoiBboxToPixelBounds,
-  rasterPixelToLngLat,
-} from './utils/projection';
-import {
   fetchBandOverview,
   fetchSceneMtl,
   fetchScenesByIds,
@@ -1116,78 +1112,6 @@ export const App: React.FC = () => {
     }));
   };
 
-  const handleLocatePeakHotspot = () => {
-    if (!activeScene || !rendered) return;
-    const { width, height, valuesGrid, primaryRawDn, stats } = rendered;
-    const bounds = aoiBbox
-      ? aoiBboxToPixelBounds(aoiBbox, activeScene, width, height)
-      : null;
-
-    const minCol = bounds ? bounds.minCol : 0;
-    const maxCol = bounds ? bounds.maxCol : width - 1;
-    const minRow = bounds ? bounds.minRow : 0;
-    const maxRow = bounds ? bounds.maxRow : height - 1;
-
-    let bestVal = -Infinity;
-    let bestCol = -1;
-    let bestRow = -1;
-
-    for (let r = minRow; r <= maxRow; r++) {
-      const rowOffset = r * width;
-      for (let c = minCol; c <= maxCol; c++) {
-        const idx = rowOffset + c;
-        const val = valuesGrid
-          ? valuesGrid[idx]
-          : primaryRawDn
-            ? primaryRawDn[idx]
-            : NaN;
-        if (!Number.isFinite(val)) continue;
-        if (val > bestVal) {
-          bestVal = val;
-          bestCol = c;
-          bestRow = r;
-        }
-      }
-    }
-
-    if (bestCol < 0 || bestRow < 0) return;
-    const coords = rasterPixelToLngLat(
-      bestCol,
-      bestRow,
-      activeScene,
-      width,
-      height
-    );
-    if (!coords) return;
-
-    const idx = bestRow * width + bestCol;
-    const rawDn = primaryRawDn ? primaryRawDn[idx] : 0;
-    const isCelsius = stats.unit === '°C' || stats.unit === 'Δ°C';
-    const peakMarker: PinnedMarker = {
-      id: 'peak-hotspot',
-      lng: coords[0],
-      lat: coords[1],
-      label: isCelsius
-        ? `Peak ${bestVal.toFixed(1)} ${stats.unit}`
-        : `Peak ${Math.round(bestVal).toLocaleString()} ${stats.unit}`,
-      tempC: stats.unit === '°C' ? bestVal : null,
-      tempK: stats.unit === '°C' ? bestVal + 273.15 : null,
-      rawDn,
-      metricValue: bestVal,
-      metricUnit: stats.unit,
-    };
-
-    setPinnedMarkers((prev) => [
-      peakMarker,
-      ...prev.filter((m) => m.id !== 'peak-hotspot'),
-    ]);
-    setViewTarget((prev) => ({
-      center: coords,
-      zoom: 11.2,
-      seq: prev.seq + 1,
-    }));
-  };
-
   const handleCopyShareLink = async (): Promise<boolean> => {
     const params = new URLSearchParams();
     params.set('theme', selectedThemeId);
@@ -1320,7 +1244,6 @@ export const App: React.FC = () => {
           )
         }
         onClearPins={() => setSavedPins([])}
-        onLocatePeakHotspot={handleLocatePeakHotspot}
         onCopyShareLink={handleCopyShareLink}
       />
 

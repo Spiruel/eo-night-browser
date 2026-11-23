@@ -238,6 +238,7 @@ function usgsNighttimeProxyPlugin(): Plugin {
 }
 
 export default defineConfig({
+  base: './',
   plugins: [react(), tailwindcss(), usgsNighttimeProxyPlugin()],
   server: {
     port: 5173,

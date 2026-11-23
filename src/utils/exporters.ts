@@ -9,7 +9,12 @@ import type {
 } from '../types/landsat';
 import { BAND_METADATA, VISUALIZATION_PRESETS } from '../constants/basemaps';
 import { getColormapLut } from './colormaps';
-import { getS3AssetHref } from '../services/stacService';
+import {
+  API_BASE,
+  USE_LIVE_API,
+  getS3AssetHref,
+  signS3UrlDirect,
+} from '../services/stacService';
 import { aoiBboxToPixelBounds, getSceneGeoExtent } from './projection';
 
 function triggerDownload(blob: Blob, filename: string): void {
@@ -403,9 +408,27 @@ export function exportStacGeoJson(item: StacItem, stats?: RasterStats): void {
 export function getFullBandDownloadUrl(item: StacItem, bandKey: BandKey | 'MTL.json'): string | null {
   const s3Url = getS3AssetHref(item, bandKey);
   if (!s3Url) return null;
+  if (!USE_LIVE_API && bandKey === 'MTL.json') {
+    return `https://landsatlook.usgs.gov/dynamic-tiler/scenes/${encodeURIComponent(item.id)}_MTL.json`;
+  }
   const ext = bandKey === 'MTL.json' ? 'MTL.json' : `${BAND_METADATA[bandKey].name.split(' ')[0]}.TIF`;
   const filename = `${item.id}_${ext}`;
-  return `/api/s3-asset?s3Url=${encodeURIComponent(s3Url)}&download=${encodeURIComponent(filename)}`;
+  return `${API_BASE}/api/s3-asset?s3Url=${encodeURIComponent(s3Url)}&download=${encodeURIComponent(filename)}`;
+}
+
+export async function downloadNativeAsset(
+  item: StacItem,
+  bandKey: BandKey | 'MTL.json'
+): Promise<void> {
+  const s3Url = getS3AssetHref(item, bandKey);
+  if (!s3Url) return;
+  if (USE_LIVE_API || bandKey === 'MTL.json') {
+    const direct = getFullBandDownloadUrl(item, bandKey);
+    if (direct) window.open(direct, '_blank', 'noopener');
+    return;
+  }
+  const signed = await signS3UrlDirect(s3Url);
+  window.open(signed, '_blank', 'noopener');
 }
 
 export function generatePythonScript(item: StacItem, calibration: MtlCalibration): string {

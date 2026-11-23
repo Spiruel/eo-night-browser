@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "prefetch:highlights": "node scripts/prefetch-static-highlights.mjs",
+    "build:pages": "node scripts/prefetch-static-highlights.mjs && VITE_STATIC_PAGES=true tsc -b && VITE_STATIC_PAGES=true vite build",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -65,7 +65,7 @@ Because Sentinel-2 has zero usable nighttime imagery, **Landsat 8 & 9 OLI/TIRS**
     - **Volcanic Lava & Fissure Activity:** Kīlauea Caldera, Mount Etna, Reykjanes / Grindavík.
     - **Urban Heat Islands & Corridors:** Las Vegas Valley, Los Angeles Metropolitan Basin.
     - **Gas Flares & Coastal Energy:** Basra Oil & Gas Flares, Dungeness & English Channel.
-  - **Visualize:** `< YYYY-MM-DD >` chronological Date Stepper, 6-icon Header Toolbar (`Pin`, `Effects`/`Layers`, `Compare`, `Zoom`, `Hide`, `Share` permalink), **1-Click `Locate Peak Hotspot`** button (auto-locates & pins the peak pixel in the scene or active AOI), 7 spectral presets (`Thermal B10`, `Thermal B11`, `Split-Window B10 − B11`, `SWIR Fire B7-B6-B5`, `SWIR + Thermal Fusion`, `True Color`, `Custom Band Math / RGB Script`), scientific colormaps, `Auto-Stretch (P2–P98)`, and `Anomaly Threshold Mask` (°C / km²).
+  - **Visualize:** `< YYYY-MM-DD >` chronological Date Stepper, 6-icon Header Toolbar (`Pin`, `Effects`/`Layers`, `Compare`, `Zoom`, `Hide`, `Share` permalink), 7 spectral presets (`Thermal B10`, `Thermal B11`, `Split-Window B10 − B11`, `SWIR Fire B7-B6-B5`, `SWIR + Thermal Fusion`, `True Color`, `Custom Band Math / RGB Script`), scientific colormaps, `Auto-Stretch (P2–P98)`, and `Anomaly Threshold Mask` (°C / km²).
   - **Compare:** Copernicus **Split** curtain & **Opacity** fade modes pairing active nighttime scenes with Esri Day Satellite, auto-matched USGS daytime Landsat passes, dual spectral views, or saved Pins.
   - **Pins:** Persistent (`localStorage`) bookmarked scenes & visualization states with inline rename, zoom, compare, and 1-click `Compare all`.
 - **Top-Right `Layers` + Right-Edge `Controls` Rail:**
@@ -90,3 +90,21 @@ Build for production:
 npm run build
 npm run preview
 ```
+
+---
+
+## Deploying Statically to GitHub Pages (`spiruel.github.io`)
+
+NightSight supports **100% static GitHub Pages deployment** (using the workflow template in [`docs/github-pages-workflow.yml`](docs/github-pages-workflow.yml)):
+
+1. **Pre-Cached Highlight COGs (Zero CORS / Zero Backend Required):**
+   - USGS LandsatLook's `/stac-server/search` and `usgs-landsat.s3.us-west-2.amazonaws.com` S3 buckets omit wildcard CORS headers, whereas `/dynamic-tiler/scenes/{id}_MTL.json` and `/dynamic-tiler/sign` return `Access-Control-Allow-Origin: *`.
+   - Running `npm run build:pages` executes `scripts/prefetch-static-highlights.mjs` at CI build time, pre-caching all STAC Highlight metadata (`public/static-cache/stac-highlights.json`) and trimmed COG overview pyramids (`public/static-cache/cog/*.tif`) directly inside the static `dist/` bundle while pulling `MTL.json` calibration live from USGS.
+   - All 15 Highlight scenes (Bordeaux Wildfire '26, Ukraine Conflict '22–'23, Kīlauea, Etna, Reykjanes, Las Vegas, Los Angeles, Basra, Dungeness), date stepping, Day/Night Compare, Pins, AOI Histogram, and PNG/GeoTIFF/Python exports work statically on **`https://spiruel.github.io/landsat-night-browser/`**.
+2. **Optional Free Edge Proxy for Arbitrary Global STAC Search (`cloudflare-worker/`):**
+   - To also enable live arbitrary viewport STAC queries anywhere on Earth directly on GitHub Pages, deploy the included Cloudflare Worker:
+     ```bash
+     cd cloudflare-worker && npx wrangler deploy
+     ```
+   - Set GitHub Actions repository variable `VITE_API_BASE_URL` to your Worker URL and re-run the Pages workflow.
+   - Note: GitHub Pages on Free plans requires the repository visibility to be **Public** (Settings → Pages → Source: **GitHub Actions**).

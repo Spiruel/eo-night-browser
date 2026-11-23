@@ -327,6 +327,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   const compareMapRef = useRef<maplibregl.Map | null>(null);
   const compareLoadedRef = useRef(false);
   const isSyncingRef = useRef(false);
+  const lastActiveSceneIdRef = useRef<string | null>(null);
+  const lastCompareSceneIdRef = useRef<string | null>(null);
 
   const layersPopoverRef = useRef<HTMLDivElement>(null);
   const [layersOpen, setLayersOpen] = useState(false);
@@ -799,6 +801,13 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       }
 
       const coordinates = getSceneCornerCoordinates(activeScene);
+      const sceneChanged = lastActiveSceneIdRef.current !== activeScene.id;
+      if (sceneChanged) {
+        if (map.getLayer('active-raster-layer')) map.removeLayer('active-raster-layer');
+        if (map.getSource('active-raster-source')) map.removeSource('active-raster-source');
+        lastActiveSceneIdRef.current = activeScene.id;
+      }
+
       const existing = map.getSource('active-raster-source') as ImageSource | undefined;
       const targetOpacity = latestPropsRef.current.effectiveOpacity;
 
@@ -897,7 +906,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       attributionControl: false,
     });
 
-    cmap.on('load', () => {
+    const onStyleReady = () => {
       compareLoadedRef.current = true;
       const {
         juxtaposeMode: jMode,
@@ -914,6 +923,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
       if (jMode !== 'esri-day-satellite' && cs && cr) {
         const coords = getSceneCornerCoordinates(cs);
+        lastCompareSceneIdRef.current = cs.id;
         if (!cmap.getSource('compare-raster-source')) {
           const beforeId =
             lblTop && cmap.getLayer('esri-ref-layer') ? 'esri-ref-layer' : undefined;
@@ -937,7 +947,14 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           );
         }
       }
-    });
+    };
+
+    if (cmap.isStyleLoaded()) {
+      onStyleReady();
+    } else {
+      cmap.once('style.load', onStyleReady);
+      cmap.once('load', onStyleReady);
+    }
 
     cmap.on('move', () => {
       if (isSyncingRef.current || !mapRef.current) return;
@@ -987,9 +1004,15 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       if (juxtaposeMode === 'esri-day-satellite' || !compareScene || !compareRendered) {
         if (cmap.getLayer('compare-raster-layer')) cmap.removeLayer('compare-raster-layer');
         if (cmap.getSource('compare-raster-source')) cmap.removeSource('compare-raster-source');
+        lastCompareSceneIdRef.current = null;
         return;
       }
       const coords = getSceneCornerCoordinates(compareScene);
+      if (lastCompareSceneIdRef.current !== compareScene.id) {
+        if (cmap.getLayer('compare-raster-layer')) cmap.removeLayer('compare-raster-layer');
+        if (cmap.getSource('compare-raster-source')) cmap.removeSource('compare-raster-source');
+        lastCompareSceneIdRef.current = compareScene.id;
+      }
       const existing = cmap.getSource('compare-raster-source') as ImageSource | undefined;
       if (existing) {
         existing.updateImage({ url: compareRendered.dataUrl, coordinates: coords });
@@ -1022,11 +1045,15 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       }
     };
 
-    if (compareLoadedRef.current) {
+    if (compareLoadedRef.current || cmap.isStyleLoaded()) {
+      compareLoadedRef.current = true;
       applyCompare();
-    } else {
-      cmap.once('load', applyCompare);
+      return;
     }
+    cmap.once('style.load', applyCompare);
+    return () => {
+      cmap.off('style.load', applyCompare);
+    };
   }, [swipeEnabled, juxtaposeMode, compareScene, compareRendered, opacity]);
 
   // Swipe Divider Drag Handling

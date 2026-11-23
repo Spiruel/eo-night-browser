@@ -20,12 +20,13 @@ import type {
 } from '../types/landsat';
 import { BAND_METADATA } from '../constants/basemaps';
 import {
+  downloadNativeAsset,
   exportAnnotatedSnapshot,
   exportCalibratedGeoTiff,
   exportStacGeoJson,
   generatePythonScript,
-  getFullBandDownloadUrl,
 } from '../utils/exporters';
+import { getS3AssetHref } from '../services/stacService';
 
 interface ExportModalProps {
   open: boolean;
@@ -280,14 +281,15 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {bandKeys.map((key) => {
-                  const href = getFullBandDownloadUrl(item, key);
-                  if (!href) return null;
+                  const s3Href = getS3AssetHref(item, key);
+                  if (!s3Href) return null;
                   const meta = key === 'MTL.json' ? null : BAND_METADATA[key];
                   return (
-                    <a
+                    <button
                       key={key}
-                      href={href}
-                      className="flex items-center justify-between p-2.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-800 hover:border-cyan-500/50 transition"
+                      type="button"
+                      onClick={() => void downloadNativeAsset(item, key)}
+                      className="flex items-center justify-between text-left p-2.5 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-800 hover:border-cyan-500/50 transition cursor-pointer"
                     >
                       <div>
                         <div className="text-xs font-semibold text-white">
@@ -298,7 +300,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                         </div>
                       </div>
                       <Download className="w-4 h-4 text-cyan-400 shrink-0" />
-                    </a>
+                    </button>
                   );
                 })}
               </div>

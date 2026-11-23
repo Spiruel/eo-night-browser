@@ -31,7 +31,6 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
-  Target,
   Thermometer,
   Trash2,
   Wand2,
@@ -162,7 +161,6 @@ interface SidebarProps {
   onRemovePin: (id: string) => void;
   onRenamePin: (id: string, title: string) => void;
   onClearPins: () => void;
-  onLocatePeakHotspot: () => void;
   onCopyShareLink: () => Promise<boolean> | void;
 }
 
@@ -280,7 +278,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onRemovePin,
   onRenamePin,
   onClearPins,
-  onLocatePeakHotspot,
   onCopyShareLink,
 }) => {
   const [pinSavedFlash, setPinSavedFlash] = useState(false);
@@ -1124,19 +1121,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <span>{shareCopiedFlash ? 'Copied' : 'Share'}</span>
                     </button>
                   </div>
-
-                  {/* Analytical 1-Click Peak Anomaly Finder */}
-                  <button
-                    type="button"
-                    onClick={onLocatePeakHotspot}
-                    title="Locate the hottest / peak anomaly pixel in the current scene or AOI"
-                    className="w-full py-1.5 px-2.5 rounded-md bg-amber-500/12 hover:bg-amber-500/22 border border-amber-500/35 text-amber-200 text-[11px] font-medium flex items-center justify-center gap-1.5 transition cursor-pointer"
-                  >
-                    <Target className="w-3.5 h-3.5 text-amber-400" />
-                    <span>
-                      Locate Peak Hotspot ({aoiBbox ? 'Inside AOI' : 'Full Scene'})
-                    </span>
-                  </button>
                 </div>
 
                 {showEffects ? (
