@@ -118,7 +118,9 @@ export const App: React.FC = () => {
     URL_SCENE_PARAM && !URL_HIGHLIGHT_PARAM ? null : INITIAL_HIGHLIGHT.id
   );
   const [showEffects, setShowEffects] = useState(false);
-  const [basemap, setBasemap] = useState<EsriBasemapId>('dark-gray');
+  const [basemap, setBasemap] = useState<EsriBasemapId>(
+    INITIAL_HIGHLIGHT.basemap ?? 'dark-gray'
+  );
   const [hdMode, setHdMode] = useState(false);
 
   const [viewTarget, setViewTarget] = useState<{
@@ -793,6 +795,9 @@ export const App: React.FC = () => {
         setColormap(
           hl.colormap ?? VISUALIZATION_PRESETS[hl.preset].defaultColormap
         );
+        if (hl.basemap) {
+          setBasemap(hl.basemap);
+        }
         autoStretchNextRenderRef.current = true;
         handleSelectScene(primary, hl.preset, Boolean(hl.aoiBbox));
         if (hl.aoiBbox) {

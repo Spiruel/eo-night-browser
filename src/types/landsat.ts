@@ -89,6 +89,7 @@ export type VisualizationPresetId =
   | 'thermal-b10'
   | 'thermal-b11'
   | 'split-window'
+  | 'swir-b7-osint'
   | 'swir-fire'
   | 'swir-thermal-fusion'
   | 'true-color'
@@ -96,6 +97,7 @@ export type VisualizationPresetId =
 
 export type ColormapName =
   | 'inferno'
+  | 'ember-glow'
   | 'magma'
   | 'viridis'
   | 'plasma'
@@ -104,7 +106,7 @@ export type ColormapName =
   | 'grayscale'
   | 'rdbu';
 
-export type EsriBasemapId = 'dark-gray' | 'world-imagery' | 'terrain' | 'ocean';
+export type EsriBasemapId = 'dark-gray' | 'dark-osm' | 'world-imagery' | 'terrain' | 'ocean';
 
 export type FootprintDisplayMode = 'active-only' | 'all' | 'none';
 

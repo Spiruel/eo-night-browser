@@ -1,5 +1,6 @@
 import type {
   ColormapName,
+  EsriBasemapId,
   VisualizationPresetId,
 } from '../types/landsat';
 
@@ -28,6 +29,7 @@ export interface HighlightPin {
   orbitMode: 'night' | 'day';
   preset: VisualizationPresetId;
   colormap?: ColormapName;
+  basemap?: EsriBasemapId;
   center: [number, number];
   zoom: number;
   bbox: [number, number, number, number];
@@ -160,6 +162,26 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
       'Clear daytime Landsat 9 L1TP scene ideal for Split or Opacity comparison directly against the 2026-07-24 nocturnal SWIR/TIRS firefront.',
   },
   {
+    id: 'ukraine-chernihiv-2022',
+    themeId: 'conflict',
+    title: 'Chernihiv Siege — Nocturnal SWIR B7 Hotspots',
+    subtitle: 'Chernihiv Oblast, Ukraine',
+    dateStr: '2022-03-14',
+    sceneId: 'LC08_L1GT_038220_20220314_20220321_02_T2',
+    orbitMode: 'night',
+    preset: 'swir-b7-osint',
+    colormap: 'ember-glow',
+    basemap: 'dark-osm',
+    center: [31.30, 51.45],
+    zoom: 10.6,
+    bbox: [30.12, 50.62, 33.49, 52.76],
+    aoiBbox: [31.12, 51.31, 31.50, 51.56],
+    telemetry:
+      'SWIR B7 max: 16,095 DN • 408 hot px >5,060 DN • 36 intense cores >8,000 DN',
+    description:
+      'Landsat 8 ascending nighttime pass (19:23 UTC / 21:23 local, sun −30.6°) over besieged Chernihiv and surrounding Desna River valleys, isolating glowing crimson-to-white SWIR Band 7 combat/fire hotspots directly atop Dark OSM roads and waterways.',
+  },
+  {
     id: 'ukraine-nova-kakhovka-2022',
     themeId: 'conflict',
     title: 'Nova Kakhovka — Nocturnal Depot Strike & Fires',
@@ -167,8 +189,9 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     dateStr: '2022-07-11',
     sceneId: 'LC08_L1GT_039216_20220711_20220722_02_T2',
     orbitMode: 'night',
-    preset: 'swir-thermal-fusion',
-    colormap: 'inferno',
+    preset: 'swir-b7-osint',
+    colormap: 'ember-glow',
+    basemap: 'dark-osm',
     center: [33.378, 46.761],
     zoom: 10.5,
     bbox: [31.06, 44.96, 34.03, 47.09],
@@ -186,8 +209,9 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     dateStr: '2022-07-02',
     sceneId: 'LC08_L1GT_040216_20220702_20220707_02_T2',
     orbitMode: 'night',
-    preset: 'swir-thermal-fusion',
-    colormap: 'inferno',
+    preset: 'swir-b7-osint',
+    colormap: 'ember-glow',
+    basemap: 'dark-osm',
     center: [30.927, 45.375],
     zoom: 10.5,
     bbox: [29.5, 44.97, 32.47, 47.09],
@@ -204,8 +228,9 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     dateStr: '2023-08-26',
     sceneId: 'LC08_L1GT_036217_20230826_20230905_02_T2',
     orbitMode: 'night',
-    preset: 'swir-fire',
-    colormap: 'inferno',
+    preset: 'swir-b7-osint',
+    colormap: 'ember-glow',
+    basemap: 'dark-osm',
     center: [37.8685, 47.3237],
     zoom: 10.4,
     bbox: [35.1, 46.38, 38.16, 48.51],
@@ -223,7 +248,8 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     sceneId: 'LC08_L1GT_037217_20230817_20230825_02_T2',
     orbitMode: 'night',
     preset: 'thermal-b10',
-    colormap: 'inferno',
+    colormap: 'ember-glow',
+    basemap: 'dark-osm',
     center: [34.585, 47.512],
     zoom: 10.3,
     bbox: [33.56, 46.38, 36.62, 48.51],

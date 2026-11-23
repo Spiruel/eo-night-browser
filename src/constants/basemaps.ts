@@ -24,6 +24,17 @@ export const ESRI_BASEMAPS: Record<EsriBasemapId, EsriBasemapConfig> = {
     attribution: 'Tiles © Esri — Esri, HERE, Garmin, FAO, NOAA, USGS',
     maxZoom: 16,
   },
+  'dark-osm': {
+    id: 'dark-osm',
+    name: 'Dark OSM (CARTO Dark Matter)',
+    shortName: 'Dark OSM',
+    description:
+      'Pitch-black OpenStreetMap roads, rivers, and place labels optimized for transparent SWIR fire/strike overlays',
+    baseTileUrl: 'https://a.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}@2x.png',
+    referenceTileUrl: 'https://a.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}@2x.png',
+    attribution: '© OpenStreetMap contributors © CARTO',
+    maxZoom: 19,
+  },
   'world-imagery': {
     id: 'world-imagery',
     name: 'Esri World Imagery + Labels',
@@ -93,6 +104,18 @@ export const VISUALIZATION_PRESETS: Record<VisualizationPresetId, VisualizationP
     unit: 'Δ°C',
     defaultColormap: 'rdbu',
     defaultRange: [-3, 6],
+  },
+  'swir-b7-osint': {
+    id: 'swir-b7-osint',
+    label: 'SWIR B7 Hotspots (Transparent OSM Overlay)',
+    shortLabel: 'SWIR B7 Hotspots',
+    description:
+      'Band 7 (2.20 µm) high-temperature glow with transparent background so Dark OSM streets, rivers, and town boundaries remain crisp underneath.',
+    bands: ['swir22'],
+    isSingleBand: true,
+    unit: 'DN / Index',
+    defaultColormap: 'ember-glow',
+    defaultRange: [5045, 11500],
   },
   'swir-fire': {
     id: 'swir-fire',

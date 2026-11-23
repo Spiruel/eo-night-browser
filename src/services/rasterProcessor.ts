@@ -296,6 +296,11 @@ export function getRecommendedRangeForPreset(
     const hi = Math.ceil(Math.max(stats.p98, lo + 1) * 10) / 10;
     return [lo, hi];
   }
+  if (preset === 'swir-b7-osint') {
+    const floor = 5045;
+    const ceil = Math.max(6800, Math.round(Math.min(stats.max * 0.72, 12000)));
+    return [floor, ceil];
+  }
   if (preset === 'swir-fire') {
     // At night, OLI SWIR dark offset sits at ~5000 DN (p99 ~5003-5038); flares/lava spike 5150-65535
     const floor = 5020;
@@ -352,8 +357,10 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
         ? ['lwir12']
         : preset === 'split-window'
           ? ['lwir11', 'lwir12']
-          : preset === 'swir-fire'
-            ? ['swir22', 'swir16', 'nir08']
+          : preset === 'swir-b7-osint'
+            ? ['swir22']
+            : preset === 'swir-fire'
+              ? ['swir22', 'swir16', 'nir08']
             : preset === 'swir-thermal-fusion'
               ? ['swir22', 'swir16', 'lwir11']
               : preset === 'true-color'
@@ -470,6 +477,32 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
       rgba[pIdx + 1] = lut[cIdx + 1];
       rgba[pIdx + 2] = lut[cIdx + 2];
       rgba[pIdx + 3] = 255;
+    }
+  } else if (preset === 'swir-b7-osint') {
+    const b7 = getGrid('swir22');
+    if (!b7) return null;
+    unit = 'DN';
+    thresholdValueForStats = null;
+
+    for (let i = 0; i < totalPixels; i++) {
+      const dn = b7[i];
+      primaryRawDn[i] = dn;
+      if (dn === 0) continue;
+      valuesGrid[i] = dn;
+
+      const rawNorm = (dn - minVal) / safeSpan;
+      if (rawNorm <= 0) continue; // keep alpha=0 so Dark OSM streets & labels shine through cleanly
+
+      const alpha = Math.min(255, Math.round(Math.pow(clamp01(rawNorm / 0.14), 0.65) * 255));
+      if (alpha === 0) continue;
+
+      const colorNorm = Math.pow(clamp01(rawNorm), 0.52 * invGamma);
+      const cIdx = Math.min(255, Math.max(0, Math.round(colorNorm * 255))) * 3;
+      const pIdx = i * 4;
+      rgba[pIdx] = lut[cIdx];
+      rgba[pIdx + 1] = lut[cIdx + 1];
+      rgba[pIdx + 2] = lut[cIdx + 2];
+      rgba[pIdx + 3] = alpha;
     }
   } else if (preset === 'swir-fire') {
     const b7 = getGrid('swir22');

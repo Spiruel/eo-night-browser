@@ -183,6 +183,7 @@ const PRESET_ORDER: VisualizationPresetId[] = [
   'thermal-b10',
   'thermal-b11',
   'split-window',
+  'swir-b7-osint',
   'swir-fire',
   'swir-thermal-fusion',
   'true-color',
@@ -1852,6 +1853,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     <option value="true-color">True Color (B4-B3-B2)</option>
                     <option value="thermal-b10">Day Thermal B10</option>
+                    <option value="swir-b7-osint">SWIR B7 Hotspots (OSINT)</option>
                     <option value="swir-fire">SWIR Fire (B7-B6-B5)</option>
                     <option value="swir-thermal-fusion">
                       SWIR + Thermal Fusion
@@ -1870,6 +1872,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }
                   className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[11px] text-orange-200"
                 >
+                  <option value="swir-b7-osint">SWIR B7 Hotspots (OSINT)</option>
                   <option value="swir-fire">SWIR Fire/Flare (B7-B6-B5)</option>
                   <option value="split-window">
                     Split-Window (B10 − B11)

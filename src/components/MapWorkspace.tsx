@@ -105,6 +105,7 @@ interface MapWorkspaceProps {
 
 const BASEMAP_SWATCHES: Record<EsriBasemapId, string> = {
   'dark-gray': 'from-slate-800 to-slate-950',
+  'dark-osm': 'from-neutral-950 via-zinc-900 to-black',
   'world-imagery': 'from-emerald-700 via-sky-800 to-amber-900',
   terrain: 'from-stone-400 via-emerald-600 to-sky-400',
   ocean: 'from-sky-700 to-blue-950',
@@ -1431,7 +1432,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             {/* Esri Basemap 2x2 Grid */}
             <div className="space-y-1.5 pt-0.5">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Esri Basemap
+                Basemap (Dark OSM &amp; Esri)
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {Object.values(ESRI_BASEMAPS).map((bm) => {

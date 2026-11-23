@@ -13,6 +13,14 @@ const COLORMAP_STOPS: Record<ColormapName, RGB[]> = {
     [250, 193, 39],
     [252, 255, 164],
   ],
+  'ember-glow': [
+    [0, 0, 0],
+    [120, 8, 4],
+    [210, 32, 10],
+    [255, 105, 8],
+    [255, 196, 28],
+    [255, 252, 224],
+  ],
   magma: [
     [0, 0, 4],
     [28, 16, 68],
@@ -89,6 +97,7 @@ const COLORMAP_STOPS: Record<ColormapName, RGB[]> = {
 
 export const COLORMAP_LABELS: Record<ColormapName, string> = {
   inferno: 'Inferno (Thermal)',
+  'ember-glow': 'Ember Glow (OSINT SWIR)',
   magma: 'Magma (Volcanic)',
   viridis: 'Viridis (Scientific)',
   plasma: 'Plasma (High Contrast)',
