@@ -26,6 +26,33 @@ Could Sentinel-2 fill the gap? An audit of the global Sentinel-2 STAC archive co
 
 ---
 
+## By the Numbers: The Rate-Adjusted Funnel That Hides 99% of Nighttime Landsat
+
+Public [USGS Landsat Project Statistics](https://www.usgs.gov/landsat-missions/landsat-project-statistics) track aggregate distribution volume across Level-1, Level-2, and ARD (exceeding hundreds of millions of scenes and 200,000+ TB cumulatively) rather than breaking out ascending-nighttime download rates separately. However, querying the live USGS Collection 2 STAC inventory (`landsatlook.usgs.gov/stac-server`) reveals the exact **rate-adjusted discoverability funnel** showing why nighttime scenes go almost completely unseen relative to how often they are acquired:
+
+| Pipeline Stage (USGS Collection 2 — Landsat 8 & 9) | Daytime (`sun ≥ 0°`) | Nighttime (`sun < 0°`) | Nighttime Share Surviving |
+| --- | --- | --- | --- |
+| **Total `landsat-c2l1` scenes indexed** | `4,740,995` (97.39%) | `126,980` (2.61%) *(204,961 all missions)* | Baseline (`100%` of night) |
+| **Available as Level-2 (`landsat-c2l2-sr` / `-st`)** | `4,193,701` (**88.46%**) | **`0`** (**0.00%**) | **0% — completely invisible in L2 portals** |
+| **Pass Tier-1 geometric filter (`T1`)** | `3,017,008` (**63.64%**) | **`1,323`** (**1.04%**) | **1.04% — 98.95% (`125,643`) stranded in Tier 2 (`L1GT`)** |
+| **Interactive dynamic tile / visual preview** | Full RGB & ST tiles + quicklooks | **`HTTP 500`** on `/dynamic-tiler` + black RGB JPEG | **Requires ~1 GB blind download** without NightSight |
+
+Look closely at what that **rate-adjusted funnel** means:
+
+- Even **per acquired scene**, a daytime pass is **`61×` more likely** (`63.64%` vs `1.04%`) to pass a standard `Tier 1` filter (such as Google Earth Engine `T1_L2` / `T1_TOA` or default STAC `T1` queries) because optical Ground Control Points (`GCPs`) cannot be correlated in total darkness—relegating **`98.95%`** of all nighttime Landsat 8/9 captures to `Tier 2 (L1GT)`.
+- In Level-2-first browsers (Planetary Computer `landsat-c2-l2`, Earth Search, standard web portals), visibility drops to **literally zero (`0` vs `4,193,701`)**.
+- And for the minority of researchers who manually switch to `landsat-c2l1` + `Tier 2` in EarthExplorer, pitch-black thumbnails (`thumb_small.jpeg`) and broken dynamic tiles force a **~1 GB blind bulk download** and custom local Python/`_MTL.json` calibration just to inspect whether a volcano, wildfire, or industrial site was cloud-free that night.
+
+### Why Making Nighttime Viewable in the Browser Changes Everything
+
+Removing the friction between **catalog query → calibrated visual inspection** shifts nighttime Landsat from an obscure specialist pipeline into an everyday analytical layer:
+
+1. **`~600×` Smaller Time-to-First-Look (`1.65 MB` vs `~1 GB`):** Analysts can pan across a wildfire perimeter, offshore platform, or power plant and inspect calibrated Brightness Temperature (**°C / K**) and `SWIR` hotspots in ~1 second before deciding which full-resolution COGs or GeoTIFF crops to download.
+2. **Instant Discovery of the Stranded 98.95% `Tier 2` Archive:** Searching `landsat-c2l1` (`2013–2026`, T1 + T2, zero cloud-cover gate) automatically surfaces the **`126,980`** Landsat 8/9 nighttime scenes that mainstream filters drop by default.
+3. **Side-by-Side Context Instead of Isolated Swaths:** Pairing `100 m` TIRS (smoothed via `4×4` Catmull-Rom bicubic upsampling) and `30 m` SWIR directly with a synchronized daytime Esri or Landsat split-curtain turns black nighttime raster footprints into immediately interpretable physical maps—lowering the barrier for journalists, firefighters, atmospheric/urban researchers, and OSINT analysts alike.
+
+---
+
 ## How NightSight Compares to Existing Open-Source Tools
 
 | Project | Focus | Gap for Nighttime Landsat Browsing |
