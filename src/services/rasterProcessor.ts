@@ -297,8 +297,8 @@ export function getRecommendedRangeForPreset(
     return [lo, hi];
   }
   if (preset === 'swir-b7-osint') {
-    const floor = 5045;
-    const ceil = Math.max(6800, Math.round(Math.min(stats.max * 0.72, 12000)));
+    const floor = 5038;
+    const ceil = Math.max(6200, Math.round(Math.min(stats.max * 0.52, 8500)));
     return [floor, ceil];
   }
   if (preset === 'swir-fire') {
@@ -493,10 +493,10 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
       const rawNorm = (dn - minVal) / safeSpan;
       if (rawNorm <= 0) continue; // keep alpha=0 so Dark OSM streets & labels shine through cleanly
 
-      const alpha = Math.min(255, Math.round(Math.pow(clamp01(rawNorm / 0.14), 0.65) * 255));
+      const alpha = Math.min(255, Math.round(Math.pow(clamp01(rawNorm / 0.06), 0.55) * 255));
       if (alpha === 0) continue;
 
-      const colorNorm = Math.pow(clamp01(rawNorm), 0.52 * invGamma);
+      const colorNorm = Math.pow(clamp01(rawNorm), 0.42 * invGamma);
       const cIdx = Math.min(255, Math.max(0, Math.round(colorNorm * 255))) * 3;
       const pIdx = i * 4;
       rgba[pIdx] = lut[cIdx];

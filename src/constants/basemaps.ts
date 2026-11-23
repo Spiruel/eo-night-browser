@@ -7,6 +7,7 @@ export interface EsriBasemapConfig {
   description: string;
   baseTileUrl: string;
   referenceTileUrl?: string;
+  vectorStyleUrl?: string;
   attribution: string;
   maxZoom: number;
 }
@@ -26,13 +27,13 @@ export const ESRI_BASEMAPS: Record<EsriBasemapId, EsriBasemapConfig> = {
   },
   'dark-osm': {
     id: 'dark-osm',
-    name: 'Dark OSM (CARTO Dark Matter)',
+    name: 'Dark OSM (OpenFreeMap)',
     shortName: 'Dark OSM',
     description:
-      'Pitch-black OpenStreetMap roads, rivers, and place labels optimized for transparent SWIR fire/strike overlays',
-    baseTileUrl: 'https://a.basemaps.cartocdn.com/dark_nolabels/{z}/{x}/{y}@2x.png',
-    referenceTileUrl: 'https://a.basemaps.cartocdn.com/dark_only_labels/{z}/{x}/{y}@2x.png',
-    attribution: '© OpenStreetMap contributors © CARTO',
+      'Pitch-black OpenStreetMap vector roads, rivers, and place labels optimized for transparent SWIR fire/strike overlays',
+    baseTileUrl: '',
+    vectorStyleUrl: 'https://tiles.openfreemap.org/styles/dark',
+    attribution: '© OpenStreetMap contributors • OpenFreeMap',
     maxZoom: 19,
   },
   'world-imagery': {

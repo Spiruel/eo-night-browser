@@ -175,7 +175,6 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     center: [31.30, 51.45],
     zoom: 10.6,
     bbox: [30.12, 50.62, 33.49, 52.76],
-    aoiBbox: [31.12, 51.31, 31.50, 51.56],
     telemetry:
       'SWIR B7 max: 16,095 DN • 408 hot px >5,060 DN • 36 intense cores >8,000 DN',
     description:
@@ -195,7 +194,6 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     center: [33.378, 46.761],
     zoom: 10.5,
     bbox: [31.06, 44.96, 34.03, 47.09],
-    aoiBbox: [33.2, 46.66, 33.56, 46.86],
     telemetry:
       'Peak B10: 43.3 °C (35,896 DN) • SWIR B7: 34,420 DN • 34 fire px >6,500 DN',
     description:

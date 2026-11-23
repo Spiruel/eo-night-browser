@@ -111,6 +111,69 @@ const BASEMAP_SWATCHES: Record<EsriBasemapId, string> = {
   ocean: 'from-sky-700 to-blue-950',
 };
 
+function getMapStyleForBasemap(basemapId: EsriBasemapId): StyleSpecification | string {
+  const cfg = ESRI_BASEMAPS[basemapId];
+  if (cfg.vectorStyleUrl) {
+    return cfg.vectorStyleUrl;
+  }
+  return buildEsriStyle(basemapId);
+}
+
+function getVectorLabelInsertBeforeId(map: maplibregl.Map): string | undefined {
+  const layers = map.getStyle()?.layers;
+  if (!layers) return undefined;
+  const match = layers.find(
+    (l) =>
+      l.type === 'symbol' &&
+      (l.id.startsWith('highway_name') || l.id.startsWith('place_'))
+  );
+  return match?.id;
+}
+
+function syncOverlayLabels(
+  map: maplibregl.Map,
+  showLabels: boolean,
+  labelsAboveRaster: boolean,
+  rasterLayerId: string,
+  topBoundaryLayerId?: string
+): void {
+  if (map.getLayer('esri-ref-layer')) {
+    map.setLayoutProperty(
+      'esri-ref-layer',
+      'visibility',
+      showLabels ? 'visible' : 'none'
+    );
+    const beforeId =
+      !labelsAboveRaster && map.getLayer(rasterLayerId)
+        ? rasterLayerId
+        : topBoundaryLayerId && map.getLayer(topBoundaryLayerId)
+          ? topBoundaryLayerId
+          : undefined;
+    map.moveLayer('esri-ref-layer', beforeId);
+    return;
+  }
+
+  const layers = map.getStyle()?.layers ?? [];
+  const vis = showLabels ? 'visible' : 'none';
+  for (const layer of layers) {
+    if (layer.type === 'symbol' && map.getLayer(layer.id)) {
+      map.setLayoutProperty(layer.id, 'visibility', vis);
+    }
+  }
+
+  if (map.getLayer(rasterLayerId)) {
+    const labelBefore = labelsAboveRaster
+      ? getVectorLabelInsertBeforeId(map)
+      : undefined;
+    const beforeId =
+      labelBefore ??
+      (topBoundaryLayerId && map.getLayer(topBoundaryLayerId)
+        ? topBoundaryLayerId
+        : undefined);
+    map.moveLayer(rasterLayerId, beforeId);
+  }
+}
+
 function buildEsriStyle(basemapId: EsriBasemapId): StyleSpecification {
   const cfg = ESRI_BASEMAPS[basemapId];
   const sources: StyleSpecification['sources'] = {
@@ -336,6 +399,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   const compareMapRef = useRef<maplibregl.Map | null>(null);
   const compareLoadedRef = useRef(false);
   const isSyncingRef = useRef(false);
+  const prevBasemapRef = useRef<EsriBasemapId>(basemap);
+  const prevCompareBasemapRef = useRef<EsriBasemapId | null>(null);
   const lastActiveSceneIdRef = useRef<string | null>(null);
   const lastCompareSceneIdRef = useRef<string | null>(null);
 
@@ -372,6 +437,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     compareScene,
     compareRendered,
     drawingAoi,
+    aoiBbox,
     pinMode,
     results,
     onSelectScene,
@@ -394,6 +460,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     compareScene,
     compareRendered,
     drawingAoi,
+    aoiBbox,
     pinMode,
     results,
     onSelectScene,
@@ -517,13 +584,195 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     };
   }, []);
 
+  const applyPrimaryRaster = useCallback((map: maplibregl.Map) => {
+    const {
+      activeScene: scene,
+      rendered: ren,
+      effectiveOpacity: targetOpacity,
+      labelsAboveImagery: lblAbove,
+      upsampling: upMode,
+    } = latestPropsRef.current;
+
+    if (!scene || !ren) {
+      if (map.getLayer('active-raster-layer')) map.removeLayer('active-raster-layer');
+      if (map.getSource('active-raster-source')) map.removeSource('active-raster-source');
+      return;
+    }
+
+    const coordinates = getSceneCornerCoordinates(scene);
+    const rasterKey = `${scene.id}:${ren.width}x${ren.height}`;
+    const sceneChanged = lastActiveSceneIdRef.current !== rasterKey;
+    if (sceneChanged) {
+      if (map.getLayer('active-raster-layer')) map.removeLayer('active-raster-layer');
+      if (map.getSource('active-raster-source')) map.removeSource('active-raster-source');
+      lastActiveSceneIdRef.current = rasterKey;
+    }
+
+    const existing = map.getSource('active-raster-source') as ImageSource | undefined;
+
+    if (existing) {
+      existing.updateImage({
+        url: ren.dataUrl,
+        coordinates,
+      });
+    } else {
+      const refLayer = map.getLayer('esri-ref-layer');
+      const vectorBefore = lblAbove ? getVectorLabelInsertBeforeId(map) : undefined;
+      const beforeId =
+        lblAbove && refLayer
+          ? 'esri-ref-layer'
+          : vectorBefore ?? (map.getLayer('footprints-fill') ? 'footprints-fill' : undefined);
+
+      map.addSource('active-raster-source', {
+        type: 'image',
+        url: ren.dataUrl,
+        coordinates,
+      });
+      map.addLayer(
+        {
+          id: 'active-raster-layer',
+          type: 'raster',
+          source: 'active-raster-source',
+          paint: {
+            'raster-fade-duration': 0,
+            'raster-opacity': targetOpacity,
+            'raster-resampling': upMode === 'bicubic' ? 'linear' : 'nearest',
+          },
+        },
+        beforeId
+      );
+    }
+
+    if (map.getLayer('active-raster-layer')) {
+      map.setPaintProperty('active-raster-layer', 'raster-opacity', targetOpacity);
+      map.setPaintProperty(
+        'active-raster-layer',
+        'raster-resampling',
+        upMode === 'bicubic' ? 'linear' : 'nearest'
+      );
+    }
+  }, []);
+
+  const initCustomOverlays = useCallback(
+    (map: maplibregl.Map) => {
+      if (!map.getSource('stac-footprints')) {
+        map.addSource('stac-footprints', {
+          type: 'geojson',
+          data: { type: 'FeatureCollection', features: [] },
+        });
+      }
+      if (!map.getLayer('footprints-fill')) {
+        map.addLayer({
+          id: 'footprints-fill',
+          type: 'fill',
+          source: 'stac-footprints',
+          paint: {
+            'fill-color': [
+              'case',
+              ['boolean', ['get', 'isActive'], false],
+              '#f97316',
+              '#38bdf8',
+            ],
+            'fill-opacity': [
+              'case',
+              ['boolean', ['get', 'isActive'], false],
+              0.03,
+              0.02,
+            ],
+          },
+        });
+      }
+      if (!map.getLayer('footprints-line')) {
+        map.addLayer({
+          id: 'footprints-line',
+          type: 'line',
+          source: 'stac-footprints',
+          paint: {
+            'line-color': [
+              'case',
+              ['boolean', ['get', 'isActive'], false],
+              '#fb923c',
+              '#38bdf8',
+            ],
+            'line-width': [
+              'case',
+              ['boolean', ['get', 'isActive'], false],
+              1.75,
+              1,
+            ],
+            'line-opacity': [
+              'case',
+              ['boolean', ['get', 'isActive'], false],
+              0.85,
+              0.35,
+            ],
+          },
+        });
+      }
+
+      if (!map.getSource('aoi-box')) {
+        map.addSource('aoi-box', {
+          type: 'geojson',
+          data: { type: 'FeatureCollection', features: [] },
+        });
+      }
+      if (!map.getLayer('aoi-box-fill')) {
+        map.addLayer({
+          id: 'aoi-box-fill',
+          type: 'fill',
+          source: 'aoi-box',
+          paint: { 'fill-color': '#22d3ee', 'fill-opacity': 0.08 },
+        });
+      }
+      if (!map.getLayer('aoi-box-line')) {
+        map.addLayer({
+          id: 'aoi-box-line',
+          type: 'line',
+          source: 'aoi-box',
+          paint: {
+            'line-color': '#22d3ee',
+            'line-width': 2,
+            'line-dasharray': [3, 2],
+          },
+        });
+      }
+
+      const fpSrc = map.getSource('stac-footprints') as maplibregl.GeoJSONSource | undefined;
+      if (fpSrc) {
+        fpSrc.setData({
+          type: 'FeatureCollection',
+          features: filterFootprintFeatures(
+            latestPropsRef.current.results,
+            latestPropsRef.current.activeScene,
+            latestPropsRef.current.footprintMode
+          ),
+        });
+      }
+      const aoiSrc = map.getSource('aoi-box') as maplibregl.GeoJSONSource | undefined;
+      if (aoiSrc) {
+        aoiSrc.setData(bboxToPolygonGeoJson(latestPropsRef.current.aoiBbox));
+      }
+
+      lastActiveSceneIdRef.current = null;
+      applyPrimaryRaster(map);
+      syncOverlayLabels(
+        map,
+        latestPropsRef.current.showLabelsOverlay,
+        latestPropsRef.current.labelsAboveImagery,
+        'active-raster-layer',
+        'footprints-fill'
+      );
+    },
+    [applyPrimaryRaster]
+  );
+
   // Initialize Primary MapLibre Map
   useEffect(() => {
     if (!containerRef.current) return;
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: buildEsriStyle(basemap),
+      style: getMapStyleForBasemap(basemap),
       center: viewTarget.center,
       zoom: viewTarget.zoom,
       attributionControl: { compact: true },
@@ -534,100 +783,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
     map.on('load', () => {
       mapLoadedRef.current = true;
-
-      // Footprint layer
-      map.addSource('stac-footprints', {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      });
-      map.addLayer({
-        id: 'footprints-fill',
-        type: 'fill',
-        source: 'stac-footprints',
-        paint: {
-          'fill-color': [
-            'case',
-            ['boolean', ['get', 'isActive'], false],
-            '#f97316',
-            '#38bdf8',
-          ],
-          'fill-opacity': [
-            'case',
-            ['boolean', ['get', 'isActive'], false],
-            0.03,
-            0.02,
-          ],
-        },
-      });
-      map.addLayer({
-        id: 'footprints-line',
-        type: 'line',
-        source: 'stac-footprints',
-        paint: {
-          'line-color': [
-            'case',
-            ['boolean', ['get', 'isActive'], false],
-            '#fb923c',
-            '#38bdf8',
-          ],
-          'line-width': [
-            'case',
-            ['boolean', ['get', 'isActive'], false],
-            1.75,
-            1,
-          ],
-          'line-opacity': [
-            'case',
-            ['boolean', ['get', 'isActive'], false],
-            0.85,
-            0.35,
-          ],
-        },
-      });
-
-      // AOI layer
-      map.addSource('aoi-box', {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      });
-      map.addLayer({
-        id: 'aoi-box-fill',
-        type: 'fill',
-        source: 'aoi-box',
-        paint: { 'fill-color': '#22d3ee', 'fill-opacity': 0.08 },
-      });
-      map.addLayer({
-        id: 'aoi-box-line',
-        type: 'line',
-        source: 'aoi-box',
-        paint: {
-          'line-color': '#22d3ee',
-          'line-width': 2,
-          'line-dasharray': [3, 2],
-        },
-      });
-
-      // Apply initial label visibility
-      if (map.getLayer('esri-ref-layer')) {
-        map.setLayoutProperty(
-          'esri-ref-layer',
-          'visibility',
-          latestPropsRef.current.showLabelsOverlay ? 'visible' : 'none'
-        );
-      }
-
-      // Sync footprints that arrived before map 'load'
-      const src = map.getSource('stac-footprints') as maplibregl.GeoJSONSource | undefined;
-      if (src) {
-        src.setData({
-          type: 'FeatureCollection',
-          features: filterFootprintFeatures(
-            latestPropsRef.current.results,
-            latestPropsRef.current.activeScene,
-            latestPropsRef.current.footprintMode
-          ),
-        });
-      }
+      initCustomOverlays(map);
 
       const b = map.getBounds();
       latestPropsRef.current.onMapBoundsChanged(
@@ -715,52 +871,59 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Update Primary Basemap & Reference Labels Layering
+  // Update Primary Basemap (supports both raster Esri and OpenFreeMap vector styles)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapLoadedRef.current) return;
+    if (!map || prevBasemapRef.current === basemap) return;
 
+    const prev = prevBasemapRef.current;
+    prevBasemapRef.current = basemap;
+
+    const involvesVector =
+      Boolean(ESRI_BASEMAPS[prev].vectorStyleUrl) ||
+      Boolean(ESRI_BASEMAPS[basemap].vectorStyleUrl);
+
+    if (involvesVector) {
+      mapLoadedRef.current = false;
+      lastActiveSceneIdRef.current = null;
+      map.setStyle(getMapStyleForBasemap(basemap));
+      const handleStyleLoad = () => {
+        mapLoadedRef.current = true;
+        initCustomOverlays(map);
+      };
+      map.once('style.load', handleStyleLoad);
+      return () => {
+        map.off('style.load', handleStyleLoad);
+      };
+    }
+
+    if (!mapLoadedRef.current) return;
     applyBasemapLayersToMap(
       map,
       basemap,
-      showLabelsOverlay,
-      labelsAboveImagery,
+      latestPropsRef.current.showLabelsOverlay,
+      latestPropsRef.current.labelsAboveImagery,
       'active-raster-layer',
       'footprints-fill'
     );
-  }, [basemap, showLabelsOverlay, labelsAboveImagery]);
+  }, [basemap, initCustomOverlays]);
 
   // Fast toggle/reorder for Labels without recreating tile sources when only visibility/order changes
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapLoadedRef.current) return;
-    if (map.getLayer('esri-ref-layer')) {
-      map.setLayoutProperty(
-        'esri-ref-layer',
-        'visibility',
-        showLabelsOverlay ? 'visible' : 'none'
+    if (map && mapLoadedRef.current) {
+      syncOverlayLabels(
+        map,
+        showLabelsOverlay,
+        labelsAboveImagery,
+        'active-raster-layer',
+        'footprints-fill'
       );
-      const beforeId =
-        !labelsAboveImagery && map.getLayer('active-raster-layer')
-          ? 'active-raster-layer'
-          : map.getLayer('footprints-fill')
-            ? 'footprints-fill'
-            : undefined;
-      map.moveLayer('esri-ref-layer', beforeId);
     }
 
     const cmap = compareMapRef.current;
-    if (cmap && compareLoadedRef.current && cmap.getLayer('esri-ref-layer')) {
-      cmap.setLayoutProperty(
-        'esri-ref-layer',
-        'visibility',
-        showLabelsOverlay ? 'visible' : 'none'
-      );
-      const cBefore =
-        !labelsAboveImagery && cmap.getLayer('compare-raster-layer')
-          ? 'compare-raster-layer'
-          : undefined;
-      cmap.moveLayer('esri-ref-layer', cBefore);
+    if (cmap && compareLoadedRef.current) {
+      syncOverlayLabels(cmap, showLabelsOverlay, labelsAboveImagery, 'compare-raster-layer');
     }
   }, [showLabelsOverlay, labelsAboveImagery]);
 
@@ -800,78 +963,9 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   // Update Primary Rendered Raster Image Layer
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
-
-    const applyRaster = () => {
-      if (!activeScene || !rendered) {
-        if (map.getLayer('active-raster-layer')) map.removeLayer('active-raster-layer');
-        if (map.getSource('active-raster-source')) map.removeSource('active-raster-source');
-        return;
-      }
-
-      const coordinates = getSceneCornerCoordinates(activeScene);
-      const rasterKey = `${activeScene.id}:${rendered.width}x${rendered.height}`;
-      const sceneChanged = lastActiveSceneIdRef.current !== rasterKey;
-      if (sceneChanged) {
-        if (map.getLayer('active-raster-layer')) map.removeLayer('active-raster-layer');
-        if (map.getSource('active-raster-source')) map.removeSource('active-raster-source');
-        lastActiveSceneIdRef.current = rasterKey;
-      }
-
-      const existing = map.getSource('active-raster-source') as ImageSource | undefined;
-      const targetOpacity = latestPropsRef.current.effectiveOpacity;
-
-      if (existing) {
-        existing.updateImage({
-          url: rendered.dataUrl,
-          coordinates,
-        });
-      } else {
-        const refLayer = map.getLayer('esri-ref-layer');
-        const beforeId =
-          latestPropsRef.current.labelsAboveImagery && refLayer
-            ? 'esri-ref-layer'
-            : map.getLayer('footprints-fill')
-              ? 'footprints-fill'
-              : undefined;
-
-        map.addSource('active-raster-source', {
-          type: 'image',
-          url: rendered.dataUrl,
-          coordinates,
-        });
-        map.addLayer(
-          {
-            id: 'active-raster-layer',
-            type: 'raster',
-            source: 'active-raster-source',
-            paint: {
-              'raster-fade-duration': 0,
-              'raster-opacity': targetOpacity,
-              'raster-resampling':
-                latestPropsRef.current.upsampling === 'bicubic' ? 'linear' : 'nearest',
-            },
-          },
-          beforeId
-        );
-      }
-
-      if (map.getLayer('active-raster-layer')) {
-        map.setPaintProperty('active-raster-layer', 'raster-opacity', targetOpacity);
-        map.setPaintProperty(
-          'active-raster-layer',
-          'raster-resampling',
-          latestPropsRef.current.upsampling === 'bicubic' ? 'linear' : 'nearest'
-        );
-      }
-    };
-
-    if (mapLoadedRef.current) {
-      applyRaster();
-    } else {
-      map.once('load', applyRaster);
-    }
-  }, [activeScene, rendered, effectiveOpacity, upsampling]);
+    if (!map || !mapLoadedRef.current || !map.isStyleLoaded()) return;
+    applyPrimaryRaster(map);
+  }, [activeScene, rendered, effectiveOpacity, upsampling, applyPrimaryRaster]);
 
   // Render Pinned Thermal Markers on Map
   useEffect(() => {
@@ -896,11 +990,92 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     });
   }, [pinnedMarkers]);
 
+  const applyCompareRaster = useCallback((cmap: maplibregl.Map) => {
+    const {
+      juxtaposeMode: jMode,
+      compareScene: cs,
+      compareRendered: cr,
+      opacity: op,
+      labelsAboveImagery: lblAbove,
+      upsampling: upMode,
+    } = latestPropsRef.current;
+
+    if (jMode === 'esri-day-satellite' || !cs || !cr) {
+      if (cmap.getLayer('compare-raster-layer')) cmap.removeLayer('compare-raster-layer');
+      if (cmap.getSource('compare-raster-source')) cmap.removeSource('compare-raster-source');
+      lastCompareSceneIdRef.current = null;
+      return;
+    }
+
+    const coords = getSceneCornerCoordinates(cs);
+    const rasterKey = `${cs.id}:${cr.width}x${cr.height}`;
+    if (lastCompareSceneIdRef.current !== rasterKey) {
+      if (cmap.getLayer('compare-raster-layer')) cmap.removeLayer('compare-raster-layer');
+      if (cmap.getSource('compare-raster-source')) cmap.removeSource('compare-raster-source');
+      lastCompareSceneIdRef.current = rasterKey;
+    }
+
+    const existing = cmap.getSource('compare-raster-source') as ImageSource | undefined;
+    if (existing) {
+      existing.updateImage({ url: cr.dataUrl, coordinates: coords });
+    } else {
+      const vectorBefore = lblAbove ? getVectorLabelInsertBeforeId(cmap) : undefined;
+      const beforeId =
+        lblAbove && cmap.getLayer('esri-ref-layer')
+          ? 'esri-ref-layer'
+          : vectorBefore;
+
+      cmap.addSource('compare-raster-source', {
+        type: 'image',
+        url: cr.dataUrl,
+        coordinates: coords,
+      });
+      cmap.addLayer(
+        {
+          id: 'compare-raster-layer',
+          type: 'raster',
+          source: 'compare-raster-source',
+          paint: {
+            'raster-fade-duration': 0,
+            'raster-opacity': op,
+            'raster-resampling': upMode === 'bicubic' ? 'linear' : 'nearest',
+          },
+        },
+        beforeId
+      );
+    }
+
+    if (cmap.getLayer('compare-raster-layer')) {
+      cmap.setPaintProperty('compare-raster-layer', 'raster-opacity', op);
+      cmap.setPaintProperty(
+        'compare-raster-layer',
+        'raster-resampling',
+        upMode === 'bicubic' ? 'linear' : 'nearest'
+      );
+    }
+  }, []);
+
+  const syncCompareStyle = useCallback(
+    (cmap: maplibregl.Map) => {
+      compareLoadedRef.current = true;
+      lastCompareSceneIdRef.current = null;
+      applyCompareRaster(cmap);
+      syncOverlayLabels(
+        cmap,
+        latestPropsRef.current.showLabelsOverlay,
+        latestPropsRef.current.labelsAboveImagery,
+        'compare-raster-layer'
+      );
+    },
+    [applyCompareRaster]
+  );
+
   // Synchronized Secondary Comparison Map (Juxtapose Split-Screen)
   useEffect(() => {
     if (!swipeEnabled) {
       if (compareMapRef.current) {
         compareLoadedRef.current = false;
+        prevCompareBasemapRef.current = null;
         compareMapRef.current.remove();
         compareMapRef.current = null;
       }
@@ -913,58 +1088,17 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     const initZoom = primary ? primary.getZoom() : viewTarget.zoom;
     const initBasemap: EsriBasemapId =
       juxtaposeMode === 'esri-day-satellite' ? 'world-imagery' : basemap;
+    prevCompareBasemapRef.current = initBasemap;
 
     const cmap = new maplibregl.Map({
       container: compareContainerRef.current,
-      style: buildEsriStyle(initBasemap),
+      style: getMapStyleForBasemap(initBasemap),
       center: initCenter,
       zoom: initZoom,
       attributionControl: false,
     });
 
-    const onStyleReady = () => {
-      compareLoadedRef.current = true;
-      const {
-        juxtaposeMode: jMode,
-        compareScene: cs,
-        compareRendered: cr,
-        opacity: op,
-        showLabelsOverlay: sLbl,
-        labelsAboveImagery: lblTop,
-      } = latestPropsRef.current;
-
-      if (cmap.getLayer('esri-ref-layer')) {
-        cmap.setLayoutProperty('esri-ref-layer', 'visibility', sLbl ? 'visible' : 'none');
-      }
-
-      if (jMode !== 'esri-day-satellite' && cs && cr) {
-        const coords = getSceneCornerCoordinates(cs);
-        lastCompareSceneIdRef.current = cs.id;
-        if (!cmap.getSource('compare-raster-source')) {
-          const beforeId =
-            lblTop && cmap.getLayer('esri-ref-layer') ? 'esri-ref-layer' : undefined;
-          cmap.addSource('compare-raster-source', {
-            type: 'image',
-            url: cr.dataUrl,
-            coordinates: coords,
-          });
-          cmap.addLayer(
-            {
-              id: 'compare-raster-layer',
-              type: 'raster',
-              source: 'compare-raster-source',
-              paint: {
-                'raster-fade-duration': 0,
-                'raster-opacity': op,
-                'raster-resampling':
-                  latestPropsRef.current.upsampling === 'bicubic' ? 'linear' : 'nearest',
-              },
-            },
-            beforeId
-          );
-        }
-      }
-    };
+    const onStyleReady = () => syncCompareStyle(cmap);
 
     if (cmap.isStyleLoaded()) {
       onStyleReady();
@@ -989,6 +1123,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
     return () => {
       compareLoadedRef.current = false;
+      prevCompareBasemapRef.current = null;
       cmap.remove();
       compareMapRef.current = null;
     };
@@ -998,86 +1133,59 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   // Update Secondary Map Basemap when juxtaposeMode or basemap changes
   useEffect(() => {
     const cmap = compareMapRef.current;
-    if (!swipeEnabled || !cmap || !compareLoadedRef.current) return;
+    if (!swipeEnabled || !cmap) return;
 
     const targetBasemap: EsriBasemapId =
       juxtaposeMode === 'esri-day-satellite' ? 'world-imagery' : basemap;
+    if (prevCompareBasemapRef.current === targetBasemap) return;
 
+    const prev = prevCompareBasemapRef.current;
+    prevCompareBasemapRef.current = targetBasemap;
+
+    const involvesVector =
+      Boolean(prev && ESRI_BASEMAPS[prev].vectorStyleUrl) ||
+      Boolean(ESRI_BASEMAPS[targetBasemap].vectorStyleUrl);
+
+    if (involvesVector) {
+      compareLoadedRef.current = false;
+      lastCompareSceneIdRef.current = null;
+      cmap.setStyle(getMapStyleForBasemap(targetBasemap));
+      const handleStyleLoad = () => syncCompareStyle(cmap);
+      cmap.once('style.load', handleStyleLoad);
+      return () => {
+        cmap.off('style.load', handleStyleLoad);
+      };
+    }
+
+    if (!compareLoadedRef.current) return;
     applyBasemapLayersToMap(
       cmap,
       targetBasemap,
-      showLabelsOverlay,
-      labelsAboveImagery,
+      latestPropsRef.current.showLabelsOverlay,
+      latestPropsRef.current.labelsAboveImagery,
       'compare-raster-layer'
     );
-  }, [swipeEnabled, juxtaposeMode, basemap, showLabelsOverlay, labelsAboveImagery]);
+  }, [swipeEnabled, juxtaposeMode, basemap, syncCompareStyle]);
 
   // Update Secondary Map's Rendered Scene Image
   useEffect(() => {
     const cmap = compareMapRef.current;
     if (!swipeEnabled || !cmap) return;
 
-    const applyCompare = () => {
-      if (juxtaposeMode === 'esri-day-satellite' || !compareScene || !compareRendered) {
-        if (cmap.getLayer('compare-raster-layer')) cmap.removeLayer('compare-raster-layer');
-        if (cmap.getSource('compare-raster-source')) cmap.removeSource('compare-raster-source');
-        lastCompareSceneIdRef.current = null;
-        return;
-      }
-      const coords = getSceneCornerCoordinates(compareScene);
-      if (lastCompareSceneIdRef.current !== compareScene.id) {
-        if (cmap.getLayer('compare-raster-layer')) cmap.removeLayer('compare-raster-layer');
-        if (cmap.getSource('compare-raster-source')) cmap.removeSource('compare-raster-source');
-        lastCompareSceneIdRef.current = compareScene.id;
-      }
-      const existing = cmap.getSource('compare-raster-source') as ImageSource | undefined;
-      if (existing) {
-        existing.updateImage({ url: compareRendered.dataUrl, coordinates: coords });
-      } else {
-        const beforeId =
-          latestPropsRef.current.labelsAboveImagery && cmap.getLayer('esri-ref-layer')
-            ? 'esri-ref-layer'
-            : undefined;
-        cmap.addSource('compare-raster-source', {
-          type: 'image',
-          url: compareRendered.dataUrl,
-          coordinates: coords,
-        });
-        cmap.addLayer(
-          {
-            id: 'compare-raster-layer',
-            type: 'raster',
-            source: 'compare-raster-source',
-            paint: {
-              'raster-fade-duration': 0,
-              'raster-opacity': opacity,
-              'raster-resampling':
-                latestPropsRef.current.upsampling === 'bicubic' ? 'linear' : 'nearest',
-            },
-          },
-          beforeId
-        );
-      }
-      if (cmap.getLayer('compare-raster-layer')) {
-        cmap.setPaintProperty('compare-raster-layer', 'raster-opacity', opacity);
-        cmap.setPaintProperty(
-          'compare-raster-layer',
-          'raster-resampling',
-          latestPropsRef.current.upsampling === 'bicubic' ? 'linear' : 'nearest'
-        );
-      }
-    };
-
     if (compareLoadedRef.current || cmap.isStyleLoaded()) {
       compareLoadedRef.current = true;
-      applyCompare();
+      applyCompareRaster(cmap);
       return;
     }
-    cmap.once('style.load', applyCompare);
-    return () => {
-      cmap.off('style.load', applyCompare);
+    const handleReady = () => {
+      compareLoadedRef.current = true;
+      applyCompareRaster(cmap);
     };
-  }, [swipeEnabled, juxtaposeMode, compareScene, compareRendered, opacity, upsampling]);
+    cmap.once('style.load', handleReady);
+    return () => {
+      cmap.off('style.load', handleReady);
+    };
+  }, [swipeEnabled, juxtaposeMode, compareScene, compareRendered, opacity, upsampling, applyCompareRaster]);
 
   // Swipe Divider Drag Handling
   useEffect(() => {
@@ -1383,7 +1491,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                     <span>Place Labels &amp; Borders</span>
                   </label>
                 </div>
-                {ESRI_BASEMAPS[basemap].referenceTileUrl ? (
+                {ESRI_BASEMAPS[basemap].referenceTileUrl || ESRI_BASEMAPS[basemap].vectorStyleUrl ? (
                   <label className="flex items-center justify-between pl-5 text-[11px] text-slate-400 cursor-pointer">
                     <span>Render labels above imagery</span>
                     <input
