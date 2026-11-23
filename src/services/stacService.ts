@@ -26,6 +26,93 @@ const PREFER_STATIC_CACHE =
 
 const USGS_CORS_SIGN_URL = 'https://landsatlook.usgs.gov/dynamic-tiler/sign';
 
+export function normalizeLng(lng: number): number {
+  const wrapped = ((((lng + 180) % 360) + 360) % 360) - 180;
+  return wrapped === -180 && lng > 0 ? 180 : wrapped;
+}
+
+export function normalizeBbox(
+  bbox: [number, number, number, number]
+): [number, number, number, number] {
+  const [rawW, rawS, rawE, rawN] = bbox;
+  const clampedS = Math.max(-85, Math.min(85, rawS));
+  const clampedN = Math.max(-85, Math.min(85, rawN));
+  const centerLat = (clampedS + clampedN) / 2;
+  const halfLat = Math.max(Math.abs(clampedN - clampedS) / 2, 0.175);
+  const south = Math.max(-85, centerLat - halfLat);
+  const north = Math.min(85, centerLat + halfLat);
+
+  const rawSpanLng = Math.abs(rawE - rawW);
+  if (rawSpanLng >= 359) {
+    return [-180, south, 180, north];
+  }
+
+  const minSpanLng = Math.max(rawSpanLng, 0.35);
+  const centerLng = normalizeLng((rawW + rawE) / 2);
+  let west = centerLng - minSpanLng / 2;
+  let east = centerLng + minSpanLng / 2;
+
+  if (west < -180) {
+    west = -180;
+    east = Math.min(180, -180 + minSpanLng);
+  } else if (east > 180) {
+    east = 180;
+    west = Math.max(-180, 180 - minSpanLng);
+  }
+
+  return [west, south, east, north];
+}
+
+async function postStacSearchWithRetry(
+  body: Record<string, unknown>,
+  attempts = 3
+): Promise<StacSearchResponse> {
+  let lastError: unknown = null;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const resp = await fetch(`${API_BASE}/api/stac/search`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (
+        (resp.status === 500 ||
+          resp.status === 502 ||
+          resp.status === 503 ||
+          resp.status === 504) &&
+        i < attempts - 1
+      ) {
+        await new Promise((r) => setTimeout(r, 350 * (i + 1)));
+        continue;
+      }
+      if (!resp.ok) {
+        const text = await resp.text();
+        throw new Error(`USGS STAC search failed (${resp.status}): ${text}`);
+      }
+      return (await resp.json()) as StacSearchResponse;
+    } catch (err) {
+      lastError = err;
+      if (i < attempts - 1) {
+        await new Promise((r) => setTimeout(r, 350 * (i + 1)));
+      }
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('USGS STAC search failed');
+}
+
+function pointToBboxDistSq(
+  lng: number,
+  lat: number,
+  bbox: [number, number, number, number]
+): number {
+  const [w, s, e, n] = bbox;
+  const dx = lng < w ? w - lng : lng > e ? lng - e : 0;
+  const dy = lat < s ? s - lat : lat > n ? lat - n : 0;
+  return dx * dx + dy * dy;
+}
+
 const overviewCache = new Map<string, Promise<RasterOverview>>();
 const mtlCache = new Map<string, Promise<MtlCalibration>>();
 const itemCache = new Map<string, StacItem>();
@@ -180,7 +267,12 @@ export async function searchLandsatScenes(
   bbox: [number, number, number, number],
   filters: SearchFilters
 ): Promise<StacSearchResponse> {
+  const normBbox = normalizeBbox(bbox);
+
   if (USE_LIVE_API) {
+    const centerLng = (normBbox[0] + normBbox[2]) / 2;
+    const centerLat = (normBbox[1] + normBbox[3]) / 2;
+
     const query: Record<string, unknown> = {
       platform: {
         in:
@@ -211,7 +303,7 @@ export async function searchLandsatScenes(
 
     const body: Record<string, unknown> = {
       collections: ['landsat-c2l1'],
-      bbox,
+      bbox: normBbox,
       limit: filters.limit,
       query,
     };
@@ -222,23 +314,53 @@ export async function searchLandsatScenes(
       body.datetime = `${startIso}/${endIso}`;
     }
 
-    const resp = await fetch(`${API_BASE}/api/stac/search`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+    let data = await postStacSearchWithRetry(body);
+    const hasWrsFilter = Boolean(filters.wrsPath.trim() || filters.wrsRow.trim());
 
-    if (!resp.ok) {
-      const text = await resp.text();
-      throw new Error(`USGS STAC search failed (${resp.status}): ${text}`);
+    if ((!data.features || data.features.length === 0) && !hasWrsFilter) {
+      const regionalBbox: [number, number, number, number] = [
+        Math.max(-180, centerLng - 1.8),
+        Math.max(-85, centerLat - 1.5),
+        Math.min(180, centerLng + 1.8),
+        Math.min(85, centerLat + 1.5),
+      ];
+      data = await postStacSearchWithRetry({
+        ...body,
+        bbox: regionalBbox,
+      });
+
+      if (
+        (!data.features || data.features.length === 0) &&
+        filters.startDate &&
+        filters.startDate > '2013-01-01'
+      ) {
+        const endIso = filters.endDate ? `${filters.endDate}T23:59:59Z` : '..';
+        data = await postStacSearchWithRetry({
+          ...body,
+          bbox: regionalBbox,
+          datetime: `2013-01-01T00:00:00Z/${endIso}`,
+        });
+      }
     }
 
-    return (await resp.json()) as StacSearchResponse;
+    const sorted = [...(data.features ?? [])].sort((a, b) => {
+      const da = pointToBboxDistSq(centerLng, centerLat, a.bbox);
+      const db = pointToBboxDistSq(centerLng, centerLat, b.bbox);
+      if (Math.abs(da - db) > 1e-6) {
+        return da - db;
+      }
+      return b.properties.datetime.localeCompare(a.properties.datetime);
+    });
+
+    return {
+      ...data,
+      features: sorted,
+    };
   }
 
   // Static GitHub Pages fallback using pre-cached Highlights STAC catalog
   const allStatic = await loadStaticCatalog();
-  const matched = filterStaticItems(allStatic, bbox, filters);
+  const matched = filterStaticItems(allStatic, normBbox, filters);
   if (matched.length === 0) {
     throw new Error(
       'Static build includes the curated Highlight scenes. Select a Highlight or configure VITE_API_BASE_URL (Cloudflare Worker) for live arbitrary STAC search.'

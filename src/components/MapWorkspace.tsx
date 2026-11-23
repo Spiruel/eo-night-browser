@@ -35,6 +35,7 @@ import { ESRI_BASEMAPS, VISUALIZATION_PRESETS } from '../constants/basemaps';
 import { getColormapCssGradient } from '../utils/colormaps';
 import { getSceneCornerCoordinates, lngLatToRasterPixel } from '../utils/projection';
 import { dnToCelsius, dnToKelvin, dnToRadiance } from '../utils/calibration';
+import { normalizeBbox, normalizeLng } from '../services/stacService';
 import { HistogramChart } from './HistogramChart';
 
 interface MapWorkspaceProps {
@@ -63,6 +64,8 @@ interface MapWorkspaceProps {
   onSelectScene: (item: StacItem) => void;
   onMapBoundsChanged: (bbox: [number, number, number, number]) => void;
   onSearchHere: (bbox: [number, number, number, number]) => void;
+  searching?: boolean;
+  mapMovedFromScene?: boolean;
   // AOI drawing
   drawingAoi: boolean;
   onToggleDrawAoi: () => void;
@@ -289,6 +292,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   onSelectScene,
   onMapBoundsChanged,
   onSearchHere,
+  searching = false,
+  mapMovedFromScene = false,
   drawingAoi,
   onToggleDrawAoi,
   onFinishDrawAoi,
@@ -619,22 +624,20 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       }
 
       const b = map.getBounds();
-      latestPropsRef.current.onMapBoundsChanged([
-        b.getWest(),
-        b.getSouth(),
-        b.getEast(),
-        b.getNorth(),
-      ]);
+      latestPropsRef.current.onMapBoundsChanged(
+        normalizeBbox([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()])
+      );
     });
 
     map.on('moveend', () => {
+      const c = map.getCenter();
+      if (c.lng < -180 || c.lng > 180) {
+        map.setCenter([normalizeLng(c.lng), c.lat]);
+      }
       const b = map.getBounds();
-      latestPropsRef.current.onMapBoundsChanged([
-        b.getWest(),
-        b.getSouth(),
-        b.getEast(),
-        b.getNorth(),
-      ]);
+      latestPropsRef.current.onMapBoundsChanged(
+        normalizeBbox([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()])
+      );
     });
 
     map.on('move', () => {
@@ -1115,8 +1118,14 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   const triggerSearchHere = () => {
     const map = mapRef.current;
     if (!map) return;
+    const c = map.getCenter();
+    if (c.lng < -180 || c.lng > 180) {
+      map.setCenter([normalizeLng(c.lng), c.lat]);
+    }
     const b = map.getBounds();
-    onSearchHere([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]);
+    onSearchHere(
+      normalizeBbox([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()])
+    );
   };
 
   const triggerZoomToScene = () => {
@@ -1575,17 +1584,34 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
       {/* Top-Left Compact Map Action Bar */}
       <div
-        className={`absolute top-2.5 z-20 flex items-center gap-1.5 bg-[#0b101d]/92 border border-slate-700/80 backdrop-blur-md rounded-full px-2.5 py-1 shadow-xl transition-all ${
-          sidebarCollapsed ? 'left-14' : 'left-3'
-        }`}
+        className={`absolute top-2.5 z-20 flex items-center gap-1.5 bg-[#0b101d]/92 border backdrop-blur-md rounded-full px-2.5 py-1 shadow-xl transition-all ${
+          mapMovedFromScene
+            ? 'border-emerald-400/80 shadow-[0_0_16px_rgba(16,185,129,0.45)]'
+            : 'border-slate-700/80'
+        } ${sidebarCollapsed ? 'left-14' : 'left-3'}`}
       >
         <button
           type="button"
           onClick={triggerSearchHere}
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/20 transition cursor-pointer"
+          disabled={searching}
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition cursor-pointer disabled:opacity-60 ${
+            mapMovedFromScene && !searching
+              ? 'bg-emerald-600/90 hover:bg-emerald-500 text-white font-semibold'
+              : 'text-emerald-200 hover:bg-emerald-500/20'
+          }`}
         >
-          <Search className="w-3.5 h-3.5 text-emerald-400" />
-          <span>Search Here</span>
+          <Search
+            className={`w-3.5 h-3.5 ${
+              mapMovedFromScene && !searching ? 'text-white' : 'text-emerald-400'
+            }`}
+          />
+          <span>
+            {searching
+              ? 'Searching STAC…'
+              : mapMovedFromScene
+                ? 'Search This Area'
+                : 'Search Here'}
+          </span>
         </button>
 
         {activeScene && (

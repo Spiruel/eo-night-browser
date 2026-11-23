@@ -32,6 +32,7 @@ import {
   fetchSceneMtl,
   fetchScenesByIds,
   findMatchingDaytimeScenes,
+  normalizeLng,
   searchLandsatScenes,
 } from './services/stacService';
 import {
@@ -136,7 +137,7 @@ export const App: React.FC = () => {
   const [filters, setFilters] = useState<SearchFilters>({
     orbitMode: 'night-only',
     maxSunElevation: 0,
-    startDate: '2023-01-01',
+    startDate: '2013-01-01',
     endDate: '2026-12-31',
     platforms: ['LANDSAT_9', 'LANDSAT_8'],
     wrsPath: '',
@@ -148,6 +149,7 @@ export const App: React.FC = () => {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [totalMatched, setTotalMatched] = useState<number | null>(null);
   const [results, setResults] = useState<StacItem[]>([]);
+  const [mapMovedFromScene, setMapMovedFromScene] = useState(false);
 
   // Active scene & loaded raster buffers
   const [activeScene, setActiveScene] = useState<StacItem | null>(null);
@@ -204,7 +206,7 @@ export const App: React.FC = () => {
   const [showLabelsOverlay, setShowLabelsOverlay] = useState(true);
   const [labelsAboveImagery, setLabelsAboveImagery] = useState(true);
   const [footprintMode, setFootprintMode] =
-    useState<FootprintDisplayMode>('active-only');
+    useState<FootprintDisplayMode>('all');
 
   // Compare state (Copernicus Split / Opacity + ComparedLayer queue)
   const [swipeEnabled, setSwipeEnabled] = useState(false);
@@ -352,7 +354,43 @@ export const App: React.FC = () => {
           const preferred = targetSceneId
             ? fetched.find((item) => item.id === targetSceneId) ?? fetched[0]
             : fetched[0];
-          handleSelectScene(preferred, overridePreset);
+
+          if (!targetSceneId) {
+            setActiveHighlightId(null);
+            setFootprintMode('all');
+            setMapMovedFromScene(false);
+
+            const [w, s, e, n] = preferred.bbox;
+            const normCenterLng = normalizeLng((bbox[0] + bbox[2]) / 2);
+            const centerLat = (bbox[1] + bbox[3]) / 2;
+            const hasUnwrappedLng = bbox[0] < -180 || bbox[2] > 180;
+            const outsidePreferred =
+              normCenterLng < w ||
+              normCenterLng > e ||
+              centerLat < s ||
+              centerLat > n;
+            if (hasUnwrappedLng || outsidePreferred) {
+              const span = Math.max(bbox[2] - bbox[0], 0.1);
+              const approxZoom = Math.min(Math.max(Math.log2(180 / span), 8.2), 10);
+              setViewTarget((prev) => ({
+                center: [(w + e) / 2, (s + n) / 2],
+                zoom: approxZoom,
+                seq: prev.seq + 1,
+              }));
+            }
+
+            const sunElev = preferred.properties['view:sun_elevation'] ?? 0;
+            const effectivePreset =
+              overridePreset ??
+              (sunElev < 0 && preset === 'true-color' ? 'thermal-b10' : preset);
+            if (effectivePreset !== preset) {
+              setPreset(effectivePreset);
+              setColormap(VISUALIZATION_PRESETS[effectivePreset].defaultColormap);
+            }
+            handleSelectScene(preferred, effectivePreset);
+          } else {
+            handleSelectScene(preferred, overridePreset);
+          }
         }
       } catch (err) {
         setSearchError(
@@ -362,7 +400,7 @@ export const App: React.FC = () => {
         setSearching(false);
       }
     },
-    [filters, handleSelectScene, cacheScenes]
+    [filters, preset, handleSelectScene, cacheScenes]
   );
 
   // Initial load on mount: respect URL deep links (?highlight= / ?scene=) or load initial Kīlauea scene
@@ -1134,9 +1172,22 @@ export const App: React.FC = () => {
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
         activeTab={activeTab}
-        onChangeTab={setActiveTab}
+        onChangeTab={(nextTab) => {
+          setActiveTab(nextTab);
+          if (nextTab === 'search' && mapMovedFromScene && !searching) {
+            setSearchSubTab('search');
+            setDisplayingResults(true);
+            void runSearch(currentMapBboxRef.current, filters, true);
+          }
+        }}
         searchSubTab={searchSubTab}
-        onChangeSearchSubTab={setSearchSubTab}
+        onChangeSearchSubTab={(nextSubTab) => {
+          setSearchSubTab(nextSubTab);
+          if (nextSubTab === 'search' && mapMovedFromScene && !searching) {
+            setDisplayingResults(true);
+            void runSearch(currentMapBboxRef.current, filters, true);
+          }
+        }}
         displayingResults={displayingResults}
         onChangeDisplayingResults={setDisplayingResults}
         selectedThemeId={selectedThemeId}
@@ -1144,8 +1195,16 @@ export const App: React.FC = () => {
         filters={filters}
         onChangeFilters={setFilters}
         onSearchMapView={() => {
+          setSearchSubTab('search');
           setDisplayingResults(true);
-          void runSearch(currentMapBboxRef.current, filters, false);
+          void runSearch(currentMapBboxRef.current, filters, true);
+        }}
+        onSearchAllPassesMapView={() => {
+          const nextFilters: SearchFilters = { ...filters, orbitMode: 'all' };
+          setFilters(nextFilters);
+          setSearchSubTab('search');
+          setDisplayingResults(true);
+          void runSearch(currentMapBboxRef.current, nextFilters, true);
         }}
         onSelectHighlight={(hl) => void handleSelectHighlight(hl)}
         onZoomToHighlight={handleZoomToHighlight}
@@ -1278,13 +1337,26 @@ export const App: React.FC = () => {
           }}
           onMapBoundsChanged={(bbox) => {
             currentMapBboxRef.current = bbox;
+            if (activeScene) {
+              const centerLng = normalizeLng((bbox[0] + bbox[2]) / 2);
+              const centerLat = (bbox[1] + bbox[3]) / 2;
+              const [sw, ss, se, sn] = activeScene.bbox;
+              const outside =
+                centerLng < sw || centerLng > se || centerLat < ss || centerLat > sn;
+              setMapMovedFromScene(outside);
+            } else {
+              setMapMovedFromScene(false);
+            }
           }}
           onSearchHere={(bbox) => {
             currentMapBboxRef.current = bbox;
             setActiveTab('search');
+            setSearchSubTab('search');
             setDisplayingResults(true);
-            void runSearch(bbox, filters, false);
+            void runSearch(bbox, filters, true);
           }}
+          searching={searching}
+          mapMovedFromScene={mapMovedFromScene}
           drawingAoi={drawingAoi}
           onToggleDrawAoi={() => setDrawingAoi((v) => !v)}
           onFinishDrawAoi={(bbox) => {

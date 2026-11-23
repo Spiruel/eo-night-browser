@@ -80,6 +80,7 @@ interface SidebarProps {
   filters: SearchFilters;
   onChangeFilters: (f: SearchFilters) => void;
   onSearchMapView: () => void;
+  onSearchAllPassesMapView: () => void;
   onSelectHighlight: (h: HighlightPin) => void;
   onZoomToHighlight: (h: HighlightPin) => void;
   onAddHighlightToCompare: (h: HighlightPin) => void;
@@ -199,6 +200,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   filters,
   onChangeFilters,
   onSearchMapView,
+  onSearchAllPassesMapView,
   onSelectHighlight,
   onZoomToHighlight,
   onAddHighlightToCompare,
@@ -472,27 +474,63 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Back to search</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={onSearchMapView}
+                    disabled={searching}
+                    title="Re-query USGS STAC for current map viewport"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-600/90 hover:bg-emerald-500 disabled:opacity-50 text-[11px] font-semibold text-white transition cursor-pointer"
+                  >
+                    <Search className="w-3 h-3" />
+                    <span>{searching ? 'Searching…' : 'Search Map'}</span>
+                  </button>
                   <span className="text-[11px] text-slate-400 font-mono">
-                    Showing {results.length}
+                    {results.length}
                     {totalMatched !== null && totalMatched > results.length
                       ? ` / ${totalMatched}`
-                      : ''}{' '}
-                    results
+                      : ''}
                   </span>
                 </div>
 
-                {results.length === 0 ? (
-                  <div className="p-5 rounded-lg bg-slate-900/60 border border-slate-800 text-center space-y-2">
+                {searchError && (
+                  <div className="p-2.5 rounded-lg bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+                    <span>{searchError}</span>
+                  </div>
+                )}
+
+                {searching ? (
+                  <div className="p-5 rounded-lg bg-slate-900/60 border border-emerald-500/30 text-center space-y-2">
+                    <p className="text-xs font-medium text-emerald-300">
+                      Searching live USGS STAC for current map area…
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      Querying Landsat 8/9 Collection 2 passes across viewport bounds.
+                    </p>
+                  </div>
+                ) : results.length === 0 ? (
+                  <div className="p-5 rounded-lg bg-slate-900/60 border border-slate-800 text-center space-y-2.5">
                     <p className="text-xs text-slate-300">
                       No scenes matched your current viewport &amp; filters.
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => onChangeDisplayingResults(false)}
-                      className="text-xs text-emerald-400 hover:underline cursor-pointer"
-                    >
-                      Adjust Search Filters
-                    </button>
+                    <div className="flex flex-col gap-1.5 items-center">
+                      {filters.orbitMode !== 'all' && (
+                        <button
+                          type="button"
+                          onClick={onSearchAllPassesMapView}
+                          className="w-full py-1.5 px-3 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition cursor-pointer"
+                        >
+                          Search All Passes (Day + Night) Here
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onChangeDisplayingResults(false)}
+                        className="text-xs text-emerald-400 hover:underline cursor-pointer"
+                      >
+                        Adjust Search Filters
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <div className="space-y-2">

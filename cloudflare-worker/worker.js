@@ -18,11 +18,37 @@ function jsonResponse(data, status = 200) {
   });
 }
 
+async function fetchWithRetry(url, init, attempts = 3) {
+  let lastErr = null;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const resp = await fetch(url, init);
+      if (
+        (resp.status === 500 ||
+          resp.status === 502 ||
+          resp.status === 503 ||
+          resp.status === 504) &&
+        i < attempts - 1
+      ) {
+        await new Promise((r) => setTimeout(r, 350 * (i + 1)));
+        continue;
+      }
+      return resp;
+    } catch (err) {
+      lastErr = err;
+      if (i < attempts - 1) {
+        await new Promise((r) => setTimeout(r, 350 * (i + 1)));
+      }
+    }
+  }
+  throw lastErr ?? new Error('Upstream fetch failed');
+}
+
 async function signS3Url(s3Url) {
   if (!s3Url || !s3Url.startsWith('s3://usgs-landsat/')) {
     throw new Error(`Disallowed S3 URL: ${s3Url}`);
   }
-  const resp = await fetch(USGS_SIGN_URL, {
+  const resp = await fetchWithRetry(USGS_SIGN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ urls: [s3Url] }),
@@ -51,7 +77,7 @@ export default {
 
       if (url.pathname === '/api/stac/search' && request.method === 'POST') {
         const body = await request.text();
-        const upstream = await fetch(USGS_STAC_SEARCH_URL, {
+        const upstream = await fetchWithRetry(USGS_STAC_SEARCH_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body,
