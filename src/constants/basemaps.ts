@@ -13,18 +13,6 @@ export interface EsriBasemapConfig {
 }
 
 export const ESRI_BASEMAPS: Record<EsriBasemapId, EsriBasemapConfig> = {
-  'dark-gray': {
-    id: 'dark-gray',
-    name: 'Esri Dark Gray Canvas',
-    shortName: 'Dark Gray',
-    description: 'High-contrast dark vector-style raster canvas optimized for nighttime thermal glow',
-    baseTileUrl:
-      'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-    referenceTileUrl:
-      'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles © Esri — Esri, HERE, Garmin, FAO, NOAA, USGS',
-    maxZoom: 16,
-  },
   'dark-osm': {
     id: 'dark-osm',
     name: 'Dark OSM (OpenFreeMap)',
@@ -57,18 +45,6 @@ export const ESRI_BASEMAPS: Record<EsriBasemapId, EsriBasemapConfig> = {
       'https://services.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
     attribution: 'Tiles © Esri — Esri, HERE, Garmin, Intermap, USGS, FAO, NPS',
     maxZoom: 18,
-  },
-  ocean: {
-    id: 'ocean',
-    name: 'Esri Ocean Basemap',
-    shortName: 'Ocean',
-    description: 'Bathymetric and coastal context for sea surface plumes and offshore oil/gas flares',
-    baseTileUrl:
-      'https://services.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}',
-    referenceTileUrl:
-      'https://services.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Reference/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles © Esri — Sources: GEBCO, NOAA, CHS, OSU, UNH, CSUMB, National Geographic',
-    maxZoom: 16,
   },
 };
 
@@ -108,10 +84,10 @@ export const VISUALIZATION_PRESETS: Record<VisualizationPresetId, VisualizationP
   },
   'swir-b7-osint': {
     id: 'swir-b7-osint',
-    label: 'SWIR B7 Hotspots (Transparent OSM Overlay)',
+    label: 'SWIR B7 Hotspots (Transparent Overlay)',
     shortLabel: 'SWIR B7 Hotspots',
     description:
-      'Band 7 (2.20 µm) high-temperature glow with transparent background so Dark OSM streets, rivers, and town boundaries remain crisp underneath.',
+      'Band 7 (2.20 µm) high-temperature glow with transparent background so underlying Dark OSM streets, satellite imagery, rivers, and town labels remain crisp underneath.',
     bands: ['swir22'],
     isSingleBand: true,
     unit: 'DN / Index',

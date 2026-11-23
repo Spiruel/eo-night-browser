@@ -104,11 +104,9 @@ interface MapWorkspaceProps {
 }
 
 const BASEMAP_SWATCHES: Record<EsriBasemapId, string> = {
-  'dark-gray': 'from-slate-800 to-slate-950',
   'dark-osm': 'from-neutral-950 via-zinc-900 to-black',
   'world-imagery': 'from-emerald-700 via-sky-800 to-amber-900',
   terrain: 'from-stone-400 via-emerald-600 to-sky-400',
-  ocean: 'from-sky-700 to-blue-950',
 };
 
 function getMapStyleForBasemap(basemapId: EsriBasemapId): StyleSpecification | string {
@@ -585,6 +583,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   }, []);
 
   const applyPrimaryRaster = useCallback((map: maplibregl.Map) => {
+    if (!map.getStyle()) return;
     const {
       activeScene: scene,
       rendered: ren,
@@ -770,9 +769,10 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   useEffect(() => {
     if (!containerRef.current) return;
 
+    const initialBasemap = basemap;
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: getMapStyleForBasemap(basemap),
+      style: getMapStyleForBasemap(initialBasemap),
       center: viewTarget.center,
       zoom: viewTarget.zoom,
       attributionControl: { compact: true },
@@ -781,9 +781,17 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-left');
     map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'bottom-left');
 
-    map.on('load', () => {
+    let initialOverlaysReady = false;
+    const ensureInitialOverlays = () => {
+      if (initialOverlaysReady || prevBasemapRef.current !== initialBasemap) return;
+      initialOverlaysReady = true;
       mapLoadedRef.current = true;
       initCustomOverlays(map);
+    };
+
+    map.once('style.load', ensureInitialOverlays);
+    map.on('load', () => {
+      ensureInitialOverlays();
 
       const b = map.getBounds();
       latestPropsRef.current.onMapBoundsChanged(
@@ -883,21 +891,23 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       Boolean(ESRI_BASEMAPS[prev].vectorStyleUrl) ||
       Boolean(ESRI_BASEMAPS[basemap].vectorStyleUrl);
 
-    if (involvesVector) {
+    if (involvesVector || !mapLoadedRef.current) {
       mapLoadedRef.current = false;
       lastActiveSceneIdRef.current = null;
-      map.setStyle(getMapStyleForBasemap(basemap));
+      let cancelled = false;
       const handleStyleLoad = () => {
+        if (cancelled) return;
         mapLoadedRef.current = true;
         initCustomOverlays(map);
       };
       map.once('style.load', handleStyleLoad);
+      map.setStyle(getMapStyleForBasemap(basemap), { diff: false });
       return () => {
+        cancelled = true;
         map.off('style.load', handleStyleLoad);
       };
     }
 
-    if (!mapLoadedRef.current) return;
     applyBasemapLayersToMap(
       map,
       basemap,
@@ -963,7 +973,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   // Update Primary Rendered Raster Image Layer
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapLoadedRef.current || !map.isStyleLoaded()) return;
+    if (!map || !mapLoadedRef.current) return;
     applyPrimaryRaster(map);
   }, [activeScene, rendered, effectiveOpacity, upsampling, applyPrimaryRaster]);
 
@@ -991,6 +1001,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   }, [pinnedMarkers]);
 
   const applyCompareRaster = useCallback((cmap: maplibregl.Map) => {
+    if (!cmap.getStyle()) return;
     const {
       juxtaposeMode: jMode,
       compareScene: cs,
@@ -1098,7 +1109,12 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       attributionControl: false,
     });
 
-    const onStyleReady = () => syncCompareStyle(cmap);
+    let synced = false;
+    const onStyleReady = () => {
+      if (synced) return;
+      synced = true;
+      syncCompareStyle(cmap);
+    };
 
     if (cmap.isStyleLoaded()) {
       onStyleReady();
@@ -1146,18 +1162,22 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       Boolean(prev && ESRI_BASEMAPS[prev].vectorStyleUrl) ||
       Boolean(ESRI_BASEMAPS[targetBasemap].vectorStyleUrl);
 
-    if (involvesVector) {
+    if (involvesVector || !compareLoadedRef.current) {
       compareLoadedRef.current = false;
       lastCompareSceneIdRef.current = null;
-      cmap.setStyle(getMapStyleForBasemap(targetBasemap));
-      const handleStyleLoad = () => syncCompareStyle(cmap);
+      let cancelled = false;
+      const handleStyleLoad = () => {
+        if (cancelled) return;
+        syncCompareStyle(cmap);
+      };
       cmap.once('style.load', handleStyleLoad);
+      cmap.setStyle(getMapStyleForBasemap(targetBasemap), { diff: false });
       return () => {
+        cancelled = true;
         cmap.off('style.load', handleStyleLoad);
       };
     }
 
-    if (!compareLoadedRef.current) return;
     applyBasemapLayersToMap(
       cmap,
       targetBasemap,
@@ -1537,12 +1557,12 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               </div>
             </div>
 
-            {/* Esri Basemap 2x2 Grid */}
+            {/* Basemap 3-Column Selector */}
             <div className="space-y-1.5 pt-0.5">
               <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                 Basemap (Dark OSM &amp; Esri)
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-3 gap-1.5">
                 {Object.values(ESRI_BASEMAPS).map((bm) => {
                   const selected = bm.id === basemap;
                   return (
@@ -1550,18 +1570,18 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                       key={bm.id}
                       type="button"
                       onClick={() => onSelectBasemap(bm.id)}
-                      className={`flex items-center gap-2 p-2 rounded-lg border text-left transition cursor-pointer ${
+                      className={`flex flex-col items-start gap-1.5 p-2 rounded-lg border text-left transition cursor-pointer ${
                         selected
                           ? 'bg-cyan-500/15 border-cyan-400/70 text-white'
                           : 'bg-slate-900/70 border-slate-800 hover:border-slate-700 text-slate-300'
                       }`}
                     >
                       <span
-                        className={`w-5 h-5 rounded shrink-0 bg-gradient-to-br border border-white/20 ${
+                        className={`w-full h-3.5 rounded-sm bg-gradient-to-br border border-white/20 ${
                           BASEMAP_SWATCHES[bm.id]
                         }`}
                       />
-                      <span className="text-[11px] font-medium truncate">{bm.shortName}</span>
+                      <span className="text-[10.5px] font-medium leading-tight">{bm.shortName}</span>
                     </button>
                   );
                 })}

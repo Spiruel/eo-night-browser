@@ -106,7 +106,7 @@ export type ColormapName =
   | 'grayscale'
   | 'rdbu';
 
-export type EsriBasemapId = 'dark-gray' | 'dark-osm' | 'world-imagery' | 'terrain' | 'ocean';
+export type EsriBasemapId = 'dark-osm' | 'world-imagery' | 'terrain';
 
 export type FootprintDisplayMode = 'active-only' | 'all' | 'none';
 

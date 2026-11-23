@@ -119,7 +119,7 @@ export const App: React.FC = () => {
   );
   const [showEffects, setShowEffects] = useState(false);
   const [basemap, setBasemap] = useState<EsriBasemapId>(
-    INITIAL_HIGHLIGHT.basemap ?? 'dark-gray'
+    INITIAL_HIGHLIGHT.basemap ?? 'dark-osm'
   );
   const [hdMode, setHdMode] = useState(false);
 
