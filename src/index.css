@@ -7,8 +7,10 @@
   #root {
     width: 100%;
     height: 100%;
+    height: 100dvh;
     margin: 0;
     padding: 0;
+    overscroll-behavior: none;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     background-color: #070b14;
     color: #e2e8f0;
@@ -50,4 +52,26 @@
 }
 .maplibregl-ctrl-group button {
   filter: invert(0.85) hue-rotate(180deg);
+}
+
+@media (max-width: 767px) {
+  input[type="text"],
+  input[type="date"],
+  input[type="number"],
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  .maplibregl-ctrl-bottom-left {
+    margin-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib {
+    max-width: calc(100vw - 110px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-bottom: env(safe-area-inset-bottom, 0px);
+  }
 }

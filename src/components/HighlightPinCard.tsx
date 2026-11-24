@@ -179,7 +179,7 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
                           setEditing(true);
                         }}
                         title="Rename pin"
-                        className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-slate-200 transition-opacity p-0.5"
+                        className="opacity-75 md:opacity-0 md:group-hover:opacity-100 text-slate-400 hover:text-slate-200 transition-opacity p-0.5"
                       >
                         <Pencil className="w-2.5 h-2.5" />
                       </button>

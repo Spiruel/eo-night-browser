@@ -41,6 +41,7 @@ import { normalizeBbox, normalizeLng } from '../services/stacService';
 import { HistogramChart } from './HistogramChart';
 
 interface MapWorkspaceProps {
+  isMobile?: boolean;
   sidebarCollapsed?: boolean;
   basemap: EsriBasemapId;
   onSelectBasemap: (id: EsriBasemapId) => void;
@@ -73,6 +74,7 @@ interface MapWorkspaceProps {
   // AOI drawing
   drawingAoi: boolean;
   onToggleDrawAoi: () => void;
+  onCancelDrawAoi?: () => void;
   onFinishDrawAoi: (bbox: [number, number, number, number]) => void;
   aoiBbox: [number, number, number, number] | null;
   onClearAoi: () => void;
@@ -347,6 +349,7 @@ function applyBasemapLayersToMap(
 }
 
 export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
+  isMobile = false,
   sidebarCollapsed = false,
   basemap,
   onSelectBasemap,
@@ -378,6 +381,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   mapMovedFromScene = false,
   drawingAoi,
   onToggleDrawAoi,
+  onCancelDrawAoi,
   onFinishDrawAoi,
   aoiBbox,
   onClearAoi,
@@ -900,14 +904,32 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         const clickedId = features[0].properties?.id;
         if (clickedId && clickedId !== cur?.id) {
           const found = list.find((it) => it.id === clickedId);
-          if (found) latestPropsRef.current.onSelectScene(found);
+          if (found) {
+            latestPropsRef.current.onSelectScene(found);
+            return;
+          }
         }
       }
+
+      setCursorReadout(evaluatePixelAt(e.lngLat.lng, e.lngLat.lat));
     });
+
+    const containerEl = containerRef.current;
+    const resizeObs =
+      typeof ResizeObserver !== 'undefined' && containerEl
+        ? new ResizeObserver(() => {
+            map.resize();
+            compareMapRef.current?.resize();
+          })
+        : null;
+    if (resizeObs && containerEl) {
+      resizeObs.observe(containerEl);
+    }
 
     mapRef.current = map;
 
     return () => {
+      resizeObs?.disconnect();
       mapLoadedRef.current = false;
       map.remove();
       mapRef.current = null;
@@ -1275,6 +1297,10 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       isSyncingRef.current = false;
     });
 
+    cmap.on('click', (e) => {
+      setCursorReadout(evaluatePixelAt(e.lngLat.lng, e.lngLat.lat));
+    });
+
     compareMapRef.current = cmap;
 
     return () => {
@@ -1360,34 +1386,43 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     applyCompareRaster,
   ]);
 
-  // Swipe Divider Drag Handling
+  // Swipe Divider Drag Handling (mouse + touch pointer events)
   useEffect(() => {
     if (!draggingSwipe) return;
-    const onMove = (e: MouseEvent) => {
+    const onMove = (e: PointerEvent) => {
       if (!containerRef.current) return;
       const rect = containerRef.current.getBoundingClientRect();
       const pct = ((e.clientX - rect.left) / rect.width) * 100;
       onChangeSwipePct(Math.max(4, Math.min(96, pct)));
     };
     const onUp = () => setDraggingSwipe(false);
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
     return () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
   }, [draggingSwipe, onChangeSwipePct]);
 
-  // AOI Rectangle Drag Handler overlay
-  const handleAoiMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+  // AOI Rectangle Drag Handler overlay (mouse + touch pointer events)
+  const handleAoiPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!drawingAoi) return;
+    if (e.currentTarget.setPointerCapture) {
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture failure
+      }
+    }
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     setTempDrawRect({ x0: x, y0: y, x1: x, y1: y });
   };
 
-  const handleAoiMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handleAoiPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!drawingAoi || !tempDrawRect) return;
     const rect = e.currentTarget.getBoundingClientRect();
     setTempDrawRect({
@@ -1397,7 +1432,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     });
   };
 
-  const handleAoiMouseUp = () => {
+  const handleAoiPointerUp = () => {
     if (!drawingAoi || !tempDrawRect || !mapRef.current) {
       setTempDrawRect(null);
       return;
@@ -1498,35 +1533,45 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
           {/* Wide Draggable Curtain Handle + Attached On-Curtain Pills (Split Mode) */}
           {compareMode === 'split' ? (
-            <div
-              className="absolute top-0 bottom-0 z-25 w-7 -translate-x-1/2 cursor-ew-resize flex items-center justify-center group"
-              style={{ left: `${swipePct}%` }}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                if (autoSweep) onToggleAutoSweep();
-                setDraggingSwipe(true);
-              }}
-            >
-              <div className="w-0.5 h-full bg-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.85)]" />
-
-              <div className="absolute top-3.5 right-5 pointer-events-none px-2 py-1 rounded-md bg-[#0b101d]/92 border border-amber-500/40 text-[10px] font-semibold text-amber-200 whitespace-nowrap shadow-lg backdrop-blur">
-                ◀ {presetMeta.shortLabel}
+            <>
+              <div className="md:hidden absolute top-14 left-2.5 right-14 z-20 pointer-events-none flex items-center justify-between gap-1.5">
+                <div className="px-2 py-1 rounded-md bg-[#0b101d]/92 border border-amber-500/40 text-[9.5px] font-semibold text-amber-200 truncate shadow-lg backdrop-blur">
+                  ◀ {presetMeta.shortLabel}
+                </div>
+                <div className="px-2 py-1 rounded-md bg-[#0b101d]/92 border border-sky-400/50 text-[9.5px] font-semibold text-sky-200 truncate shadow-lg backdrop-blur">
+                  {rightCurtainLabel} ▶
+                </div>
               </div>
+              <div
+                className="absolute top-0 bottom-0 z-25 w-12 md:w-7 -translate-x-1/2 cursor-ew-resize flex items-center justify-center group touch-none"
+                style={{ left: `${swipePct}%` }}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  if (autoSweep) onToggleAutoSweep();
+                  setDraggingSwipe(true);
+                }}
+              >
+                <div className="w-0.5 h-full bg-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.85)]" />
 
-              <div className="absolute top-3.5 left-5 pointer-events-none px-2 py-1 rounded-md bg-[#0b101d]/92 border border-sky-400/50 text-[10px] font-semibold text-sky-200 whitespace-nowrap max-w-[235px] truncate shadow-lg backdrop-blur">
-                {rightCurtainLabel} ▶
-              </div>
+                <div className="hidden md:block absolute top-3.5 right-[calc(50%+10px)] pointer-events-none px-2 py-1 rounded-md bg-[#0b101d]/92 border border-amber-500/40 text-[10px] font-semibold text-amber-200 whitespace-nowrap max-w-[235px] truncate shadow-lg backdrop-blur">
+                  ◀ {presetMeta.shortLabel}
+                </div>
 
-              <div className="absolute top-1/2 -translate-y-1/2 w-8 h-10 rounded-full bg-slate-900/95 border-2 border-emerald-400 flex items-center justify-center shadow-xl text-emerald-300 group-hover:scale-105 transition">
-                <GripVertical className="w-4 h-4" />
+                <div className="hidden md:block absolute top-3.5 left-[calc(50%+10px)] pointer-events-none px-2 py-1 rounded-md bg-[#0b101d]/92 border border-sky-400/50 text-[10px] font-semibold text-sky-200 whitespace-nowrap max-w-[235px] truncate shadow-lg backdrop-blur">
+                  {rightCurtainLabel} ▶
+                </div>
+
+                <div className="absolute top-1/2 -translate-y-1/2 w-10 h-12 md:w-8 md:h-10 rounded-full bg-slate-900/95 border-2 border-emerald-400 flex items-center justify-center shadow-xl text-emerald-300 group-hover:scale-105 transition">
+                  <GripVertical className="w-4 h-4" />
+                </div>
               </div>
-            </div>
+            </>
           ) : (
-            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-25 pointer-events-none px-3 py-1 rounded-full bg-[#0b101d]/92 border border-emerald-500/40 text-[10.5px] font-semibold text-slate-200 shadow-lg backdrop-blur flex items-center gap-2">
-              <span className="text-amber-300">{presetMeta.shortLabel}</span>
-              <span className="text-slate-500">↔</span>
-              <span className="text-sky-300">{rightCurtainLabel}</span>
-              <span className="font-mono text-emerald-300">
+            <div className="absolute top-14 md:top-3 left-1/2 -translate-x-1/2 z-25 pointer-events-none px-3 py-1 rounded-full bg-[#0b101d]/92 border border-emerald-500/40 text-[10.5px] font-semibold text-slate-200 shadow-lg backdrop-blur flex items-center gap-2 max-w-[92vw] truncate">
+              <span className="text-amber-300 truncate">{presetMeta.shortLabel}</span>
+              <span className="text-slate-500 shrink-0">↔</span>
+              <span className="text-sky-300 truncate">{rightCurtainLabel}</span>
+              <span className="font-mono text-emerald-300 shrink-0">
                 ({Math.round(compareOpacity * 100)}%)
               </span>
             </div>
@@ -1537,13 +1582,29 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       {/* AOI Drag Drawing Overlay */}
       {drawingAoi && (
         <div
-          className="absolute inset-0 z-30 cursor-crosshair bg-cyan-950/10"
-          onMouseDown={handleAoiMouseDown}
-          onMouseMove={handleAoiMouseMove}
-          onMouseUp={handleAoiMouseUp}
+          className="absolute inset-0 z-30 cursor-crosshair bg-cyan-950/10 touch-none"
+          onPointerDown={handleAoiPointerDown}
+          onPointerMove={handleAoiPointerMove}
+          onPointerUp={handleAoiPointerUp}
+          onPointerCancel={handleAoiPointerUp}
         >
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-full bg-amber-500 text-slate-950 text-xs font-semibold shadow-lg pointer-events-none">
-            Click &amp; drag a rectangle to isolate AOI statistics and GeoTIFF crop
+          <div className="absolute top-14 sm:top-4 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-full bg-amber-500 text-slate-950 text-xs font-semibold shadow-lg flex items-center gap-2 max-w-[92vw] pointer-events-none">
+            <span className="sm:hidden truncate">Drag to draw AOI</span>
+            <span className="hidden sm:inline">
+              Click &amp; drag a rectangle to isolate AOI statistics and GeoTIFF crop
+            </span>
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                setTempDrawRect(null);
+                onCancelDrawAoi?.();
+              }}
+              className="pointer-events-auto px-2 py-0.5 rounded-full bg-slate-950/90 text-amber-300 text-[11px] font-bold hover:bg-slate-900 cursor-pointer shrink-0"
+            >
+              Cancel
+            </button>
           </div>
           {tempDrawRect && (
             <div
@@ -1596,14 +1657,16 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             onMouseLeave={() => setPeekingBasemap(false)}
             onTouchStart={() => setPeekingBasemap(true)}
             onTouchEnd={() => setPeekingBasemap(false)}
+            onTouchCancel={() => setPeekingBasemap(false)}
             title="Press and hold (or hold Spacebar) to peek at the Esri Basemap underneath"
-            className={`px-2 py-1 rounded text-[11px] font-medium transition cursor-pointer ${
+            className={`px-2 py-1 rounded text-[11px] font-medium transition cursor-pointer touch-none select-none ${
               peekingBasemap
                 ? 'bg-cyan-500 text-slate-950 font-semibold'
                 : 'text-slate-300 hover:bg-slate-800'
             }`}
           >
-            Hold to Peek
+            <span className="sm:hidden">Peek</span>
+            <span className="hidden sm:inline">Hold to Peek</span>
           </button>
 
           <div className="w-px h-4 bg-slate-700/80" />
@@ -1611,21 +1674,22 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => setLayersOpen((v) => !v)}
+            aria-label="Layers"
             title="Open Layers, Labels, Outlines & Basemap Selector"
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-[11px] font-semibold transition cursor-pointer ${
+            className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded text-[11px] font-semibold transition cursor-pointer ${
               layersOpen
                 ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40'
                 : 'text-slate-100 hover:bg-slate-800'
             }`}
           >
             <Layers className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Layers</span>
+            <span className="hidden sm:inline">Layers</span>
           </button>
         </div>
 
         {/* Copernicus-Style Expandable Layers Popover */}
         {layersOpen && (
-          <div className="w-80 bg-[#0b101d]/96 border border-slate-700/90 backdrop-blur-xl rounded-xl p-3.5 shadow-2xl space-y-3.5 text-xs">
+          <div className="w-[min(calc(100vw-1.25rem),20rem)] max-h-[calc(100dvh-5.5rem)] overflow-y-auto bg-[#0b101d]/96 border border-slate-700/90 backdrop-blur-xl rounded-xl p-3.5 shadow-2xl space-y-3.5 text-xs">
             <div className="flex items-center justify-between border-b border-slate-800 pb-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
                 <Layers className="w-3.5 h-3.5 text-cyan-400" />
@@ -1765,7 +1829,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         {/* Copernicus Controls.jsx Vertical Right-Edge Action Rail (AOI, POI, Histogram, Download, HD) */}
         <div className="flex items-start gap-2">
           {histogramOpen && (
-            <div className="w-72 bg-[#0b101d]/95 border border-slate-700/90 backdrop-blur-xl rounded-xl p-3 shadow-2xl space-y-2">
+            <div className="w-[min(calc(100vw-4.5rem),18rem)] max-h-[calc(100dvh-9rem)] overflow-y-auto bg-[#0b101d]/95 border border-slate-700/90 backdrop-blur-xl rounded-xl p-3 shadow-2xl space-y-2">
               <div className="flex items-center justify-between text-[11px] font-semibold text-slate-200 border-b border-slate-800 pb-1.5">
                 <span className="flex items-center gap-1.5">
                   <BarChart2 className="w-3.5 h-3.5 text-emerald-400" />
@@ -1893,17 +1957,17 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
       {/* Top-Left Compact Map Action Bar */}
       <div
-        className={`absolute top-2.5 z-20 flex items-center gap-1.5 bg-[#0b101d]/92 border backdrop-blur-md rounded-full px-2.5 py-1 shadow-xl transition-all ${
+        className={`absolute top-2.5 z-20 flex items-center gap-1 sm:gap-1.5 bg-[#0b101d]/92 border backdrop-blur-md rounded-full px-1.5 sm:px-2.5 py-1 shadow-xl transition-all ${
           mapMovedFromScene
             ? 'border-emerald-400/80 shadow-[0_0_16px_rgba(16,185,129,0.45)]'
             : 'border-slate-700/80'
-        } ${sidebarCollapsed ? 'left-14' : 'left-3'}`}
+        } ${isMobile ? 'left-[72px]' : sidebarCollapsed ? 'left-14' : 'left-3'}`}
       >
         <button
           type="button"
           onClick={triggerSearchHere}
           disabled={searching}
-          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition cursor-pointer disabled:opacity-60 ${
+          className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-full text-[11px] font-medium transition cursor-pointer disabled:opacity-60 ${
             mapMovedFromScene && !searching
               ? 'bg-emerald-600/90 hover:bg-emerald-500 text-white font-semibold'
               : 'text-emerald-200 hover:bg-emerald-500/20'
@@ -1914,7 +1978,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               mapMovedFromScene && !searching ? 'text-white' : 'text-emerald-400'
             }`}
           />
-          <span>
+          <span className="sm:hidden">{searching ? '…' : 'Search'}</span>
+          <span className="hidden sm:inline">
             {searching
               ? 'Searching STAC…'
               : mapMovedFromScene
@@ -1929,10 +1994,11 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             <button
               type="button"
               onClick={triggerZoomToScene}
-              className="flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-medium text-slate-200 hover:bg-slate-800 transition cursor-pointer"
+              className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-full text-[11px] font-medium text-slate-200 hover:bg-slate-800 transition cursor-pointer"
             >
               <Maximize2 className="w-3 h-3 text-slate-400" />
-              <span>Fit Scene</span>
+              <span className="sm:hidden">Fit</span>
+              <span className="hidden sm:inline">Fit Scene</span>
             </button>
           </>
         )}
@@ -1941,8 +2007,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       {/* Pinned Thermal POIs Summary List */}
       {pinnedMarkers.length > 0 && (
         <div
-          className={`absolute top-14 z-20 w-52 bg-[#0b101d]/92 border border-slate-700/80 backdrop-blur rounded-lg p-2 shadow-xl space-y-1.5 transition-all ${
-            sidebarCollapsed ? 'left-14' : 'left-3'
+          className={`absolute top-14 z-20 w-48 sm:w-52 bg-[#0b101d]/92 border border-slate-700/80 backdrop-blur rounded-lg p-2 shadow-xl space-y-1.5 transition-all ${
+            isMobile ? 'left-2.5' : sidebarCollapsed ? 'left-14' : 'left-3'
           }`}
         >
           <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
@@ -1979,13 +2045,13 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       )}
 
       {/* Bottom-Right Floating Colorbar Legend + Live Pixel Inspector */}
-      <div className="absolute bottom-4 right-3 z-20 flex flex-col items-end gap-2 pointer-events-none">
+      <div className="absolute bottom-7 right-2.5 sm:bottom-4 sm:right-3 z-20 flex flex-col items-end gap-1.5 sm:gap-2 pointer-events-none pb-[env(safe-area-inset-bottom)]">
         {rendered &&
           (presetMeta.isSingleBand || preset === 'swir-thermal-fusion' || preset === 'custom-math') && (
-            <div className="pointer-events-auto bg-[#0b101d]/92 border border-slate-700/80 backdrop-blur-md rounded-lg px-3 py-2 shadow-2xl w-72">
+            <div className="pointer-events-auto bg-[#0b101d]/92 border border-slate-700/80 backdrop-blur-md rounded-lg px-2.5 sm:px-3 py-1.5 sm:py-2 shadow-2xl w-[205px] sm:w-72">
               <div className="flex items-center justify-between text-[10px] text-slate-300 mb-1">
-                <span className="font-semibold">{presetMeta.shortLabel}</span>
-                <span className="font-mono text-slate-400">
+                <span className="font-semibold truncate">{presetMeta.shortLabel}</span>
+                <span className="hidden sm:inline font-mono text-slate-400">
                   {rendered.width}×{rendered.height} px • {upsampling === 'bicubic' ? 'Bicubic' : 'Nearest'} • {calibration.loadedFromMtl ? 'MTL Calibrated' : 'L1 Planck'}
                 </span>
               </div>
@@ -2015,60 +2081,79 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           )}
 
         {/* Live Pixel Inspector HUD */}
-        <div className="pointer-events-auto bg-[#0b101d]/92 border border-slate-700/80 backdrop-blur-md rounded-lg px-3 py-2 shadow-2xl w-72">
-          <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">
-            <span className="flex items-center gap-1">
-              <Crosshair className="w-3 h-3 text-cyan-400" />
-              Live Pixel Inspector
-            </span>
-            {aoiBbox && (
-              <span className="flex items-center gap-1 text-cyan-300">
-                <Crop className="w-3 h-3" /> AOI Active
-              </span>
-            )}
+        {isMobile && !cursorReadout ? (
+          <div className="pointer-events-auto bg-[#0b101d]/92 border border-slate-700/80 backdrop-blur-md rounded-lg px-2.5 py-1.5 shadow-xl text-[10px] text-slate-300 flex items-center gap-1.5">
+            <Crosshair className="w-3 h-3 text-cyan-400 shrink-0" />
+            <span>Tap scene to inspect °C / DN</span>
           </div>
-
-          {cursorReadout ? (
-            <div className="space-y-1 text-[11px] font-mono">
-              <div className="flex justify-between text-slate-300">
-                <span>
-                  {cursorReadout.lat.toFixed(4)}°, {cursorReadout.lng.toFixed(4)}°
-                </span>
-                <span className="text-slate-400">EPSG:{cursorReadout.epsg}</span>
-              </div>
-
-              {cursorReadout.tempC !== null ? (
-                <div className="flex items-baseline justify-between bg-slate-900/90 border border-slate-800 rounded px-2 py-1">
-                  <span className="text-lg font-bold text-orange-400">
-                    {cursorReadout.tempC.toFixed(2)} °C
+        ) : (
+          <div className="pointer-events-auto bg-[#0b101d]/92 border border-slate-700/80 backdrop-blur-md rounded-lg px-2.5 sm:px-3 py-1.5 sm:py-2 shadow-2xl w-[205px] sm:w-72">
+            <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">
+              <span className="flex items-center gap-1">
+                <Crosshair className="w-3 h-3 text-cyan-400" />
+                Live Pixel Inspector
+              </span>
+              <div className="flex items-center gap-1.5">
+                {aoiBbox && (
+                  <span className="flex items-center gap-1 text-cyan-300">
+                    <Crop className="w-3 h-3" /> AOI Active
                   </span>
-                  <span className="text-xs text-slate-300">
-                    {cursorReadout.tempK?.toFixed(2)} K
-                  </span>
-                </div>
-              ) : cursorReadout.metricValue !== null ? (
-                <div className="flex items-baseline justify-between bg-slate-900/90 border border-slate-800 rounded px-2 py-1">
-                  <span className="text-sm font-bold text-cyan-300">
-                    {cursorReadout.metricValue.toFixed(2)} {cursorReadout.metricUnit}
-                  </span>
-                  <span className="text-[10px] text-slate-400">DN: {cursorReadout.rawDn}</span>
-                </div>
-              ) : null}
-
-              <div className="flex justify-between text-[10px] text-slate-400">
-                <span>Raw DN: {cursorReadout.rawDn}</span>
-                {cursorReadout.radiance !== null && (
-                  <span>Lλ: {cursorReadout.radiance.toFixed(3)} W/m²·sr·µm</span>
+                )}
+                {cursorReadout && (
+                  <button
+                    type="button"
+                    onClick={() => setCursorReadout(null)}
+                    aria-label="Dismiss inspector"
+                    className="md:hidden p-0.5 text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
                 )}
               </div>
             </div>
-          ) : (
-            <p className="text-[11px] text-slate-500">
-              Hover over the Landsat scene to inspect calibrated Brightness Temp (°C / K), Radiance,
-              &amp; DN.
-            </p>
-          )}
-        </div>
+
+            {cursorReadout ? (
+              <div className="space-y-1 text-[11px] font-mono">
+                <div className="flex justify-between text-slate-300">
+                  <span>
+                    {cursorReadout.lat.toFixed(4)}°, {cursorReadout.lng.toFixed(4)}°
+                  </span>
+                  <span className="text-slate-400">EPSG:{cursorReadout.epsg}</span>
+                </div>
+
+                {cursorReadout.tempC !== null ? (
+                  <div className="flex items-baseline justify-between bg-slate-900/90 border border-slate-800 rounded px-2 py-1">
+                    <span className="text-lg font-bold text-orange-400">
+                      {cursorReadout.tempC.toFixed(2)} °C
+                    </span>
+                    <span className="text-xs text-slate-300">
+                      {cursorReadout.tempK?.toFixed(2)} K
+                    </span>
+                  </div>
+                ) : cursorReadout.metricValue !== null ? (
+                  <div className="flex items-baseline justify-between bg-slate-900/90 border border-slate-800 rounded px-2 py-1">
+                    <span className="text-sm font-bold text-cyan-300">
+                      {cursorReadout.metricValue.toFixed(2)} {cursorReadout.metricUnit}
+                    </span>
+                    <span className="text-[10px] text-slate-400">DN: {cursorReadout.rawDn}</span>
+                  </div>
+                ) : null}
+
+                <div className="flex justify-between text-[10px] text-slate-400">
+                  <span>Raw DN: {cursorReadout.rawDn}</span>
+                  {cursorReadout.radiance !== null && (
+                    <span>Lλ: {cursorReadout.radiance.toFixed(3)} W/m²·sr·µm</span>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-500">
+                Hover or tap over the Landsat scene to inspect calibrated Brightness Temp (°C / K),
+                Radiance, &amp; DN.
+              </p>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

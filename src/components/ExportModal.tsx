@@ -80,8 +80,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-2xl bg-[#0f1628] border border-slate-700/90 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
+      <div className="w-full max-w-2xl bg-[#0f1628] border border-slate-700/90 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh]">
         {/* Header */}
         <div className="px-5 py-3.5 bg-[#0b101d] border-b border-slate-800 flex items-center justify-between">
           <div>
@@ -101,7 +101,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         </div>
 
         {/* Sub-Tabs */}
-        <div className="flex border-b border-slate-800 bg-[#090d18] px-4 gap-2 pt-2">
+        <div className="flex border-b border-slate-800 bg-[#090d18] px-4 gap-2 pt-2 overflow-x-auto whitespace-nowrap">
           <button
             type="button"
             onClick={() => setTab('products')}
@@ -141,7 +141,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-5 overflow-y-auto space-y-4">
+        <div className="p-3.5 sm:p-5 overflow-y-auto space-y-4">
           {tab === 'products' && (
             <div className="space-y-3">
               {aoiBbox && (

@@ -79,6 +79,7 @@ import { HighlightPinCard } from './HighlightPinCard';
 import { HistogramChart } from './HistogramChart';
 
 interface SidebarProps {
+  isMobile?: boolean;
   collapsed: boolean;
   onToggleCollapse: () => void;
   activeTab: SidebarTabId;
@@ -225,6 +226,7 @@ const PRESET_ORDER: VisualizationPresetId[] = [
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({
+  isMobile = false,
   collapsed,
   onToggleCollapse,
   activeTab,
@@ -445,6 +447,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
           : 250;
 
   if (collapsed) {
+    if (isMobile) {
+      return (
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          aria-label="Open Sidebar"
+          title="Open Sidebar"
+          className="fixed top-2.5 left-2.5 z-30 h-10 px-2.5 rounded-lg bg-[#0b101d]/95 border border-slate-700/90 text-emerald-400 shadow-xl backdrop-blur flex items-center gap-1.5 cursor-pointer"
+        >
+          <span className="relative flex items-center">
+            <Flame className="w-4 h-4 text-amber-400" />
+            {loadingStatus ? (
+              <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+            ) : swipeEnabled ? (
+              <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-emerald-400" />
+            ) : null}
+          </span>
+          <PanelLeftOpen className="w-4 h-4" />
+        </button>
+      );
+    }
+
     return (
       <div className="absolute top-2.5 left-2.5 z-25 flex flex-col gap-1 bg-[#0b101d]/95 border border-slate-700/80 rounded-lg p-1 shadow-xl backdrop-blur">
         <button
@@ -484,8 +508,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
     );
   }
 
-  return (
-    <aside className="w-[380px] shrink-0 h-full bg-[#0e141f] border-r border-slate-800 flex flex-col z-20 select-none">
+  const sidebarBody = (
+    <aside
+      className={
+        isMobile
+          ? 'fixed inset-y-0 left-0 z-40 w-[min(92vw,380px)] h-dvh bg-[#0e141f] border-r border-slate-800 flex flex-col select-none shadow-2xl'
+          : 'w-[380px] shrink-0 h-full bg-[#0e141f] border-r border-slate-800 flex flex-col z-20 select-none'
+      }
+    >
       {/* Compact Copernicus EO Browser Left-Sidebar Brand Header */}
       <div className="px-3 py-2.5 bg-[#0a0f18] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -514,14 +544,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <span className="truncate">{loadingStatus}</span>
             </div>
           )}
-          <button
-            type="button"
-            onClick={onToggleCollapse}
-            title="Collapse sidebar"
-            className="p-1.5 rounded-md hover:bg-slate-800 text-slate-400 hover:text-white transition cursor-pointer"
-          >
-            <PanelLeftClose className="w-4 h-4" />
-          </button>
+          {isMobile ? (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              title="Back to Map"
+              className="px-2.5 py-1.5 rounded-md bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 text-xs font-semibold flex items-center gap-1 hover:bg-emerald-600/30 transition cursor-pointer"
+            >
+              <span>Map</span>
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              title="Collapse sidebar"
+              className="p-1.5 rounded-md hover:bg-slate-800 text-slate-400 hover:text-white transition cursor-pointer"
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -588,7 +630,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )}
 
       {/* ==================== TAB BODY ==================== */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
         {/* ==================== 1. SEARCH TAB ==================== */}
         {activeTab === 'search' && (
           <div className="p-3 space-y-3">
@@ -2826,4 +2868,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
     </aside>
   );
+
+  if (isMobile) {
+    return (
+      <>
+        <div
+          className="fixed inset-0 z-35 bg-black/60 backdrop-blur-[1px]"
+          onClick={onToggleCollapse}
+          aria-hidden="true"
+        />
+        {sidebarBody}
+      </>
+    );
+  }
+
+  return sidebarBody;
 };

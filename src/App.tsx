@@ -132,8 +132,26 @@ const INITIAL_THEME: ThemeId =
       : 'all-nighttime';
 
 export const App: React.FC = () => {
-  // Copernicus Browser sidebar navigation & view state
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // Copernicus Browser sidebar navigation & view state (collapsed onto map on mobile < 768px)
+  const [isMobile, setIsMobile] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.innerWidth < 768
+  );
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(
+    () => typeof window !== 'undefined' && window.innerWidth < 768
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const onChange = (e: MediaQueryListEvent) => {
+      setIsMobile(e.matches);
+      if (e.matches) {
+        setSidebarCollapsed(true);
+      }
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
   const [activeTab, setActiveTab] = useState<SidebarTabId>(
     URL_HIGHLIGHT_PARAM || URL_SCENE_PARAM ? 'visualize' : 'search'
   );
@@ -1498,8 +1516,9 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="w-screen h-screen flex bg-[#070b14] text-slate-100 overflow-hidden">
+    <div className="w-full h-dvh flex relative bg-[#070b14] text-slate-100 overflow-hidden">
       <Sidebar
+        isMobile={isMobile}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
         activeTab={activeTab}
@@ -1546,9 +1565,18 @@ export const App: React.FC = () => {
           void runSearch(aoiBbox ?? currentMapBboxRef.current, nextFilters, false);
         }}
         onResetFilters={() => setFilters(DEFAULT_SEARCH_FILTERS)}
-        onJumpToLocation={handleJumpToLocation}
-        onSelectHighlight={(hl) => void handleSelectHighlight(hl)}
-        onZoomToHighlight={handleZoomToHighlight}
+        onJumpToLocation={(loc) => {
+          handleJumpToLocation(loc);
+          if (isMobile) setSidebarCollapsed(true);
+        }}
+        onSelectHighlight={(hl) => {
+          void handleSelectHighlight(hl);
+          if (isMobile) setSidebarCollapsed(true);
+        }}
+        onZoomToHighlight={(hl) => {
+          handleZoomToHighlight(hl);
+          if (isMobile) setSidebarCollapsed(true);
+        }}
         onAddHighlightToCompare={(hl) => void handleAddHighlightToCompare(hl)}
         activeHighlightId={activeHighlightId}
         loadingStatus={loadingStatus}
@@ -1566,9 +1594,13 @@ export const App: React.FC = () => {
           handleSelectScene(item);
           setShowEffects(false);
           setActiveTab('visualize');
+          if (isMobile) setSidebarCollapsed(true);
         }}
         onAddSceneToCompare={(item) => handleAddSceneToCompare(item, false)}
-        onZoomToScene={handleZoomToScene}
+        onZoomToScene={(item) => {
+          handleZoomToScene(item);
+          if (isMobile) setSidebarCollapsed(true);
+        }}
         onStepSceneDate={handleStepSceneDate}
         canStepPrev={canStepPrev}
         canStepNext={canStepNext}
@@ -1605,7 +1637,12 @@ export const App: React.FC = () => {
         onChangeCustomMath={setCustomMath}
         stats={rendered?.stats ?? null}
         drawingAoi={drawingAoi}
-        onToggleDrawAoi={() => setDrawingAoi((v) => !v)}
+        onToggleDrawAoi={() =>
+          setDrawingAoi((v) => {
+            if (!v && isMobile) setSidebarCollapsed(true);
+            return !v;
+          })
+        }
         aoiBbox={aoiBbox}
         onClearAoi={() => setAoiBbox(null)}
         swipeEnabled={swipeEnabled}
@@ -1653,8 +1690,14 @@ export const App: React.FC = () => {
         savedPins={savedPins}
         isActiveScenePinned={isActiveScenePinned}
         onSaveCurrentPin={handleSaveCurrentPin}
-        onSelectPin={handleSelectPin}
-        onZoomToPin={handleZoomToPin}
+        onSelectPin={(pin) => {
+          handleSelectPin(pin);
+          if (isMobile) setSidebarCollapsed(true);
+        }}
+        onZoomToPin={(pin) => {
+          handleZoomToPin(pin);
+          if (isMobile) setSidebarCollapsed(true);
+        }}
         onAddPinToCompare={handleAddPinToCompare}
         onRemovePin={(id) =>
           setSavedPins((prev) => prev.filter((p) => p.id !== id))
@@ -1670,6 +1713,7 @@ export const App: React.FC = () => {
 
       <div className="relative flex-1 h-full overflow-hidden">
         <MapWorkspace
+          isMobile={isMobile}
           sidebarCollapsed={sidebarCollapsed}
           basemap={basemap}
           onSelectBasemap={setBasemap}
@@ -1723,6 +1767,7 @@ export const App: React.FC = () => {
           mapMovedFromScene={mapMovedFromScene}
           drawingAoi={drawingAoi}
           onToggleDrawAoi={() => setDrawingAoi((v) => !v)}
+          onCancelDrawAoi={() => setDrawingAoi(false)}
           onFinishDrawAoi={(bbox) => {
             setDrawingAoi(false);
             setAoiBbox(bbox);
