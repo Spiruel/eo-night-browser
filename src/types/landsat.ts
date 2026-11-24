@@ -173,6 +173,13 @@ export interface RasterStats {
 export interface RenderedSceneOutput {
   dataUrl: string;
   canvas: HTMLCanvasElement;
+  mapDataUrl?: string;
+  mapCoordinates?: [
+    [number, number],
+    [number, number],
+    [number, number],
+    [number, number],
+  ];
   width: number;
   height: number;
   valuesGrid: Float32Array | null;

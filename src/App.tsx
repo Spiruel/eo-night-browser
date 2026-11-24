@@ -140,7 +140,7 @@ const VALID_COLORMAPS: ColormapName[] = [
 const VALID_BASEMAPS: EsriBasemapId[] = ['dark-osm', 'world-imagery', 'terrain'];
 
 const DEFAULT_HIGHLIGHT: HighlightPin =
-  HIGHLIGHT_PINS.find((h) => h.id === 'kilauea-volcano') ?? HIGHLIGHT_PINS[0];
+  HIGHLIGHT_PINS.find((h) => h.id === 'bordeaux-peak-2026-07-24') ?? HIGHLIGHT_PINS[0];
 
 const URL_PARAMS = new URLSearchParams(window.location.search);
 const URL_HIGHLIGHT_PARAM = URL_PARAMS.get('highlight');
@@ -522,9 +522,11 @@ export const App: React.FC = () => {
       }
       setPinnedMarkers([]);
       setDaytimeCandidates([]);
+      setCompareScene(null);
       setCompareCompositeInfo(null);
       setCompareRenderedTiles([]);
       setPrimaryMosaicTiles([]);
+      lastAutoMatchedNightIdRef.current = null;
       setShowImageryLayer(true);
       const sceneDay = item.properties.datetime.slice(0, 10);
       if (urlDatesLockedOnBootRef.current) {
@@ -714,6 +716,7 @@ export const App: React.FC = () => {
         customMath,
         aoiBbox,
         upsampling,
+        skipMapWarp: true,
       });
       if (probe) {
         const [recMin, recMax] = getRecommendedRangeForPreset(
@@ -1022,6 +1025,7 @@ export const App: React.FC = () => {
           customMath,
           aoiBbox: null,
           upsampling,
+          skipMapWarp: true,
         });
         if (!probe || compareLoadSeqRef.current !== seq) return;
         const [cMin, cMax] = getRecommendedRangeForPreset(
@@ -1181,7 +1185,7 @@ export const App: React.FC = () => {
 
           setCompareQueue((prev) => {
             const base =
-              prev.length > 0
+              prev.length > 0 && prev[0].scene?.id === baseScene.id
                 ? prev[0]
                 : {
                     id: `cmp-${baseScene.id}-${preset}`,
@@ -2032,7 +2036,10 @@ export const App: React.FC = () => {
         onAddActiveSceneToCompare={() => {
           setActiveTab('compare');
           if (!activeScene) return;
-          if (compareQueue.length === 0) {
+          if (
+            compareQueue.length === 0 ||
+            compareQueue[0]?.scene?.id !== activeScene.id
+          ) {
             void handleAutoFindDaytime(activeScene);
           } else {
             handleAddSceneToCompare(activeScene, true);

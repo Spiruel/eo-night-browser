@@ -739,13 +739,13 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       const nextLayerIds: string[] = [];
       for (let idx = tilesToRender.length - 1; idx >= 0; idx--) {
         const tile = tilesToRender[idx];
-        const coords = getSceneCornerCoordinates(tile.scene);
+        const coords = tile.rendered.mapCoordinates ?? getSceneCornerCoordinates(tile.scene);
         const sourceId = `active-raster-source-${idx}`;
         const layerId = `active-raster-layer-${idx}`;
 
         map.addSource(sourceId, {
           type: 'image',
-          url: tile.rendered.dataUrl,
+          url: tile.rendered.mapDataUrl ?? tile.rendered.dataUrl,
           coordinates: coords,
         });
         map.addLayer(
@@ -773,8 +773,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         const src = map.getSource(`active-raster-source-${tileIdx}`) as ImageSource | undefined;
         if (src && tile) {
           src.updateImage({
-            url: tile.rendered.dataUrl,
-            coordinates: getSceneCornerCoordinates(tile.scene),
+            url: tile.rendered.mapDataUrl ?? tile.rendered.dataUrl,
+            coordinates: tile.rendered.mapCoordinates ?? getSceneCornerCoordinates(tile.scene),
           });
         }
       }
@@ -1268,13 +1268,13 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       const nextSourceIds: string[] = [];
       for (let idx = tilesToRender.length - 1; idx >= 0; idx--) {
         const tile = tilesToRender[idx];
-        const coords = getSceneCornerCoordinates(tile.scene);
+        const coords = tile.rendered.mapCoordinates ?? getSceneCornerCoordinates(tile.scene);
         const sourceId = `compare-raster-source-${idx}`;
         const layerId = `compare-raster-layer-${idx}`;
 
         cmap.addSource(sourceId, {
           type: 'image',
-          url: tile.rendered.dataUrl,
+          url: tile.rendered.mapDataUrl ?? tile.rendered.dataUrl,
           coordinates: coords,
         });
         cmap.addLayer(
@@ -1302,8 +1302,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         const src = cmap.getSource(`compare-raster-source-${tileIdx}`) as ImageSource | undefined;
         if (src && tile) {
           src.updateImage({
-            url: tile.rendered.dataUrl,
-            coordinates: getSceneCornerCoordinates(tile.scene),
+            url: tile.rendered.mapDataUrl ?? tile.rendered.dataUrl,
+            coordinates: tile.rendered.mapCoordinates ?? getSceneCornerCoordinates(tile.scene),
           });
         }
       }

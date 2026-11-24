@@ -99,7 +99,7 @@ const TUTORIAL_STEPS: TutorialStep[] = [
     tip: 'Save bookmarked views to Pins in the sidebar to queue multiple events or compare dates side-by-side.',
   },
   {
-    title: 'Shareable Copernicus URLs & Export',
+    title: 'Shareable URLs & Export',
     subtitle: 'Live permalink sync and scientific downloads',
     icon: Share2,
     accent: 'text-purple-300 bg-purple-500/15 border-purple-500/40',

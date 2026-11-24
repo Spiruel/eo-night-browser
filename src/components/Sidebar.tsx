@@ -2607,7 +2607,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                       {autoCompositeDaytime && (
                         <div className="space-y-1 pt-0.5 border-t border-slate-800/80">
-                          {compareCompositeInfo.tiles.map((tile, idx) => {
+                          {[...compareCompositeInfo.tiles]
+                            .sort((a, b) =>
+                              a.properties.datetime.localeCompare(b.properties.datetime)
+                            )
+                            .map((tile, idx) => {
                             const wrs = `${tile.properties['landsat:wrs_path']}/${tile.properties['landsat:wrs_row']}`;
                             const dt = tile.properties.datetime.slice(0, 10);
                             const sat =

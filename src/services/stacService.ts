@@ -673,19 +673,15 @@ function buildDaytimeCompositeFromPool(
   const compositeCoveragePct =
     pts.length > 0 ? Math.round((covered.size / pts.length) * 100) : 0;
 
+  // Candidate dropdown: nearest acquisition date first (focal-covering scenes before others)
   const sortedCandidates = [...pool].sort((a, b) => {
     const focA = pointInGeometry(focalPt, a.geometry) ? 0 : 1;
     const focB = pointInGeometry(focalPt, b.geometry) ? 0 : 1;
     if (focA !== focB) return focA - focB;
-    const ca = a.properties['eo:cloud_cover'] ?? 50;
-    const cb = b.properties['eo:cloud_cover'] ?? 50;
-    const clearA = ca <= 40 ? 0 : 1;
-    const clearB = cb <= 40 ? 0 : 1;
-    if (clearA !== clearB) return clearA - clearB;
     const da = Math.abs(Date.parse(a.properties.datetime) - nightMs);
     const db = Math.abs(Date.parse(b.properties.datetime) - nightMs);
     if (da !== db) return da - db;
-    return ca - cb;
+    return (a.properties['eo:cloud_cover'] ?? 50) - (b.properties['eo:cloud_cover'] ?? 50);
   });
 
   const tiles = chosen.map((c) => c.item);
@@ -730,10 +726,11 @@ export async function findMatchingDaytimeComposite(
     const querySwathWindow = async (
       daysHalfWindow: number | null,
       maxCloud: number | null,
-      limit: number
+      limit: number,
+      minSunElev = 12
     ): Promise<StacItem[]> => {
       const query: Record<string, unknown> = {
-        'view:sun_elevation': { gt: 12 },
+        'view:sun_elevation': { gt: minSunElev },
         platform: { in: ['LANDSAT_8', 'LANDSAT_9'] },
       };
       if (maxCloud !== null) {
@@ -765,7 +762,9 @@ export async function findMatchingDaytimeComposite(
 
     try {
       const merged = new Map<string, StacItem>();
-      const pass1 = await querySwathWindow(60, 35, 80);
+      // Always date-bounded around the night pass: an undated STAC query returns the
+      // newest scenes (e.g. 2026) and produced wrong-year composites for older nights.
+      const pass1 = await querySwathWindow(45, 35, 200);
       for (const f of pass1) merged.set(f.id, f);
 
       let result = buildDaytimeCompositeFromPool(
@@ -776,7 +775,7 @@ export async function findMatchingDaytimeComposite(
       );
 
       if (result.composite.compositeCoveragePct < 85) {
-        const pass2 = await querySwathWindow(180, 65, 80);
+        const pass2 = await querySwathWindow(120, 65, 250, 5);
         for (const f of pass2) merged.set(f.id, f);
         result = buildDaytimeCompositeFromPool(
           nightItem,
@@ -787,7 +786,7 @@ export async function findMatchingDaytimeComposite(
       }
 
       if (result.composite.tiles.length === 0) {
-        const pass3 = await querySwathWindow(null, null, 40);
+        const pass3 = await querySwathWindow(365, null, 250, 5);
         for (const f of pass3) merged.set(f.id, f);
         result = buildDaytimeCompositeFromPool(
           nightItem,
