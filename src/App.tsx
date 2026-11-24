@@ -498,6 +498,7 @@ export const App: React.FC = () => {
     useState<DaytimeCompositeInfo | null>(null);
   const [autoCompositeDaytime, setAutoCompositeDaytime] = useState(true);
   const [compareLoading, setCompareLoading] = useState(false);
+  const [compareLoadingProgress, setCompareLoadingProgress] = useState<number | null>(null);
   const [findingDaytime, setFindingDaytime] = useState(false);
   const [compareQueue, setCompareQueue] = useState<CompareQueueItem[]>([]);
 
@@ -1052,6 +1053,7 @@ export const App: React.FC = () => {
       setCompareRendered(null);
       setCompareRenderedTiles([]);
       setCompareLoading(false);
+      setCompareLoadingProgress(null);
       return;
     }
 
@@ -1064,6 +1066,7 @@ export const App: React.FC = () => {
     if (eligibleTiles.length === 0) {
       setCompareRendered(null);
       setCompareRenderedTiles([]);
+      setCompareLoadingProgress(null);
       if (juxtaposeMode === 'landsat-day-pass' && activeScene && !findingDaytime) {
         void handleAutoFindDaytimeRef.current?.(activeScene, comparePreset);
       }
@@ -1071,18 +1074,33 @@ export const App: React.FC = () => {
     }
 
     setCompareLoading(true);
+    setCompareLoadingProgress(12);
 
     (async () => {
       try {
+        const totalSteps = eligibleTiles.length * (needed.length + 1);
+        let completedSteps = 0;
+        const bumpCompareProgress = () => {
+          if (compareLoadSeqRef.current !== seq) return;
+          completedSteps += 1;
+          setCompareLoadingProgress(
+            Math.min(92, Math.round(12 + (completedSteps / totalSteps) * 78))
+          );
+        };
+
         const fetchedTiles = await Promise.all(
           eligibleTiles.map(async (tileScene) => {
             const [mtl, entries] = await Promise.all([
-              fetchSceneMtl(tileScene),
+              fetchSceneMtl(tileScene).then((res) => {
+                bumpCompareProgress();
+                return res;
+              }),
               Promise.all(
-                needed.map(
-                  async (bk) =>
-                    [bk, await fetchBandOverview(tileScene, bk, false)] as const
-                )
+                needed.map(async (bk) => {
+                  const ov = await fetchBandOverview(tileScene, bk, false);
+                  bumpCompareProgress();
+                  return [bk, ov] as const;
+                })
               ),
             ]);
             const bandsMap: Partial<Record<BandKey, RasterOverview>> = {};
@@ -1168,6 +1186,7 @@ export const App: React.FC = () => {
         if (renderedTiles.length > 0 && compareLoadSeqRef.current === seq) {
           setCompareRenderedTiles(renderedTiles);
           setCompareRendered(renderedTiles[0].rendered);
+          setCompareLoadingProgress(100);
           setRenderedThumbs((prev) =>
             prev[renderedTiles[0].scene.id]
               ? prev
@@ -2195,11 +2214,10 @@ export const App: React.FC = () => {
           isLoading={
             Boolean(loadingStatus) ||
             searching ||
-            compareLoading ||
-            findingDaytime ||
             primaryMosaicLoading
           }
           loadingProgress={loadingProgress}
+          compareLoadingProgress={compareLoadingProgress}
           sidebarCollapsed={sidebarCollapsed}
           basemap={basemap}
           onSelectBasemap={setBasemap}

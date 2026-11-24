@@ -45,6 +45,7 @@ interface MapWorkspaceProps {
   isMobile?: boolean;
   isLoading?: boolean;
   loadingProgress?: number | null;
+  compareLoadingProgress?: number | null;
   sidebarCollapsed?: boolean;
   basemap: EsriBasemapId;
   onSelectBasemap: (id: EsriBasemapId) => void;
@@ -428,10 +429,55 @@ function applyBasemapLayersToMap(
   }
 }
 
+function useDeterminateProgress(active: boolean, targetProgress: number | null) {
+  const [progress, setProgress] = useState(0);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (active) {
+      setVisible(true);
+      setProgress((prev) => {
+        const floor = targetProgress !== null ? Math.max(10, targetProgress) : 12;
+        return prev > floor && prev < 98 ? prev : floor;
+      });
+      const id = window.setInterval(() => {
+        setProgress((prev) => {
+          if (prev >= 92) return prev;
+          return Math.min(92, prev + Math.max(0.7, (92 - prev) * 0.08));
+        });
+      }, 160);
+      return () => window.clearInterval(id);
+    }
+
+    if (visible) {
+      setProgress(100);
+      const hideTimer = window.setTimeout(() => {
+        setVisible(false);
+      }, 240);
+      const resetTimer = window.setTimeout(() => {
+        setProgress(0);
+      }, 540);
+      return () => {
+        window.clearTimeout(hideTimer);
+        window.clearTimeout(resetTimer);
+      };
+    }
+  }, [active, visible]);
+
+  useEffect(() => {
+    if (active && targetProgress !== null) {
+      setProgress((prev) => Math.max(prev, Math.min(96, targetProgress)));
+    }
+  }, [active, targetProgress]);
+
+  return { progress, visible };
+}
+
 export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   isMobile = false,
   isLoading = false,
   loadingProgress = null,
+  compareLoadingProgress = null,
   sidebarCollapsed = false,
   basemap,
   onSelectBasemap,
@@ -523,46 +569,17 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   const placeBoxRef = useRef<HTMLDivElement>(null);
   const [layersOpen, setLayersOpen] = useState(false);
   const [peekingBasemap, setPeekingBasemap] = useState(false);
-  const [displayProgress, setDisplayProgress] = useState(0);
-  const [barVisible, setBarVisible] = useState(false);
 
-  // Determinate left-to-right ETA loading progress bar (real stage progress + smooth asymptotic trickle)
-  useEffect(() => {
-    if (isLoading) {
-      setBarVisible(true);
-      setDisplayProgress((prev) => {
-        const floor = loadingProgress !== null ? Math.max(10, loadingProgress) : 12;
-        return prev > floor && prev < 98 ? prev : floor;
-      });
-      const id = window.setInterval(() => {
-        setDisplayProgress((prev) => {
-          if (prev >= 92) return prev;
-          return Math.min(92, prev + Math.max(0.7, (92 - prev) * 0.08));
-        });
-      }, 160);
-      return () => window.clearInterval(id);
-    }
-
-    if (barVisible) {
-      setDisplayProgress(100);
-      const hideTimer = window.setTimeout(() => {
-        setBarVisible(false);
-      }, 240);
-      const resetTimer = window.setTimeout(() => {
-        setDisplayProgress(0);
-      }, 540);
-      return () => {
-        window.clearTimeout(hideTimer);
-        window.clearTimeout(resetTimer);
-      };
-    }
-  }, [isLoading, barVisible]);
-
-  useEffect(() => {
-    if (isLoading && loadingProgress !== null) {
-      setDisplayProgress((prev) => Math.max(prev, Math.min(96, loadingProgress)));
-    }
-  }, [isLoading, loadingProgress]);
+  const isSplitCompare = swipeEnabled && compareMode === 'split';
+  const rhsLoading = Boolean(compareLoading || findingDaytime);
+  const lhsBar = useDeterminateProgress(
+    isSplitCompare ? isLoading : isLoading || rhsLoading,
+    isSplitCompare ? loadingProgress : isLoading ? loadingProgress : compareLoadingProgress
+  );
+  const rhsBar = useDeterminateProgress(
+    isSplitCompare ? rhsLoading : false,
+    compareLoadingProgress
+  );
   const [placeOpen, setPlaceOpen] = useState(false);
   const [wmsOpen, setWmsOpen] = useState(false);
   const [wmsType, setWmsType] = useState<CustomOverlayType>('wms');
@@ -1858,23 +1875,62 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
   return (
     <div className="relative flex-1 h-full overflow-hidden bg-[#0a0d12]">
-      {/* Borderless Top-of-Map Determinate ETA Progress Bar */}
-      <div
-        role="progressbar"
-        aria-label="Loading map imagery"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(displayProgress)}
-        aria-busy={isLoading}
-        className={`absolute top-0 left-0 right-0 h-[3px] z-40 pointer-events-none overflow-hidden transition-opacity duration-300 ${
-          barVisible ? 'opacity-100' : 'opacity-0'
-        }`}
-      >
+      {/* Borderless Top-of-Map Determinate ETA Progress Bar(s) — individual LHS & RHS in Split Compare */}
+      {isSplitCompare ? (
+        <>
+          <div
+            role="progressbar"
+            aria-label="Loading left comparison imagery"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(lhsBar.progress)}
+            aria-busy={isLoading}
+            style={{ width: `${swipePct}%` }}
+            className={`absolute top-0 left-0 h-[3px] z-40 pointer-events-none overflow-hidden transition-opacity duration-300 ${
+              lhsBar.visible ? 'opacity-100' : 'opacity-0'
+            }`}
+          >
+            <div
+              className="h-full bg-[#e59a24] transition-[width] duration-200 ease-out"
+              style={{ width: `${lhsBar.progress}%` }}
+            />
+          </div>
+          <div
+            role="progressbar"
+            aria-label="Loading right comparison imagery"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(rhsBar.progress)}
+            aria-busy={rhsLoading}
+            style={{ left: `${swipePct}%`, width: `${100 - swipePct}%` }}
+            className={`absolute top-0 h-[3px] z-40 pointer-events-none overflow-hidden transition-opacity duration-300 ${
+              rhsBar.visible ? 'opacity-100' : 'opacity-0'
+            }`}
+          >
+            <div
+              className="h-full bg-[#7ea8be] transition-[width] duration-200 ease-out"
+              style={{ width: `${rhsBar.progress}%` }}
+            />
+          </div>
+        </>
+      ) : (
         <div
-          className="h-full bg-[#e59a24] transition-[width] duration-200 ease-out"
-          style={{ width: `${displayProgress}%` }}
-        />
-      </div>
+          role="progressbar"
+          aria-label="Loading map imagery"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(lhsBar.progress)}
+          aria-busy={isLoading || rhsLoading}
+          className={`absolute top-0 left-0 right-0 h-[3px] z-40 pointer-events-none overflow-hidden transition-opacity duration-300 ${
+            lhsBar.visible ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
+          <div
+            className="h-full bg-[#e59a24] transition-[width] duration-200 ease-out"
+            style={{ width: `${lhsBar.progress}%` }}
+          />
+        </div>
+      )}
 
       {/* Primary Map Container */}
       <div
