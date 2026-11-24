@@ -1,20 +1,18 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import maplibregl, { type ImageSource, type StyleSpecification } from 'maplibre-gl';
-import {
-  MapPin,
-  Trash2,
-  GripVertical,
-  Crop,
-  Maximize2,
-  Search,
-  Layers,
-  Eye,
-  EyeOff,
-  X,
-  BarChart2,
-  Download,
-  Info,
-} from 'lucide-react';
+import { Trash2, EyeOff, X } from 'lucide-react';
+import { UI_ICONS } from '../constants/uiIcons';
+
+const MapPin = UI_ICONS.pin;
+const GripVertical = UI_ICONS.curtainGrip;
+const Crop = UI_ICONS.aoi;
+const Maximize2 = UI_ICONS.fitScene;
+const Search = UI_ICONS.search;
+const Layers = UI_ICONS.layers;
+const Eye = UI_ICONS.visibility;
+const BarChart2 = UI_ICONS.histogram;
+const Download = UI_ICONS.download;
+const Info = UI_ICONS.info;
 import type {
   ColormapName,
   CompareMode,
