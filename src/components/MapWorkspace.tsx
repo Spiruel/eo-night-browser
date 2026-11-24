@@ -20,7 +20,9 @@ import {
 import type {
   ColormapName,
   CompareMode,
+  CompareRenderedTile,
   CursorReadout,
+  DaytimeCompositeInfo,
   EsriBasemapId,
   FootprintDisplayMode,
   JuxtaposeMode,
@@ -93,6 +95,8 @@ interface MapWorkspaceProps {
   juxtaposeMode: JuxtaposeMode;
   compareScene: StacItem | null;
   compareRendered: RenderedSceneOutput | null;
+  compareRenderedTiles?: CompareRenderedTile[];
+  compareCompositeInfo?: DaytimeCompositeInfo | null;
   compareLoading?: boolean;
   findingDaytime?: boolean;
   comparePreset: VisualizationPresetId;
@@ -132,9 +136,14 @@ function syncOverlayLabels(
   map: maplibregl.Map,
   showLabels: boolean,
   labelsAboveRaster: boolean,
-  rasterLayerId: string,
+  rasterLayerIds: string | string[],
   topBoundaryLayerId?: string
 ): void {
+  const ids = (Array.isArray(rasterLayerIds) ? rasterLayerIds : [rasterLayerIds]).filter(
+    (id) => Boolean(map.getLayer(id))
+  );
+  const bottomRasterId = ids[0];
+
   if (map.getLayer('esri-ref-layer')) {
     map.setLayoutProperty(
       'esri-ref-layer',
@@ -142,8 +151,8 @@ function syncOverlayLabels(
       showLabels ? 'visible' : 'none'
     );
     const beforeId =
-      !labelsAboveRaster && map.getLayer(rasterLayerId)
-        ? rasterLayerId
+      !labelsAboveRaster && bottomRasterId
+        ? bottomRasterId
         : topBoundaryLayerId && map.getLayer(topBoundaryLayerId)
           ? topBoundaryLayerId
           : undefined;
@@ -159,7 +168,7 @@ function syncOverlayLabels(
     }
   }
 
-  if (map.getLayer(rasterLayerId)) {
+  if (ids.length > 0) {
     const labelBefore = labelsAboveRaster
       ? getVectorLabelInsertBeforeId(map)
       : undefined;
@@ -168,7 +177,9 @@ function syncOverlayLabels(
       (topBoundaryLayerId && map.getLayer(topBoundaryLayerId)
         ? topBoundaryLayerId
         : undefined);
-    map.moveLayer(rasterLayerId, beforeId);
+    for (const id of ids) {
+      map.moveLayer(id, beforeId);
+    }
   }
 }
 
@@ -270,7 +281,7 @@ function applyBasemapLayersToMap(
   basemapId: EsriBasemapId,
   showLabels: boolean,
   labelsAboveRaster: boolean,
-  rasterLayerId: string,
+  rasterLayerIds: string | string[],
   topBoundaryLayerId?: string
 ): void {
   const cfg = ESRI_BASEMAPS[basemapId];
@@ -280,10 +291,13 @@ function applyBasemapLayersToMap(
   if (map.getLayer('esri-ref-layer')) map.removeLayer('esri-ref-layer');
   if (map.getSource('esri-ref')) map.removeSource('esri-ref');
 
-  const rasterExists = Boolean(map.getLayer(rasterLayerId));
+  const ids = (Array.isArray(rasterLayerIds) ? rasterLayerIds : [rasterLayerIds]).filter(
+    (id) => Boolean(map.getLayer(id))
+  );
+  const bottomRasterId = ids[0];
   const boundaryExists = Boolean(topBoundaryLayerId && map.getLayer(topBoundaryLayerId));
-  const baseBeforeId = rasterExists
-    ? rasterLayerId
+  const baseBeforeId = bottomRasterId
+    ? bottomRasterId
     : boundaryExists
       ? topBoundaryLayerId
       : undefined;
@@ -306,8 +320,8 @@ function applyBasemapLayersToMap(
 
   if (cfg.referenceTileUrl) {
     const refBeforeId =
-      !labelsAboveRaster && rasterExists
-        ? rasterLayerId
+      !labelsAboveRaster && bottomRasterId
+        ? bottomRasterId
         : boundaryExists
           ? topBoundaryLayerId
           : undefined;
@@ -384,6 +398,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   juxtaposeMode,
   compareScene,
   compareRendered,
+  compareRenderedTiles = [],
+  compareCompositeInfo = null,
   compareLoading = false,
   findingDaytime = false,
   comparePreset,
@@ -404,6 +420,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   const prevCompareBasemapRef = useRef<EsriBasemapId | null>(null);
   const lastActiveSceneIdRef = useRef<string | null>(null);
   const lastCompareSceneIdRef = useRef<string | null>(null);
+  const compareLayerIdsRef = useRef<string[]>([]);
+  const compareSourceIdsRef = useRef<string[]>([]);
 
   const layersPopoverRef = useRef<HTMLDivElement>(null);
   const [layersOpen, setLayersOpen] = useState(false);
@@ -438,6 +456,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     juxtaposeMode,
     compareScene,
     compareRendered,
+    compareRenderedTiles,
     drawingAoi,
     aoiBbox,
     pinMode,
@@ -462,6 +481,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     juxtaposeMode,
     compareScene,
     compareRendered,
+    compareRenderedTiles,
     drawingAoi,
     aoiBbox,
     pinMode,
@@ -949,7 +969,14 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
     const cmap = compareMapRef.current;
     if (cmap && compareLoadedRef.current) {
-      syncOverlayLabels(cmap, showLabelsOverlay, labelsAboveImagery, 'compare-raster-layer');
+      syncOverlayLabels(
+        cmap,
+        showLabelsOverlay,
+        labelsAboveImagery,
+        compareLayerIdsRef.current.length > 0
+          ? compareLayerIdsRef.current
+          : ['compare-raster-layer']
+      );
     }
   }, [showLabelsOverlay, labelsAboveImagery]);
 
@@ -1019,66 +1046,161 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   const applyCompareRaster = useCallback((cmap: maplibregl.Map) => {
     if (!cmap.getStyle()) return;
     const {
+      activeScene: lhsScene,
+      footprintMode: fpMode,
       juxtaposeMode: jMode,
       compareScene: cs,
       compareRendered: cr,
+      compareRenderedTiles: tilesList,
       opacity: op,
       labelsAboveImagery: lblAbove,
       upsampling: upMode,
     } = latestPropsRef.current;
 
-    if (jMode === 'esri-day-satellite' || !cs || !cr) {
+    const tilesToRender: CompareRenderedTile[] =
+      tilesList && tilesList.length > 0
+        ? tilesList
+        : cs && cr
+          ? [{ scene: cs, rendered: cr }]
+          : [];
+
+    const clearAllCompareLayers = () => {
+      for (const lid of compareLayerIdsRef.current) {
+        if (cmap.getLayer(lid)) cmap.removeLayer(lid);
+      }
+      for (const sid of compareSourceIdsRef.current) {
+        if (cmap.getSource(sid)) cmap.removeSource(sid);
+      }
       if (cmap.getLayer('compare-raster-layer')) cmap.removeLayer('compare-raster-layer');
       if (cmap.getSource('compare-raster-source')) cmap.removeSource('compare-raster-source');
+      compareLayerIdsRef.current = [];
+      compareSourceIdsRef.current = [];
+    };
+
+    if (jMode === 'esri-day-satellite' || tilesToRender.length === 0) {
+      clearAllCompareLayers();
       lastCompareSceneIdRef.current = null;
+      if (cmap.getLayer('compare-lhs-footprint-line')) {
+        cmap.removeLayer('compare-lhs-footprint-line');
+      }
+      if (cmap.getSource('compare-lhs-footprint')) {
+        cmap.removeSource('compare-lhs-footprint');
+      }
       return;
     }
 
-    const coords = getSceneCornerCoordinates(cs);
-    const rasterKey = `${cs.id}:${cr.width}x${cr.height}`;
-    if (lastCompareSceneIdRef.current !== rasterKey) {
-      if (cmap.getLayer('compare-raster-layer')) cmap.removeLayer('compare-raster-layer');
-      if (cmap.getSource('compare-raster-source')) cmap.removeSource('compare-raster-source');
-      lastCompareSceneIdRef.current = rasterKey;
-    }
+    const rasterKey = tilesToRender
+      .map((t) => `${t.scene.id}:${t.rendered.width}x${t.rendered.height}`)
+      .join('|');
 
-    const existing = cmap.getSource('compare-raster-source') as ImageSource | undefined;
-    if (existing) {
-      existing.updateImage({ url: cr.dataUrl, coordinates: coords });
-    } else {
+    const needsRebuild =
+      lastCompareSceneIdRef.current !== rasterKey ||
+      compareLayerIdsRef.current.length !== tilesToRender.length ||
+      compareLayerIdsRef.current.some((lid) => !cmap.getLayer(lid));
+
+    if (needsRebuild) {
+      clearAllCompareLayers();
+      lastCompareSceneIdRef.current = rasterKey;
+
       const vectorBefore = lblAbove ? getVectorLabelInsertBeforeId(cmap) : undefined;
       const beforeId =
         lblAbove && cmap.getLayer('esri-ref-layer')
           ? 'esri-ref-layer'
           : vectorBefore;
 
-      cmap.addSource('compare-raster-source', {
-        type: 'image',
-        url: cr.dataUrl,
-        coordinates: coords,
-      });
-      cmap.addLayer(
-        {
-          id: 'compare-raster-layer',
-          type: 'raster',
-          source: 'compare-raster-source',
-          paint: {
-            'raster-fade-duration': 0,
-            'raster-opacity': op,
-            'raster-resampling': upMode === 'bicubic' ? 'linear' : 'nearest',
+      // Add fill tiles from back to front so index 0 sits at the top of the mosaic
+      const nextLayerIds: string[] = [];
+      const nextSourceIds: string[] = [];
+      for (let idx = tilesToRender.length - 1; idx >= 0; idx--) {
+        const tile = tilesToRender[idx];
+        const coords = getSceneCornerCoordinates(tile.scene);
+        const sourceId = `compare-raster-source-${idx}`;
+        const layerId = `compare-raster-layer-${idx}`;
+
+        cmap.addSource(sourceId, {
+          type: 'image',
+          url: tile.rendered.dataUrl,
+          coordinates: coords,
+        });
+        cmap.addLayer(
+          {
+            id: layerId,
+            type: 'raster',
+            source: sourceId,
+            paint: {
+              'raster-fade-duration': 0,
+              'raster-opacity': op,
+              'raster-resampling': upMode === 'bicubic' ? 'linear' : 'nearest',
+            },
           },
-        },
-        beforeId
-      );
+          beforeId
+        );
+        nextSourceIds.push(sourceId);
+        nextLayerIds.push(layerId);
+      }
+      compareSourceIdsRef.current = nextSourceIds;
+      compareLayerIdsRef.current = nextLayerIds;
+    } else {
+      for (let rev = 0; rev < compareLayerIdsRef.current.length; rev++) {
+        const tileIdx = tilesToRender.length - 1 - rev;
+        const tile = tilesToRender[tileIdx];
+        const src = cmap.getSource(`compare-raster-source-${tileIdx}`) as ImageSource | undefined;
+        if (src && tile) {
+          src.updateImage({
+            url: tile.rendered.dataUrl,
+            coordinates: getSceneCornerCoordinates(tile.scene),
+          });
+        }
+      }
     }
 
-    if (cmap.getLayer('compare-raster-layer')) {
-      cmap.setPaintProperty('compare-raster-layer', 'raster-opacity', op);
-      cmap.setPaintProperty(
-        'compare-raster-layer',
-        'raster-resampling',
-        upMode === 'bicubic' ? 'linear' : 'nearest'
-      );
+    for (const lid of compareLayerIdsRef.current) {
+      if (cmap.getLayer(lid)) {
+        cmap.setPaintProperty(lid, 'raster-opacity', op);
+        cmap.setPaintProperty(
+          lid,
+          'raster-resampling',
+          upMode === 'bicubic' ? 'linear' : 'nearest'
+        );
+      }
+    }
+
+    // Subtle LHS nighttime swath outline on RHS compare map to verify overlap geometry
+    if (jMode === 'landsat-day-pass' && lhsScene && fpMode !== 'none') {
+      const geo = {
+        type: 'FeatureCollection' as const,
+        features: [
+          {
+            type: 'Feature' as const,
+            properties: {},
+            geometry: lhsScene.geometry,
+          },
+        ],
+      };
+      const fpSrc = cmap.getSource('compare-lhs-footprint') as maplibregl.GeoJSONSource | undefined;
+      if (fpSrc) {
+        fpSrc.setData(geo);
+      } else {
+        cmap.addSource('compare-lhs-footprint', { type: 'geojson', data: geo });
+        cmap.addLayer({
+          id: 'compare-lhs-footprint-line',
+          type: 'line',
+          source: 'compare-lhs-footprint',
+          paint: {
+            'line-color': '#fb923c',
+            'line-width': 1.5,
+            'line-opacity': 0.65,
+            'line-dasharray': [4, 3],
+          },
+        });
+      }
+    } else {
+      if (cmap.getLayer('compare-lhs-footprint-line')) {
+        cmap.removeLayer('compare-lhs-footprint-line');
+      }
+      if (cmap.getSource('compare-lhs-footprint')) {
+        cmap.removeSource('compare-lhs-footprint');
+      }
     }
   }, []);
 
@@ -1091,7 +1213,9 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         cmap,
         latestPropsRef.current.showLabelsOverlay,
         latestPropsRef.current.labelsAboveImagery,
-        'compare-raster-layer'
+        compareLayerIdsRef.current.length > 0
+          ? compareLayerIdsRef.current
+          : ['compare-raster-layer']
       );
     },
     [applyCompareRaster]
@@ -1199,7 +1323,9 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       targetBasemap,
       latestPropsRef.current.showLabelsOverlay,
       latestPropsRef.current.labelsAboveImagery,
-      'compare-raster-layer'
+      compareLayerIdsRef.current.length > 0
+        ? compareLayerIdsRef.current
+        : ['compare-raster-layer']
     );
   }, [swipeEnabled, juxtaposeMode, basemap, syncCompareStyle]);
 
@@ -1221,7 +1347,18 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     return () => {
       cmap.off('style.load', handleReady);
     };
-  }, [swipeEnabled, juxtaposeMode, compareScene, compareRendered, opacity, upsampling, applyCompareRaster]);
+  }, [
+    swipeEnabled,
+    juxtaposeMode,
+    compareScene,
+    compareRendered,
+    compareRenderedTiles,
+    activeScene,
+    footprintMode,
+    opacity,
+    upsampling,
+    applyCompareRaster,
+  ]);
 
   // Swipe Divider Drag Handling
   useEffect(() => {
@@ -1307,18 +1444,35 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   const presetMeta = VISUALIZATION_PRESETS[preset];
   const comparePresetMeta = VISUALIZATION_PRESETS[comparePreset];
 
-  const rightCurtainLabel =
-    juxtaposeMode === 'esri-day-satellite'
-      ? 'DAY • Esri World Imagery'
-      : juxtaposeMode === 'dual-night-spectral'
-        ? `NIGHT • ${comparePresetMeta.shortLabel}`
-        : findingDaytime
-          ? 'DAY • Matching Nearest L8/9…'
-          : compareLoading
-            ? 'DAY • Streaming COGs…'
-            : compareScene
-              ? `DAY • ${compareScene.properties.datetime.slice(0, 10)}`
-              : 'DAY • Nearest L8/9 Pass';
+  const rightCurtainLabel = (() => {
+    if (juxtaposeMode === 'esri-day-satellite') return 'DAY • Esri World Imagery';
+    if (juxtaposeMode === 'dual-night-spectral') {
+      return `NIGHT • ${comparePresetMeta.shortLabel}`;
+    }
+    if (findingDaytime) return 'DAY • Matching Nearest L8/9…';
+    if (compareLoading) return 'DAY • Streaming COGs…';
+    if (
+      compareCompositeInfo &&
+      compareCompositeInfo.tiles.length > 1 &&
+      compareRenderedTiles.length > 1
+    ) {
+      const dates = compareRenderedTiles
+        .map((t) => t.scene.properties.datetime.slice(0, 10))
+        .sort();
+      const d0 = dates[0];
+      const d1 = dates[dates.length - 1];
+      const span =
+        d0 === d1
+          ? d0
+          : d0.slice(0, 5) === d1.slice(0, 5)
+            ? `${d0}..${d1.slice(5)}`
+            : `${d0}..${d1}`;
+      return `DAY • ${compareRenderedTiles.length}-Tile Mosaic (${span})`;
+    }
+    return compareScene
+      ? `DAY • ${compareScene.properties.datetime.slice(0, 10)}`
+      : 'DAY • Nearest L8/9 Pass';
+  })();
 
   return (
     <div className="relative flex-1 h-full overflow-hidden bg-[#050811]">
@@ -1359,7 +1513,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                 ◀ {presetMeta.shortLabel}
               </div>
 
-              <div className="absolute top-3.5 left-5 pointer-events-none px-2 py-1 rounded-md bg-[#0b101d]/92 border border-sky-400/50 text-[10px] font-semibold text-sky-200 whitespace-nowrap shadow-lg backdrop-blur">
+              <div className="absolute top-3.5 left-5 pointer-events-none px-2 py-1 rounded-md bg-[#0b101d]/92 border border-sky-400/50 text-[10px] font-semibold text-sky-200 whitespace-nowrap max-w-[235px] truncate shadow-lg backdrop-blur">
                 {rightCurtainLabel} ▶
               </div>
 

@@ -103,7 +103,7 @@ export const COLORMAP_LABELS: Record<ColormapName, string> = {
   plasma: 'Plasma (High Contrast)',
   turbo: 'Turbo (Rainbow)',
   'cyan-hot': 'Cyan-Hot (Night)',
-  grayscale: 'Grayscale (IR)',
+  grayscale: 'Greyscale (IR)',
   rdbu: 'RdBu (Diverging ΔT)',
 };
 

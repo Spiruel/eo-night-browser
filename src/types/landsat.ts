@@ -249,6 +249,19 @@ export interface SavedPin {
   thumbnailUrl?: string;
 }
 
+export interface CompareRenderedTile {
+  scene: StacItem;
+  rendered: RenderedSceneOutput;
+}
+
+export interface DaytimeCompositeInfo {
+  tiles: StacItem[];
+  singleTileCoveragePct: number;
+  compositeCoveragePct: number;
+  isComposite: boolean;
+  lhsWrs: string;
+}
+
 export interface CompareQueueItem {
   id: string;
   title: string;

@@ -1,6 +1,7 @@
 import { fromArrayBuffer } from 'geotiff';
 import type {
   BandKey,
+  DaytimeCompositeInfo,
   MtlCalibration,
   RasterOverview,
   SearchFilters,
@@ -14,6 +15,11 @@ export interface GeocodeResult {
   lat: number;
   lng: number;
   bbox?: [number, number, number, number];
+}
+
+export interface DaytimeCompositeResult {
+  composite: DaytimeCompositeInfo;
+  allCandidates: StacItem[];
 }
 import { getDefaultCalibration, parseMtlJson } from '../utils/calibration';
 
@@ -532,10 +538,174 @@ export async function searchLandsatScenes(
   };
 }
 
-export async function findMatchingDaytimeScenes(
+function pointInRing(pt: [number, number], ring: number[][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0];
+    const yi = ring[i][1];
+    const xj = ring[j][0];
+    const yj = ring[j][1];
+    const intersect =
+      yi > pt[1] !== yj > pt[1] &&
+      pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function pointInGeometry(
+  pt: [number, number],
+  geom: StacItem['geometry'] | undefined
+): boolean {
+  if (!geom) return false;
+  if (geom.type === 'Polygon') {
+    return geom.coordinates.length > 0 && pointInRing(pt, geom.coordinates[0]);
+  }
+  if (geom.type === 'MultiPolygon') {
+    return geom.coordinates.some(
+      (poly) => poly.length > 0 && pointInRing(pt, poly[0])
+    );
+  }
+  return false;
+}
+
+function sampleNightSwathPoints(nightItem: StacItem): [number, number][] {
+  const [w, s, e, n] = nightItem.bbox;
+  const gridN = 14;
+  const polyPts: [number, number][] = [];
+  const allPts: [number, number][] = [];
+  for (let iy = 0; iy < gridN; iy++) {
+    for (let ix = 0; ix < gridN; ix++) {
+      const pt: [number, number] = [
+        w + ((ix + 0.5) / gridN) * (e - w),
+        s + ((iy + 0.5) / gridN) * (n - s),
+      ];
+      allPts.push(pt);
+      if (pointInGeometry(pt, nightItem.geometry)) {
+        polyPts.push(pt);
+      }
+    }
+  }
+  return polyPts.length >= 16 ? polyPts : allPts;
+}
+
+function buildDaytimeCompositeFromPool(
   nightItem: StacItem,
-  viewportBbox?: [number, number, number, number]
-): Promise<StacItem[]> {
+  pool: StacItem[],
+  focalPt: [number, number],
+  pts: [number, number][]
+): DaytimeCompositeResult {
+  const nightMs = Date.parse(nightItem.properties.datetime);
+  const lhsWrs = `${nightItem.properties['landsat:wrs_path'] ?? '???'}/${nightItem.properties['landsat:wrs_row'] ?? '???'}`;
+
+  const byTile = new Map<string, { item: StacItem; score: number }>();
+  for (const item of pool) {
+    const key = `${item.properties['landsat:wrs_path'] ?? '???'}/${item.properties['landsat:wrs_row'] ?? '???'}`;
+    const dDays = Math.abs(Date.parse(item.properties.datetime) - nightMs) / 86_400_000;
+    const cc = item.properties['eo:cloud_cover'] ?? 50;
+    const thermalBonus = item.assets?.lwir11 ? 0 : 0.6;
+    const score = dDays + cc * 0.45 + thermalBonus;
+    const cur = byTile.get(key);
+    if (!cur || score < cur.score) {
+      byTile.set(key, { item, score });
+    }
+  }
+
+  const tileEntries = Array.from(byTile.values()).map((entry) => {
+    const coveredIdx: number[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      if (pointInGeometry(pts[i], entry.item.geometry)) {
+        coveredIdx.push(i);
+      }
+    }
+    const coversFocal = pointInGeometry(focalPt, entry.item.geometry);
+    return { ...entry, coveredIdx, coversFocal };
+  });
+
+  const covered = new Set<number>();
+  const chosen: typeof tileEntries = [];
+  let singleTileCoveragePct = 0;
+
+  for (let step = 0; step < 4; step++) {
+    let best: (typeof tileEntries)[number] | null = null;
+    let bestGain = 0;
+    const candidates =
+      step === 0 && tileEntries.some((t) => t.coversFocal)
+        ? tileEntries.filter((t) => t.coversFocal)
+        : tileEntries;
+
+    for (const t of candidates) {
+      if (chosen.includes(t)) continue;
+      let gain = 0;
+      for (const idx of t.coveredIdx) {
+        if (!covered.has(idx)) gain++;
+      }
+      if (step === 0) {
+        // Balance focal coverage fraction vs temporal proximity/clarity for tile #1
+        const weightedGain = gain - t.score * 0.9;
+        const bestWeighted = best ? bestGain - best.score * 0.9 : -Infinity;
+        if (!best || weightedGain > bestWeighted) {
+          best = t;
+          bestGain = gain;
+        }
+      } else if (
+        gain > bestGain ||
+        (gain === bestGain && best && t.score < best.score)
+      ) {
+        best = t;
+        bestGain = gain;
+      }
+    }
+
+    if (!best || bestGain === 0) break;
+    if (step > 0 && bestGain / pts.length < 0.025) break;
+
+    chosen.push(best);
+    if (step === 0) {
+      singleTileCoveragePct = Math.round(
+        (best.coveredIdx.length / pts.length) * 100
+      );
+    }
+    for (const idx of best.coveredIdx) covered.add(idx);
+    if (covered.size / pts.length >= 0.96) break;
+  }
+
+  const compositeCoveragePct =
+    pts.length > 0 ? Math.round((covered.size / pts.length) * 100) : 0;
+
+  const sortedCandidates = [...pool].sort((a, b) => {
+    const focA = pointInGeometry(focalPt, a.geometry) ? 0 : 1;
+    const focB = pointInGeometry(focalPt, b.geometry) ? 0 : 1;
+    if (focA !== focB) return focA - focB;
+    const ca = a.properties['eo:cloud_cover'] ?? 50;
+    const cb = b.properties['eo:cloud_cover'] ?? 50;
+    const clearA = ca <= 40 ? 0 : 1;
+    const clearB = cb <= 40 ? 0 : 1;
+    if (clearA !== clearB) return clearA - clearB;
+    const da = Math.abs(Date.parse(a.properties.datetime) - nightMs);
+    const db = Math.abs(Date.parse(b.properties.datetime) - nightMs);
+    if (da !== db) return da - db;
+    return ca - cb;
+  });
+
+  const tiles = chosen.map((c) => c.item);
+  return {
+    composite: {
+      tiles,
+      singleTileCoveragePct,
+      compositeCoveragePct,
+      isComposite: tiles.length > 1,
+      lhsWrs,
+    },
+    allCandidates: sortedCandidates,
+  };
+}
+
+export async function findMatchingDaytimeComposite(
+  nightItem: StacItem,
+  viewportBbox?: [number, number, number, number],
+  requiredBands: BandKey[] = ['red', 'green', 'blue']
+): Promise<DaytimeCompositeResult> {
   let anchorBbox = nightItem.bbox;
   if (viewportBbox && bboxesIntersect(viewportBbox, nightItem.bbox)) {
     anchorBbox = [
@@ -545,36 +715,19 @@ export async function findMatchingDaytimeScenes(
       Math.min(viewportBbox[3], nightItem.bbox[3]),
     ];
   }
-  const [w, s, e, n] = anchorBbox;
-  const cx = (w + e) / 2;
-  const cy = (s + n) / 2;
-  const tightBbox: [number, number, number, number] = [
-    Math.max(-180, cx - 0.12),
-    Math.max(-85, cy - 0.12),
-    Math.min(180, cx + 0.12),
-    Math.min(85, cy + 0.12),
+  const focalPt: [number, number] = [
+    (anchorBbox[0] + anchorBbox[2]) / 2,
+    (anchorBbox[1] + anchorBbox[3]) / 2,
   ];
-
+  const pts = sampleNightSwathPoints(nightItem);
   const nightMs = Date.parse(nightItem.properties.datetime);
-  const sortNearestDaytime = (items: StacItem[]): StacItem[] =>
-    [...items].sort((a, b) => {
-      const ca = a.properties['eo:cloud_cover'] ?? 50;
-      const cb = b.properties['eo:cloud_cover'] ?? 50;
-      const clearA = ca <= 40 ? 0 : 1;
-      const clearB = cb <= 40 ? 0 : 1;
-      if (clearA !== clearB) return clearA - clearB;
-      const da = Math.abs(Date.parse(a.properties.datetime) - nightMs);
-      const db = Math.abs(Date.parse(b.properties.datetime) - nightMs);
-      if (da !== db) return da - db;
-      return ca - cb;
-    });
 
-  const isOpticalDayCandidate = (it: StacItem) =>
+  const isEligibleCandidate = (it: StacItem) =>
     it.id !== nightItem.id &&
-    Boolean(it.assets?.red && it.assets?.green && it.assets?.blue);
+    requiredBands.every((bk) => Boolean(it.assets?.[bk]));
 
   if (USE_LIVE_API) {
-    const queryDayWindow = async (
+    const querySwathWindow = async (
       daysHalfWindow: number | null,
       maxCloud: number | null,
       limit: number
@@ -588,7 +741,7 @@ export async function findMatchingDaytimeScenes(
       }
       const body: Record<string, unknown> = {
         collections: ['landsat-c2l1'],
-        bbox: tightBbox,
+        bbox: normalizeBbox(nightItem.bbox),
         limit,
         query,
       };
@@ -607,26 +760,45 @@ export async function findMatchingDaytimeScenes(
       });
       if (!resp.ok) return [];
       const data = (await resp.json()) as StacSearchResponse;
-      return (data.features ?? []).filter(isOpticalDayCandidate);
+      return (data.features ?? []).filter(isEligibleCandidate);
     };
 
     try {
       const merged = new Map<string, StacItem>();
-      const pass1 = await queryDayWindow(60, 35, 40);
+      const pass1 = await querySwathWindow(60, 35, 80);
       for (const f of pass1) merged.set(f.id, f);
 
-      if (merged.size < 3) {
-        const pass2 = await queryDayWindow(180, 65, 40);
+      let result = buildDaytimeCompositeFromPool(
+        nightItem,
+        Array.from(merged.values()),
+        focalPt,
+        pts
+      );
+
+      if (result.composite.compositeCoveragePct < 85) {
+        const pass2 = await querySwathWindow(180, 65, 80);
         for (const f of pass2) merged.set(f.id, f);
+        result = buildDaytimeCompositeFromPool(
+          nightItem,
+          Array.from(merged.values()),
+          focalPt,
+          pts
+        );
       }
 
-      if (merged.size === 0) {
-        const pass3 = await queryDayWindow(null, null, 24);
+      if (result.composite.tiles.length === 0) {
+        const pass3 = await querySwathWindow(null, null, 40);
         for (const f of pass3) merged.set(f.id, f);
+        result = buildDaytimeCompositeFromPool(
+          nightItem,
+          Array.from(merged.values()),
+          focalPt,
+          pts
+        );
       }
 
-      if (merged.size > 0) {
-        return sortNearestDaytime(Array.from(merged.values()));
+      if (result.allCandidates.length > 0) {
+        return result;
       }
     } catch {
       // Fall through to static cache check
@@ -634,14 +806,21 @@ export async function findMatchingDaytimeScenes(
   }
 
   const allStatic = await loadStaticCatalog();
-  return sortNearestDaytime(
-    allStatic.filter(
-      (it) =>
-        isOpticalDayCandidate(it) &&
-        (it.properties['view:sun_elevation'] ?? 0) > 12 &&
-        bboxesIntersect(it.bbox, tightBbox)
-    )
+  const staticPool = allStatic.filter(
+    (it) =>
+      isEligibleCandidate(it) &&
+      (it.properties['view:sun_elevation'] ?? 0) > 12 &&
+      bboxesIntersect(it.bbox, nightItem.bbox)
   );
+  return buildDaytimeCompositeFromPool(nightItem, staticPool, focalPt, pts);
+}
+
+export async function findMatchingDaytimeScenes(
+  nightItem: StacItem,
+  viewportBbox?: [number, number, number, number]
+): Promise<StacItem[]> {
+  const res = await findMatchingDaytimeComposite(nightItem, viewportBbox);
+  return res.allCandidates;
 }
 
 export async function findMatchingDaytimeScene(

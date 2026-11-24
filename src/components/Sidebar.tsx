@@ -48,6 +48,7 @@ import type {
   CompareMode,
   CompareQueueItem,
   CustomMathConfig,
+  DaytimeCompositeInfo,
   JuxtaposeMode,
   OrbitMode,
   RasterStats,
@@ -158,6 +159,9 @@ interface SidebarProps {
   onChangeJuxtaposeMode: (mode: JuxtaposeMode) => void;
   daytimeCandidates: StacItem[];
   onSelectCompareScene: (item: StacItem) => void;
+  autoCompositeDaytime: boolean;
+  onToggleAutoComposite: (enabled: boolean) => void;
+  compareCompositeInfo: DaytimeCompositeInfo | null;
   comparePreset: VisualizationPresetId;
   onChangeComparePreset: (p: VisualizationPresetId) => void;
   onAutoFindDaytime: () => void;
@@ -300,6 +304,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onChangeJuxtaposeMode,
   daytimeCandidates,
   onSelectCompareScene,
+  autoCompositeDaytime,
+  onToggleAutoComposite,
+  compareCompositeInfo,
   comparePreset,
   onChangeComparePreset,
   onAutoFindDaytime,
@@ -451,7 +458,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {(
           [
             { id: 'search', label: 'Search', icon: Search },
-            { id: 'visualize', label: 'Visualize', icon: Layers },
+            { id: 'visualize', label: 'Visualise', icon: Layers },
             { id: 'compare', label: 'Compare', icon: ArrowLeftRight },
             { id: 'pins', label: 'Pins', icon: Bookmark },
           ] as { id: SidebarTabId; label: string; icon: React.ElementType }[]
@@ -490,12 +497,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <span className="text-sm font-bold tracking-tight text-white">
                 NIGHTSIGHT
               </span>
-              <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                Landsat C2 L1
-              </span>
             </div>
             <div className="text-[10px] text-slate-400 truncate">
-              Nighttime Thermal &amp; SWIR Browser
+              Landsat Nighttime Scene Browser
             </div>
           </div>
         </div>
@@ -526,7 +530,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {(
           [
             { id: 'search', label: 'Search', icon: Search },
-            { id: 'visualize', label: 'Visualize', icon: Layers },
+            { id: 'visualize', label: 'Visualise', icon: Layers },
             {
               id: 'compare',
               label: 'Compare',
@@ -857,7 +861,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               }`}
                             >
                               <Eye className="w-3 h-3" />
-                              <span>{isActive ? 'Visualizing' : 'Visualize'}</span>
+                              <span>{isActive ? 'Visualising' : 'Visualise'}</span>
                             </button>
                             <button
                               type="button"
@@ -1748,7 +1752,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         customMath.mode === 'index')) && (
                       <div className="rounded-lg bg-[#121925] border border-slate-800 p-3 space-y-2">
                         <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                          Scientific Colormap
+                          Scientific Colourmap
                         </div>
                         <div className="grid grid-cols-2 gap-1.5">
                           {(Object.keys(COLORMAP_LABELS) as ColormapName[]).map(
@@ -1950,7 +1954,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 highlightColor: e.target.value,
                               })
                             }
-                            title="Mask Highlight Color"
+                            title="Mask Highlight Colour"
                             className="w-6 h-5 rounded cursor-pointer bg-transparent border-0"
                           />
                         </div>
@@ -2361,7 +2365,105 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
 
               {juxtaposeMode === 'landsat-day-pass' && (
-                <div className="space-y-1.5 pt-1">
+                <div className="space-y-2 pt-1">
+                  {/* Auto-Composite vs Single Scene mode switch */}
+                  <div className="grid grid-cols-2 rounded-md bg-slate-950 border border-slate-800 p-0.5 text-[10.5px] font-medium">
+                    <button
+                      type="button"
+                      onClick={() => onToggleAutoComposite(true)}
+                      title="Automatically mosaic adjacent descending daytime WRS-2 tiles so the comparison covers the entire LHS nighttime swath"
+                      className={`py-1 px-2 rounded transition cursor-pointer ${
+                        autoCompositeDaytime
+                          ? 'bg-violet-500/25 text-violet-200 border border-violet-400/50'
+                          : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                      }`}
+                    >
+                      Auto-Composite
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleAutoComposite(false)}
+                      title="Use only a single daytime Landsat scene"
+                      className={`py-1 px-2 rounded transition cursor-pointer ${
+                        !autoCompositeDaytime
+                          ? 'bg-violet-500/25 text-violet-200 border border-violet-400/50'
+                          : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                      }`}
+                    >
+                      Single Scene
+                    </button>
+                  </div>
+
+                  {compareCompositeInfo && compareCompositeInfo.tiles.length > 0 && (
+                    <div className="rounded-md bg-slate-950/90 border border-slate-800 p-2 space-y-1.5 text-[10px]">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-semibold text-emerald-300">
+                          Swath Overlap:{' '}
+                          {autoCompositeDaytime
+                            ? `${compareCompositeInfo.compositeCoveragePct}%`
+                            : `${compareCompositeInfo.singleTileCoveragePct}%`}
+                        </span>
+                        <span className="font-mono text-slate-400">
+                          {autoCompositeDaytime
+                            ? `${compareCompositeInfo.tiles.length} WRS-2 tiles`
+                            : '1 WRS-2 tile'}
+                        </span>
+                      </div>
+
+                      {autoCompositeDaytime &&
+                        compareCompositeInfo.tiles.length > 1 &&
+                        compareCompositeInfo.compositeCoveragePct >
+                          compareCompositeInfo.singleTileCoveragePct && (
+                          <div className="text-[9.5px] text-violet-300/90 font-mono">
+                            1 tile: {compareCompositeInfo.singleTileCoveragePct}% → Mosaic:{' '}
+                            {compareCompositeInfo.compositeCoveragePct}% of LHS WRS{' '}
+                            {compareCompositeInfo.lhsWrs} swath
+                          </div>
+                        )}
+
+                      {autoCompositeDaytime && (
+                        <div className="space-y-1 pt-0.5 border-t border-slate-800/80">
+                          {compareCompositeInfo.tiles.map((tile, idx) => {
+                            const wrs = `${tile.properties['landsat:wrs_path']}/${tile.properties['landsat:wrs_row']}`;
+                            const dt = tile.properties.datetime.slice(0, 10);
+                            const sat =
+                              tile.properties.platform === 'LANDSAT_9' ? 'L9' : 'L8';
+                            const cc = tile.properties['eo:cloud_cover'];
+                            const ccStr =
+                              cc !== undefined ? `${cc.toFixed(1)}%` : '—';
+                            const epsg = tile.properties['proj:epsg'];
+                            const deltaStr = activeScene
+                              ? (() => {
+                                  const d = Math.round(
+                                    (Date.parse(tile.properties.datetime) -
+                                      Date.parse(activeScene.properties.datetime)) /
+                                      86_400_000
+                                  );
+                                  return `${d >= 0 ? '+' : ''}${d}d`;
+                                })()
+                              : '';
+                            return (
+                              <div
+                                key={tile.id}
+                                className="flex items-center justify-between gap-1 font-mono text-[9.5px] text-slate-300"
+                              >
+                                <span className="truncate">
+                                  <span className="text-amber-300">
+                                    #{idx + 1}
+                                  </span>{' '}
+                                  {wrs} • {dt} ({deltaStr})
+                                </span>
+                                <span className="shrink-0 text-slate-400">
+                                  {ccStr} • {sat} • {epsg}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <div className="flex items-center gap-1.5">
                     {daytimeCandidates.length > 0 ? (
                       <>
@@ -2381,6 +2483,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               cc !== undefined ? `${cc.toFixed(0)}% cld` : 'Scene';
                             const sat =
                               c.properties.platform === 'LANDSAT_9' ? 'L9' : 'L8';
+                            const wrs = `${c.properties['landsat:wrs_path']}/${c.properties['landsat:wrs_row']}`;
                             const deltaStr = activeScene
                               ? (() => {
                                   const d = Math.round(
@@ -2394,7 +2497,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             return (
                               <option key={c.id} value={c.id}>
                                 {c.properties.datetime.slice(0, 10)}
-                                {deltaStr} • {ccStr} • {sat}
+                                {deltaStr} • {wrs} • {ccStr} • {sat}
                               </option>
                             );
                           })}
@@ -2403,7 +2506,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           type="button"
                           onClick={onAutoFindDaytime}
                           disabled={findingDaytime}
-                          title="Re-match nearest daytime Landsat 8/9 pass"
+                          title="Re-match swath-covering daytime Landsat 8/9 mosaic"
                           className="p-1.5 rounded bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-700 text-violet-300 cursor-pointer shrink-0"
                         >
                           <RotateCcw className="w-3 h-3" />
@@ -2418,7 +2521,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       >
                         {findingDaytime
                           ? 'Searching USGS STAC…'
-                          : 'Auto-Match Nearest Day L8/9'}
+                          : 'Auto-Match Daytime Swath'}
                       </button>
                     )}
                   </div>
@@ -2431,7 +2534,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     }
                     className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-100"
                   >
-                    <option value="true-color">True Color (B4-B3-B2)</option>
+                    <option value="true-color">True Colour (B4-B3-B2)</option>
                     <option value="thermal-b10">Day Thermal B10</option>
                     <option value="swir-b7-osint">SWIR B7 Hotspots (OSINT)</option>
                     <option value="swir-fire">SWIR Fire (B7-B6-B5)</option>
@@ -2677,9 +2780,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div className="p-5 rounded-lg bg-slate-900/60 border border-slate-800 text-center space-y-2">
                 <Bookmark className="w-6 h-6 text-slate-600 mx-auto" />
                 <p className="text-xs text-slate-300">
-                  No pins saved yet. Save the current visualization state from the{' '}
+                  No pins saved yet. Save the current visualisation state from the{' '}
                   <span className="text-emerald-300 font-semibold">
-                    Visualize
+                    Visualise
                   </span>{' '}
                   tab or click <span className="text-emerald-300">Pin Current</span>.
                 </p>

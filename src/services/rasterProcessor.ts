@@ -333,6 +333,125 @@ export function getRecommendedRangeForPreset(
   return [Number(stats.p2.toFixed(2)), Number(Math.max(stats.p98, stats.p2 + 0.1).toFixed(2))];
 }
 
+export interface TrueColorBalance {
+  minR: number;
+  minG: number;
+  minB: number;
+  spanR: number;
+  spanG: number;
+  spanB: number;
+  refSunSin: number;
+}
+
+export function computeTrueColorBalance(
+  rBand: Uint16Array,
+  gBand: Uint16Array,
+  bBand: Uint16Array,
+  minVal: number,
+  maxVal: number,
+  sunElevationDeg = 35
+): TrueColorBalance {
+  const rr = sampleBandRange(rBand);
+  const rg = sampleBandRange(gBand);
+  const rb = sampleBandRange(bBand);
+  const safeSpan = Math.max(1e-5, maxVal - minVal);
+  const p2Mean = (rr.p2 + rg.p2 + rb.p2) / 3;
+  const meanSpan = Math.max(
+    1,
+    (rr.p98 - rr.p2 + (rg.p98 - rg.p2) + (rb.p98 - rb.p2)) / 3
+  );
+  const channelScale = (span: number) =>
+    Math.max(0.75, Math.min(1.35, span / meanSpan)) * safeSpan;
+
+  return {
+    minR: minVal + (rr.p2 - p2Mean),
+    minG: minVal + (rg.p2 - p2Mean),
+    minB: minVal + (rb.p2 - p2Mean),
+    spanR: Math.max(1, channelScale(rr.p98 - rr.p2)),
+    spanG: Math.max(1, channelScale(rg.p98 - rg.p2)),
+    spanB: Math.max(1, channelScale(rb.p98 - rb.p2)),
+    refSunSin: Math.max(0.15, Math.sin((sunElevationDeg * Math.PI) / 180)),
+  };
+}
+
+/**
+ * Computes a shared True Colour balance across multi-tile daytime mosaics using
+ * the darkest tile's 2nd percentile so dark ocean water is preserved alongside bright terrain.
+ */
+export function computeMultiTileTrueColorBalance(
+  tiles: Array<{
+    rBand: Uint16Array;
+    gBand: Uint16Array;
+    bBand: Uint16Array;
+    sunElevationDeg?: number;
+  }>,
+  fallbackMin: number,
+  fallbackMax: number
+): TrueColorBalance | undefined {
+  if (tiles.length === 0) return undefined;
+  const refSunSin = Math.max(
+    0.15,
+    Math.sin(((tiles[0].sunElevationDeg ?? 35) * Math.PI) / 180)
+  );
+  let minP2 = Infinity;
+  let maxP98 = -Infinity;
+  let sumR = 0;
+  let sumG = 0;
+  let sumB = 0;
+  let sumSpanR = 0;
+  let sumSpanG = 0;
+  let sumSpanB = 0;
+
+  for (const t of tiles) {
+    const sunSin = Math.max(
+      0.15,
+      Math.sin(((t.sunElevationDeg ?? 35) * Math.PI) / 180)
+    );
+    const scale = refSunSin / sunSin;
+    const adj = (v: number) => 5000 + (v - 5000) * scale;
+    const rr = sampleBandRange(t.rBand);
+    const rg = sampleBandRange(t.gBand);
+    const rb = sampleBandRange(t.bBand);
+    const rP2 = adj(rr.p2);
+    const gP2 = adj(rg.p2);
+    const bP2 = adj(rb.p2);
+    const rP98 = adj(rr.p98);
+    const gP98 = adj(rg.p98);
+    const bP98 = adj(rb.p98);
+    const p2Mean = (rP2 + gP2 + bP2) / 3;
+    const p98Mean = (rP98 + gP98 + bP98) / 3;
+    if (p2Mean < minP2) minP2 = p2Mean;
+    if (p98Mean > maxP98) maxP98 = p98Mean;
+    sumR += rP2 - p2Mean;
+    sumG += gP2 - p2Mean;
+    sumB += bP2 - p2Mean;
+    sumSpanR += Math.max(1, rP98 - rP2);
+    sumSpanG += Math.max(1, gP98 - gP2);
+    sumSpanB += Math.max(1, bP98 - bP2);
+  }
+
+  const n = tiles.length;
+  const lo = Number.isFinite(minP2) ? minP2 : fallbackMin;
+  const hi = Number.isFinite(maxP98) && maxP98 > lo ? maxP98 : fallbackMax;
+  const safeSpan = Math.max(1, hi - lo);
+  const avgSpanR = sumSpanR / n;
+  const avgSpanG = sumSpanG / n;
+  const avgSpanB = sumSpanB / n;
+  const meanSpan = Math.max(1, (avgSpanR + avgSpanG + avgSpanB) / 3);
+  const channelScale = (span: number) =>
+    Math.max(0.75, Math.min(1.35, span / meanSpan)) * safeSpan;
+
+  return {
+    minR: lo + sumR / n,
+    minG: lo + sumG / n,
+    minB: lo + sumB / n,
+    spanR: Math.max(1, channelScale(avgSpanR)),
+    spanG: Math.max(1, channelScale(avgSpanG)),
+    spanB: Math.max(1, channelScale(avgSpanB)),
+    refSunSin,
+  };
+}
+
 export interface RenderParams {
   item: StacItem;
   bands: Partial<Record<BandKey, RasterOverview>>;
@@ -346,6 +465,7 @@ export interface RenderParams {
   customMath: CustomMathConfig;
   aoiBbox: [number, number, number, number] | null;
   upsampling?: UpsamplingMode;
+  trueColorBalance?: TrueColorBalance;
 }
 
 export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput | null {
@@ -362,6 +482,7 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
     customMath,
     aoiBbox,
     upsampling = 'bicubic',
+    trueColorBalance,
   } = params;
 
   const presetBandKeys: BandKey[] =
@@ -612,24 +733,22 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
     unit = 'DN';
     thresholdValueForStats = null;
 
-    // Balance per-channel dark object & span to remove Rayleigh blue/purple atmospheric haze
-    const rr = sampleBandRange(rBand);
-    const rg = sampleBandRange(gBand);
-    const rb = sampleBandRange(bBand);
-    const p2Mean = (rr.p2 + rg.p2 + rb.p2) / 3;
-    const meanSpan = Math.max(
-      1,
-      (rr.p98 - rr.p2 + (rg.p98 - rg.p2) + (rb.p98 - rb.p2)) / 3
+    // Use shared cross-tile TOA balance when compositing multiple Landsat swaths, or local Rayleigh balance otherwise
+    const bal =
+      trueColorBalance ??
+      computeTrueColorBalance(
+        rBand,
+        gBand,
+        bBand,
+        minVal,
+        maxVal,
+        item.properties['view:sun_elevation'] ?? 35
+      );
+    const tileSunSin = Math.max(
+      0.15,
+      Math.sin(((item.properties['view:sun_elevation'] ?? 35) * Math.PI) / 180)
     );
-    const channelScale = (span: number) =>
-      Math.max(0.75, Math.min(1.35, span / meanSpan)) * safeSpan;
-
-    const minR = minVal + (rr.p2 - p2Mean);
-    const minG = minVal + (rg.p2 - p2Mean);
-    const minB = minVal + (rb.p2 - p2Mean);
-    const spanR = Math.max(1, channelScale(rr.p98 - rr.p2));
-    const spanG = Math.max(1, channelScale(rg.p98 - rg.p2));
-    const spanB = Math.max(1, channelScale(rb.p98 - rb.p2));
+    const sunScale = trueColorBalance ? bal.refSunSin / tileSunSin : 1;
 
     for (let i = 0; i < totalPixels; i++) {
       const dnR = rBand[i];
@@ -638,11 +757,15 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
       primaryRawDn[i] = dnR;
       if (dnR === 0 && dnG === 0 && dnB === 0) continue;
 
-      valuesGrid[i] = (dnR + dnG + dnB) / 3;
+      const eqR = sunScale === 1 ? dnR : 5000 + (dnR - 5000) * sunScale;
+      const eqG = sunScale === 1 ? dnG : 5000 + (dnG - 5000) * sunScale;
+      const eqB = sunScale === 1 ? dnB : 5000 + (dnB - 5000) * sunScale;
+      valuesGrid[i] = (eqR + eqG + eqB) / 3;
+
       const pIdx = i * 4;
-      rgba[pIdx] = Math.round(Math.pow(clamp01((dnR - minR) / spanR), invGamma) * 255);
-      rgba[pIdx + 1] = Math.round(Math.pow(clamp01((dnG - minG) / spanG), invGamma) * 255);
-      rgba[pIdx + 2] = Math.round(Math.pow(clamp01((dnB - minB) / spanB), invGamma) * 255);
+      rgba[pIdx] = Math.round(Math.pow(clamp01((eqR - bal.minR) / bal.spanR), invGamma) * 255);
+      rgba[pIdx + 1] = Math.round(Math.pow(clamp01((eqG - bal.minG) / bal.spanG), invGamma) * 255);
+      rgba[pIdx + 2] = Math.round(Math.pow(clamp01((eqB - bal.minB) / bal.spanB), invGamma) * 255);
       rgba[pIdx + 3] = 255;
     }
   } else if (preset === 'custom-math') {

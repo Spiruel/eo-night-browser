@@ -183,7 +183,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-400 leading-snug">
-                    1600×1080 publication image with °C/K colorbar legend, North arrow, scene stats,
+                    1600×1080 publication image with °C/K colourbar legend, North arrow, scene stats,
                     and USGS metadata stamp.
                   </p>
                 </button>
@@ -275,7 +275,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           {tab === 'native' && (
             <div className="space-y-2.5">
               <p className="text-xs text-slate-400">
-                Download full-resolution (30m / 100m, ~65–110 MB per band) Cloud-Optimized GeoTIFFs
+                Download full-resolution (30m / 100m, ~65–110 MB per band) Cloud-Optimised GeoTIFFs
                 or calibration metadata directly from <code className="text-cyan-300">s3://usgs-landsat</code>{' '}
                 via zero-auth USGS presigning:
               </p>
