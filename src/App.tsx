@@ -418,7 +418,7 @@ export const App: React.FC = () => {
   );
   const [labelsAboveImagery, setLabelsAboveImagery] = useState(true);
   const [footprintMode, setFootprintMode] = useState<FootprintDisplayMode>(
-    INITIAL_HIGHLIGHT.footprintMode ?? 'none'
+    INITIAL_HIGHLIGHT.footprintMode ?? 'active-only'
   );
 
   // Compare state (Copernicus Split / Opacity + ComparedLayer queue)
@@ -1403,7 +1403,7 @@ export const App: React.FC = () => {
         );
         setBasemap(hl.basemap ?? 'world-imagery');
         setOpacity(hl.opacity ?? 0.9);
-        setFootprintMode(hl.footprintMode ?? 'none');
+        setFootprintMode(hl.footprintMode ?? 'active-only');
         setShowLabelsOverlay(hl.showLabelsOverlay ?? true);
         setAutoSweep(false);
 
