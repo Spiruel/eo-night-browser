@@ -32,8 +32,8 @@ const MiniTile: React.FC<{
   <span
     className={`w-8 h-8 inline-flex items-center justify-center rounded-[2px] border text-[11px] font-mono ${
       active
-        ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12] font-semibold'
-        : 'bg-[#11161d] border-[#283240] text-[#d6dce6]'
+        ? 'bg-[#5fe3c0] border-[#5fe3c0] text-[#0b0b0c] font-semibold'
+        : 'bg-[#141416] border-[#2e2e33] text-[#dcd9d3]'
     }`}
   >
     {children}
@@ -46,16 +46,16 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     title: 'Welcome to NightSight',
     lead: 'Zero-login nighttime Earth Observation browser for USGS Landsat 8 & 9 Collection 2 Level-1.',
     graphic: (
-      <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 bg-[#0c1016] border border-[#252f3d] rounded-[2px]">
+      <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 bg-[#0e0e10] border border-[#2a2a2e] rounded-[2px]">
         <div>
-          <div className="text-[13px] font-bold tracking-[0.1em] text-[#eef2f6]">NIGHTSIGHT</div>
-          <div className="text-[10px] text-[#8c9aad] mt-0.5">Landsat Nighttime Scene Browser</div>
+          <div className="text-[13px] font-bold tracking-[0.1em] text-[#f2f0eb]">NIGHTSIGHT</div>
+          <div className="text-[10px] text-[#8f8c86] mt-0.5">Landsat Nighttime Scene Browser</div>
         </div>
         <div className="flex items-center gap-1.5 font-mono text-[10px]">
-          <span className="px-2 py-1 rounded-[2px] bg-[#18202b] border border-[#283240] text-[#e59a24]">
+          <span className="px-2 py-1 rounded-[2px] bg-[#1c1c1f] border border-[#2e2e33] text-[#5fe3c0]">
             TIRS 10.9 µm
           </span>
-          <span className="px-2 py-1 rounded-[2px] bg-[#18202b] border border-[#283240] text-[#d6dce6]">
+          <span className="px-2 py-1 rounded-[2px] bg-[#1c1c1f] border border-[#2e2e33] text-[#dcd9d3]">
             SWIR 2.2 µm
           </span>
         </div>
@@ -83,21 +83,21 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     title: 'Visualise',
     lead: 'Step individual nighttime passes or composite multi-pass date windows with live radiometric stretch.',
     graphic: (
-      <div className="p-2.5 bg-[#0c1016] border border-[#252f3d] rounded-[2px] space-y-2">
+      <div className="p-2.5 bg-[#0e0e10] border border-[#2a2a2e] rounded-[2px] space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <div className="grid grid-cols-2 border border-[#252f3d] bg-[#11161d] text-[10.5px] font-medium w-36">
-            <span className="py-1 text-center bg-[#e59a24]/15 text-[#e59a24] border-b border-[#e59a24]">
+          <div className="grid grid-cols-2 border border-[#2a2a2e] bg-[#141416] text-[10.5px] font-medium w-36">
+            <span className="py-1 text-center bg-[#5fe3c0]/15 text-[#5fe3c0] border-b border-[#5fe3c0]">
               Single
             </span>
-            <span className="py-1 text-center text-[#8c9aad]">Mosaic</span>
+            <span className="py-1 text-center text-[#8f8c86]">Mosaic</span>
           </div>
-          <div className="flex items-center gap-2 px-2 py-1 bg-[#11161d] border border-[#252f3d] rounded-[2px] font-mono text-[10.5px] text-[#eef2f6]">
-            <ChevronLeft className="w-3 h-3 text-[#8c9aad]" />
+          <div className="flex items-center gap-2 px-2 py-1 bg-[#141416] border border-[#2a2a2e] rounded-[2px] font-mono text-[10.5px] text-[#f2f0eb]">
+            <ChevronLeft className="w-3 h-3 text-[#8f8c86]" />
             <span>2026-07-24</span>
-            <ChevronRight className="w-3 h-3 text-[#8c9aad]" />
+            <ChevronRight className="w-3 h-3 text-[#8f8c86]" />
           </div>
         </div>
-        <div className="grid grid-cols-5 gap-1 text-[9.5px] text-[#9aa7b8]">
+        <div className="grid grid-cols-5 gap-1 text-[9.5px] text-[#a6a29c]">
           {[
             { Icon: UI_ICONS.bookmark, label: 'Pin' },
             { Icon: UI_ICONS.effects, label: 'Effects' },
@@ -107,9 +107,9 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
           ].map(({ Icon, label }) => (
             <div
               key={label}
-              className="py-1 bg-[#11161d] border border-[#252f3d] rounded-[2px] flex flex-col items-center gap-0.5"
+              className="py-1 bg-[#141416] border border-[#2a2a2e] rounded-[2px] flex flex-col items-center gap-0.5"
             >
-              <Icon className="w-3 h-3 text-[#e59a24]" />
+              <Icon className="w-3 h-3 text-[#5fe3c0]" />
               <span>{label}</span>
             </div>
           ))}
@@ -136,17 +136,17 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     title: 'Layers',
     lead: 'Switch between calibrated thermal, SWIR hotspot, fusion, optical, and custom band maths presets.',
     graphic: (
-      <div className="p-2.5 bg-[#0c1016] border border-[#252f3d] rounded-[2px] space-y-1.5">
-        <div className="flex items-center justify-between px-2.5 py-1.5 bg-[#18202b] border border-[#e59a24]/70 rounded-[2px] text-[11px]">
-          <span className="font-medium text-[#eef2f6]">SWIR + Thermal Fusion (B7-B6-B10)</span>
-          <span className="font-mono text-[10px] text-[#e59a24]">RGB</span>
+      <div className="p-2.5 bg-[#0e0e10] border border-[#2a2a2e] rounded-[2px] space-y-1.5">
+        <div className="flex items-center justify-between px-2.5 py-1.5 bg-[#1c1c1f] border border-[#5fe3c0]/70 rounded-[2px] text-[11px]">
+          <span className="font-medium text-[#f2f0eb]">SWIR + Thermal Fusion (B7-B6-B10)</span>
+          <span className="font-mono text-[10px] text-[#5fe3c0]">RGB</span>
         </div>
-        <div className="flex items-center justify-between px-2.5 py-1.5 bg-[#11161d] border border-[#252f3d] rounded-[2px] text-[11px]">
-          <span className="text-[#c5d0de]">Thermal B10 (10.9 µm) Brightness Temp</span>
-          <span className="font-mono text-[10px] text-[#8c9aad]">°C</span>
+        <div className="flex items-center justify-between px-2.5 py-1.5 bg-[#141416] border border-[#2a2a2e] rounded-[2px] text-[11px]">
+          <span className="text-[#d8d5cf]">Thermal B10 (10.9 µm) Brightness Temp</span>
+          <span className="font-mono text-[10px] text-[#8f8c86]">°C</span>
         </div>
         <div
-          className="h-2 w-full rounded-[1px] border border-[#252f3d]"
+          className="h-2 w-full rounded-[1px] border border-[#2a2a2e]"
           style={{
             background:
               'linear-gradient(to right, rgb(8,14,28) 0%, rgb(35,66,100) 45%, rgb(229,154,36) 80%, rgb(255,245,160) 100%)',
@@ -174,13 +174,13 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     title: 'Highlights',
     lead: 'Explore curated nighttime events with pre-tuned spectral presets, basemaps, and comparisons.',
     graphic: (
-      <div className="px-3 py-2 bg-[#0c1016] border border-[#252f3d] border-l-2 border-l-[#e59a24] rounded-[2px] flex items-center justify-between gap-2.5">
+      <div className="px-3 py-2 bg-[#0e0e10] border border-[#2a2a2e] border-l-2 border-l-[#5fe3c0] rounded-[2px] flex items-center justify-between gap-2.5">
         <div className="min-w-0">
-          <div className="text-[12px] font-semibold text-[#eef2f6] truncate">
+          <div className="text-[12px] font-semibold text-[#f2f0eb] truncate">
             Bordeaux Wildfire — Peak Firestorm
           </div>
-          <div className="text-[10.5px] text-[#8c9aad]">Gironde / Médoc, France</div>
-          <div className="text-[10px] font-mono text-[#c5d0de] mt-0.5">2026-07-24</div>
+          <div className="text-[10.5px] text-[#8f8c86]">Gironde / Médoc, France</div>
+          <div className="text-[10px] font-mono text-[#d8d5cf] mt-0.5">2026-07-24</div>
         </div>
         <MiniTile>
           <UI_ICONS.compare className="w-3.5 h-3.5" />
@@ -207,20 +207,20 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     title: 'Compare',
     lead: 'Juxtapose nighttime anomalies against daytime optical swaths or Esri World Imagery.',
     graphic: (
-      <div className="relative h-14 bg-[#0c1016] border border-[#252f3d] rounded-[2px] overflow-hidden">
-        <div className="absolute top-0 left-0 h-[3px] w-[54%] bg-[#e59a24]" />
+      <div className="relative h-14 bg-[#0e0e10] border border-[#2a2a2e] rounded-[2px] overflow-hidden">
+        <div className="absolute top-0 left-0 h-[3px] w-[54%] bg-[#5fe3c0]" />
         <div className="absolute top-0 left-[54%] h-[3px] w-[46%] bg-[#7ea8be]" />
         <div className="absolute inset-0 flex items-center justify-between px-3 text-[10.5px] font-mono">
-          <span className="px-1.5 py-0.5 bg-[#11161d] border border-[#283240] text-[#eef2f6]">
+          <span className="px-1.5 py-0.5 bg-[#141416] border border-[#2e2e33] text-[#f2f0eb]">
             ◀ SWIR + Thermal
           </span>
-          <span className="px-1.5 py-0.5 bg-[#11161d] border border-[#283240] text-[#d6dce6]">
+          <span className="px-1.5 py-0.5 bg-[#141416] border border-[#2e2e33] text-[#dcd9d3]">
             DAY — Esri World ▶
           </span>
         </div>
         <div className="absolute top-0 bottom-0 left-[54%] -translate-x-1/2 flex items-center justify-center">
-          <div className="w-[2px] h-full bg-[#e59a24]" />
-          <span className="absolute w-5 h-7 rounded-[2px] bg-[#11161d] border border-[#e59a24] text-[#e59a24] flex items-center justify-center">
+          <div className="w-[2px] h-full bg-[#5fe3c0]" />
+          <span className="absolute w-5 h-7 rounded-[2px] bg-[#141416] border border-[#5fe3c0] text-[#5fe3c0] flex items-center justify-center">
             <UI_ICONS.curtainGrip className="w-3 h-3" />
           </span>
         </div>
@@ -246,12 +246,12 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     title: 'Pins',
     lead: 'Bookmark exact scene, layer, stretch, and camera states locally in your browser.',
     graphic: (
-      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#0c1016] border border-[#252f3d] rounded-[2px]">
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] bg-[#e59a24] text-[#0a0d12] text-[11px] font-semibold">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#0e0e10] border border-[#2a2a2e] rounded-[2px]">
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] bg-[#5fe3c0] text-[#0b0b0c] text-[11px] font-semibold">
           <UI_ICONS.bookmark className="w-3.5 h-3.5" />
           Pin Current
         </span>
-        <span className="px-2.5 py-1 rounded-[2px] bg-[#18202b] border border-[#283240] text-[11px] text-[#d6dce6]">
+        <span className="px-2.5 py-1 rounded-[2px] bg-[#1c1c1f] border border-[#2e2e33] text-[11px] text-[#dcd9d3]">
           Compare all
         </span>
       </div>
@@ -272,18 +272,18 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     title: 'WMS / WMTS Overlays',
     lead: 'Add external OGC WMS, WMTS, or XYZ tile services directly onto the map.',
     graphic: (
-      <div className="p-2.5 bg-[#0c1016] border border-[#252f3d] rounded-[2px] space-y-1.5">
+      <div className="p-2.5 bg-[#0e0e10] border border-[#2a2a2e] rounded-[2px] space-y-1.5">
         <div className="flex items-center justify-between text-[10.5px]">
-          <span className="font-semibold uppercase tracking-wider text-[#8c9aad]">
+          <span className="font-semibold uppercase tracking-wider text-[#8f8c86]">
             WMS / WMTS Overlays
           </span>
-          <span className="text-[#e59a24] font-medium">+ Add Layer</span>
+          <span className="text-[#5fe3c0] font-medium">+ Add Layer</span>
         </div>
         <div className="flex items-center gap-1.5 text-[10.5px] font-mono">
-          <span className="flex-1 px-2 py-1 bg-[#11161d] border border-[#283240] text-[#9aa7b8] truncate">
+          <span className="flex-1 px-2 py-1 bg-[#141416] border border-[#2e2e33] text-[#a6a29c] truncate">
             https://…/wms  or  …/&#123;z&#125;/&#123;x&#125;/&#123;y&#125;.png
           </span>
-          <span className="px-2 py-1 bg-[#18202b] border border-[#2b3646] text-[#eef2f6]">
+          <span className="px-2 py-1 bg-[#1c1c1f] border border-[#36363c] text-[#f2f0eb]">
             Fetch
           </span>
         </div>
@@ -309,14 +309,14 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     title: 'Search',
     lead: 'Query the live USGS Landsat Collection 2 STAC archive for any viewport or date window.',
     graphic: (
-      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#0c1016] border border-[#252f3d] rounded-[2px]">
-        <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[2px] bg-[#11161d] border border-[#e59a24] text-[11.5px] font-medium text-[#eef2f6]">
-          <UI_ICONS.search className="w-3.5 h-3.5 text-[#e59a24]" />
+      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#0e0e10] border border-[#2a2a2e] rounded-[2px]">
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[2px] bg-[#141416] border border-[#5fe3c0] text-[11.5px] font-medium text-[#f2f0eb]">
+          <UI_ICONS.search className="w-3.5 h-3.5 text-[#5fe3c0]" />
           Search this area
         </span>
-        <div className="flex items-center gap-1 font-mono text-[10px] text-[#9aa7b8]">
-          <span className="px-1.5 py-1 bg-[#18202b] border border-[#283240]">Night &lt;0°</span>
-          <span className="px-1.5 py-1 bg-[#18202b] border border-[#283240]">L8 / L9</span>
+        <div className="flex items-center gap-1 font-mono text-[10px] text-[#a6a29c]">
+          <span className="px-1.5 py-1 bg-[#1c1c1f] border border-[#2e2e33]">Night &lt;0°</span>
+          <span className="px-1.5 py-1 bg-[#1c1c1f] border border-[#2e2e33]">L8 / L9</span>
         </div>
       </div>
     ),
@@ -336,9 +336,9 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     title: 'Basemap & Overlays',
     lead: 'Control base maps, place labels, scene outlines, and quick basemap peeking from the top-right bar.',
     graphic: (
-      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#0c1016] border border-[#252f3d] rounded-[2px]">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#0e0e10] border border-[#2a2a2e] rounded-[2px]">
         <div className="flex items-center gap-1.5">
-          <span className="px-2.5 h-8 inline-flex items-center gap-1.5 bg-[#11161d] border border-[#283240] rounded-[2px] text-[11px] text-[#8c9aad]">
+          <span className="px-2.5 h-8 inline-flex items-center gap-1.5 bg-[#141416] border border-[#2e2e33] rounded-[2px] text-[11px] text-[#8f8c86]">
             <UI_ICONS.search className="w-3.5 h-3.5" />
             Go to Place
           </span>
@@ -379,7 +379,7 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     title: 'Area of Interest (AOI)',
     lead: 'Draw a bounding box on the map to scope histograms, STAC searches, and GeoTIFF crops.',
     graphic: (
-      <div className="flex items-center justify-between gap-3 px-3 py-2 bg-[#0c1016] border border-[#252f3d] rounded-[2px]">
+      <div className="flex items-center justify-between gap-3 px-3 py-2 bg-[#0e0e10] border border-[#2a2a2e] rounded-[2px]">
         <div className="flex items-center gap-1.5">
           <MiniTile active>
             <UI_ICONS.aoi className="w-4 h-4" />
@@ -397,11 +397,11 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
             <UI_ICONS.timeSeries className="w-4 h-4" />
           </MiniTile>
         </div>
-        <div className="flex items-end gap-0.5 h-7 px-2 py-1 bg-[#11161d] border border-[#283240] rounded-[2px]">
+        <div className="flex items-end gap-0.5 h-7 px-2 py-1 bg-[#141416] border border-[#2e2e33] rounded-[2px]">
           {[25, 45, 70, 95, 80, 55, 40, 65, 30].map((h, i) => (
             <span
               key={i}
-              className={`w-1.5 ${i >= 2 && i <= 6 ? 'bg-[#e59a24]' : 'bg-[#364457]'}`}
+              className={`w-1.5 ${i >= 2 && i <= 6 ? 'bg-[#5fe3c0]' : 'bg-[#44444b]'}`}
               style={{ height: `${h}%` }}
             />
           ))}
@@ -428,7 +428,7 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     title: 'Download & Share',
     lead: 'Export calibrated scientific rasters, publication snapshots, or share exact live permalinks.',
     graphic: (
-      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#0c1016] border border-[#252f3d] rounded-[2px]">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#0e0e10] border border-[#2a2a2e] rounded-[2px]">
         <div className="flex items-center gap-1.5">
           <MiniTile active>
             <UI_ICONS.download className="w-4 h-4" />
@@ -436,10 +436,10 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
           <MiniTile>HD</MiniTile>
         </div>
         <div className="flex items-center gap-1 font-mono text-[10px]">
-          <span className="px-1.5 py-1 bg-[#18202b] border border-[#283240] text-[#eef2f6]">PNG</span>
-          <span className="px-1.5 py-1 bg-[#18202b] border border-[#e59a24]/60 text-[#e59a24]">Float32 .TIF</span>
-          <span className="px-1.5 py-1 bg-[#18202b] border border-[#283240] text-[#d6dce6]">COGs</span>
-          <span className="px-1.5 py-1 bg-[#18202b] border border-[#283240] text-[#d6dce6]">Python</span>
+          <span className="px-1.5 py-1 bg-[#1c1c1f] border border-[#2e2e33] text-[#f2f0eb]">PNG</span>
+          <span className="px-1.5 py-1 bg-[#1c1c1f] border border-[#5fe3c0]/60 text-[#5fe3c0]">Float32 .TIF</span>
+          <span className="px-1.5 py-1 bg-[#1c1c1f] border border-[#2e2e33] text-[#dcd9d3]">COGs</span>
+          <span className="px-1.5 py-1 bg-[#1c1c1f] border border-[#2e2e33] text-[#dcd9d3]">Python</span>
         </div>
       </div>
     ),
@@ -505,15 +505,15 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
         aria-modal="true"
         aria-label="NightSight Tutorial"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[580px] bg-[#11161d] border border-[#2b3646] rounded-[2px] shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
+        className="w-full max-w-[580px] bg-[#141416] border border-[#36363c] rounded-[2px] shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
       >
         {/* Header */}
         <div className="px-5 pt-4 pb-2 flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-[18px] font-semibold text-[#eef2f6] leading-snug">
+            <h2 className="text-[18px] font-semibold text-[#f2f0eb] leading-snug">
               {slide.title}
             </h2>
-            <p className="text-[12.5px] text-[#9aa7b8] mt-1 leading-snug">
+            <p className="text-[12.5px] text-[#a6a29c] mt-1 leading-snug">
               {slide.lead}
             </p>
           </div>
@@ -521,7 +521,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close tutorial"
-            className="p-1 rounded-[2px] text-[#8c9aad] hover:text-[#eef2f6] hover:bg-[#1f2937] cursor-pointer shrink-0"
+            className="p-1 rounded-[2px] text-[#8f8c86] hover:text-[#f2f0eb] hover:bg-[#232327] cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -531,13 +531,13 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
         <div className="px-5 py-3 overflow-y-auto space-y-3.5">
           {slide.graphic}
 
-          <div className="divide-y divide-[#1c2430] border-t border-[#252f3d]">
+          <div className="divide-y divide-[#222226] border-t border-[#2a2a2e]">
             {slide.items.map((item) => (
               <div
                 key={item.label}
                 className="py-2.5 grid grid-cols-1 sm:grid-cols-[148px_1fr] gap-1 sm:gap-3 text-[12.5px] leading-snug"
               >
-                <span className="font-semibold text-[#eef2f6]">{item.label}</span>
+                <span className="font-semibold text-[#f2f0eb]">{item.label}</span>
                 <span className="text-[#b8c4d4]">{item.detail}</span>
               </div>
             ))}
@@ -551,7 +551,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
                   onClose();
                   onOpenFeedback();
                 }}
-                className="text-[12px] font-medium text-[#e59a24] hover:text-[#f0a830] underline underline-offset-2 cursor-pointer"
+                className="text-[12px] font-medium text-[#5fe3c0] hover:text-[#7ff0d4] underline underline-offset-2 cursor-pointer"
               >
                 {slide.linkLabel}
               </button>
@@ -560,26 +560,26 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
         </div>
 
         {/* Footer: Don't show again | Remind me later  +  1 / 11  < > */}
-        <div className="px-5 py-3 border-t border-[#252f3d] bg-[#0c1016] flex flex-wrap items-center justify-between gap-3">
+        <div className="px-5 py-3 border-t border-[#2a2a2e] bg-[#0e0e10] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onDontShowAgain}
-              className="px-3 py-1.5 rounded-[2px] border border-[#2b3646] bg-[#18202b] hover:bg-[#202a38] text-[12px] font-medium text-[#eef2f6] cursor-pointer"
+              className="px-3 py-1.5 rounded-[2px] border border-[#36363c] bg-[#1c1c1f] hover:bg-[#26262a] text-[12px] font-medium text-[#f2f0eb] cursor-pointer"
             >
               Don&apos;t show again
             </button>
             <button
               type="button"
               onClick={onRemindLater}
-              className="px-3 py-1.5 rounded-[2px] border border-[#252f3d] bg-transparent hover:bg-[#18202b] text-[12px] font-medium text-[#9aa7b8] hover:text-[#eef2f6] cursor-pointer"
+              className="px-3 py-1.5 rounded-[2px] border border-[#2a2a2e] bg-transparent hover:bg-[#1c1c1f] text-[12px] font-medium text-[#a6a29c] hover:text-[#f2f0eb] cursor-pointer"
             >
               Remind me later
             </button>
           </div>
 
           <div className="flex items-center gap-2 ml-auto">
-            <span className="text-[12px] font-mono text-[#8c9aad] mr-1">
+            <span className="text-[12px] font-mono text-[#8f8c86] mr-1">
               {stepIdx + 1} / {TUTORIAL_SLIDES.length}
             </span>
             <button
@@ -587,7 +587,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
               disabled={isFirst}
               onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
               aria-label="Previous slide"
-              className="w-8 h-8 flex items-center justify-center rounded-[2px] border border-[#2b3646] bg-[#18202b] hover:bg-[#202a38] disabled:opacity-35 text-[#eef2f6] cursor-pointer"
+              className="w-8 h-8 flex items-center justify-center rounded-[2px] border border-[#36363c] bg-[#1c1c1f] hover:bg-[#26262a] disabled:opacity-35 text-[#f2f0eb] cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -595,7 +595,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
               <button
                 type="button"
                 onClick={onDontShowAgain}
-                className="h-8 px-3 flex items-center justify-center rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] text-[12px] font-semibold text-[#0a0d12] cursor-pointer"
+                className="h-8 px-3 flex items-center justify-center rounded-[2px] bg-[#5fe3c0] hover:bg-[#7ff0d4] text-[12px] font-semibold text-[#0b0b0c] cursor-pointer"
               >
                 Finish
               </button>
@@ -606,7 +606,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
                   setStepIdx((i) => Math.min(TUTORIAL_SLIDES.length - 1, i + 1))
                 }
                 aria-label="Next slide"
-                className="w-8 h-8 flex items-center justify-center rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] text-[#0a0d12] cursor-pointer"
+                className="w-8 h-8 flex items-center justify-center rounded-[2px] bg-[#5fe3c0] hover:bg-[#7ff0d4] text-[#0b0b0c] cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>

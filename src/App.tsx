@@ -503,6 +503,8 @@ export const App: React.FC = () => {
   const [compareLoading, setCompareLoading] = useState(false);
   const [compareLoadingProgress, setCompareLoadingProgress] = useState<number | null>(null);
   const [findingDaytime, setFindingDaytime] = useState(false);
+  const findingDaytimeRef = useRef(false);
+  findingDaytimeRef.current = findingDaytime;
   const [compareQueue, setCompareQueue] = useState<CompareQueueItem[]>([]);
 
   // Persistent Saved Pins (EO Browser PinPanel)
@@ -1069,15 +1071,17 @@ export const App: React.FC = () => {
     if (eligibleTiles.length === 0) {
       setCompareRendered(null);
       setCompareRenderedTiles([]);
-      setCompareLoadingProgress(null);
-      if (juxtaposeMode === 'landsat-day-pass' && activeScene && !findingDaytime) {
-        void handleAutoFindDaytimeRef.current?.(activeScene, comparePreset);
+      if (!findingDaytimeRef.current) {
+        setCompareLoadingProgress(null);
+        if (juxtaposeMode === 'landsat-day-pass' && activeScene) {
+          void handleAutoFindDaytimeRef.current?.(activeScene, comparePreset);
+        }
       }
       return;
     }
 
     setCompareLoading(true);
-    setCompareLoadingProgress(12);
+    setCompareLoadingProgress((prev) => (prev !== null && prev > 12 && prev < 95 ? prev : 18));
 
     (async () => {
       try {
@@ -1214,7 +1218,6 @@ export const App: React.FC = () => {
     customMath,
     upsampling,
     activeScene,
-    findingDaytime,
   ]);
 
   void compareCalibration;
@@ -1259,6 +1262,8 @@ export const App: React.FC = () => {
       setAutoCompositeDaytime(true);
       setSwipeEnabled(true);
       setFindingDaytime(true);
+      setCompareLoadingProgress(10);
+      let foundTile = false;
       try {
         const res = await findMatchingDaytimeComposite(
           baseScene,
@@ -1269,6 +1274,9 @@ export const App: React.FC = () => {
         setCompareCompositeInfo(res.composite);
         const leadTile = res.composite.tiles[0] ?? res.allCandidates[0] ?? null;
         if (leadTile) {
+          foundTile = true;
+          setCompareLoading(true);
+          setCompareLoadingProgress(28);
           const tiles = res.composite.tiles.length > 0 ? res.composite.tiles : [leadTile];
           const baseMs = Date.parse(baseScene.properties.datetime);
           const dates = tiles.map((t) => t.properties.datetime.slice(0, 10)).sort();
@@ -1340,6 +1348,9 @@ export const App: React.FC = () => {
           setSearchError('No matching daytime optical scene found over this swath.');
         }
       } finally {
+        if (!foundTile) {
+          setCompareLoadingProgress(null);
+        }
         setFindingDaytime(false);
       }
     },
@@ -1989,7 +2000,7 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="w-full h-dvh flex relative bg-[#070b14] text-slate-100 overflow-hidden">
+    <div className="w-full h-dvh flex relative bg-[#0b0b0c] text-slate-100 overflow-hidden">
       <Sidebar
         isMobile={isMobile}
         collapsed={sidebarCollapsed}

@@ -3,6 +3,7 @@ import { Download, RefreshCw, X } from 'lucide-react';
 import type {
   MapCameraState,
   PinnedMarker,
+  SavedPin,
   StacItem,
   VisualizationPresetId,
 } from '../types/landsat';
@@ -19,10 +20,29 @@ interface TimeSeriesModalProps {
   onClose: () => void;
   aoiBbox: [number, number, number, number] | null;
   pinnedMarkers: PinnedMarker[];
+  savedPins: SavedPin[];
+  initialPinId?: string | null;
   mapCamera: MapCameraState;
   activeScene: StacItem | null;
   activePreset: VisualizationPresetId;
   onSelectScene: (item: StacItem) => void;
+}
+
+interface TargetRegionOption {
+  id: string;
+  label: string;
+  shortLabel: string;
+  bbox: [number, number, number, number];
+  anchorMs?: number;
+}
+
+function pointBbox(
+  lng: number,
+  lat: number,
+  halfDegLat: number
+): [number, number, number, number] {
+  const dLng = halfDegLat / Math.max(0.25, Math.cos((lat * Math.PI) / 180));
+  return [lng - dLng, lat - halfDegLat, lng + dLng, lat + halfDegLat];
 }
 
 type SeriesMetric = 'swir-flare' | 'thermal-b10';
@@ -50,37 +70,50 @@ const SPAN_DAYS: Record<TimeSpanKey, number> = {
   '5y': 1826,
 };
 
-function computeRegionBbox(
+function buildTargetOptions(
   aoiBbox: [number, number, number, number] | null,
   pinnedMarkers: PinnedMarker[],
+  savedPins: SavedPin[],
   mapCamera: MapCameraState
-): { bbox: [number, number, number, number]; label: string } {
+): TargetRegionOption[] {
+  const opts: TargetRegionOption[] = [];
   if (aoiBbox) {
-    return {
+    const lat = (aoiBbox[1] + aoiBbox[3]) / 2;
+    const lng = (aoiBbox[0] + aoiBbox[2]) / 2;
+    opts.push({
+      id: 'aoi',
+      shortLabel: 'Drawn AOI',
+      label: `Drawn AOI (${lat.toFixed(3)}°, ${lng.toFixed(3)}°)`,
       bbox: aoiBbox,
-      label: `Drawn AOI (${((aoiBbox[1] + aoiBbox[3]) / 2).toFixed(3)}°, ${((aoiBbox[0] + aoiBbox[2]) / 2).toFixed(3)}°)`,
-    };
+    });
   }
-  if (pinnedMarkers.length > 0) {
-    const p = pinnedMarkers[pinnedMarkers.length - 1];
-    const dLat = 0.012;
-    const dLng = 0.012 / Math.max(0.25, Math.cos((p.lat * Math.PI) / 180));
-    return {
-      bbox: [p.lng - dLng, p.lat - dLat, p.lng + dLng, p.lat + dLat],
-      label: `POI Pin #${pinnedMarkers.length} (${p.lat.toFixed(4)}°, ${p.lng.toFixed(4)}°)`,
-    };
+  for (let i = pinnedMarkers.length - 1; i >= 0; i--) {
+    const p = pinnedMarkers[i];
+    opts.push({
+      id: `poi:${p.id}`,
+      shortLabel: `POI Pin #${i + 1}`,
+      label: `POI Pin #${i + 1} (${p.lat.toFixed(4)}°, ${p.lng.toFixed(4)}°)`,
+      bbox: pointBbox(p.lng, p.lat, 0.012),
+    });
   }
-  const dLat = 0.025;
-  const dLng = 0.025 / Math.max(0.25, Math.cos((mapCamera.lat * Math.PI) / 180));
-  return {
-    bbox: [
-      mapCamera.lng - dLng,
-      mapCamera.lat - dLat,
-      mapCamera.lng + dLng,
-      mapCamera.lat + dLat,
-    ],
+  for (const pin of savedPins) {
+    const [lng, lat] = pin.center;
+    const anchor = Date.parse(pin.scene.properties.datetime);
+    opts.push({
+      id: `pin:${pin.id}`,
+      shortLabel: `Pin: ${pin.title}`,
+      label: `Pin: ${pin.title} (${lat.toFixed(4)}°, ${lng.toFixed(4)}°)`,
+      bbox: pointBbox(lng, lat, 0.018),
+      anchorMs: Number.isFinite(anchor) ? anchor : undefined,
+    });
+  }
+  opts.push({
+    id: 'center',
+    shortLabel: 'Map Centre (±2.8 km)',
     label: `Map Centre ±2.8 km (${mapCamera.lat.toFixed(4)}°, ${mapCamera.lng.toFixed(4)}°)`,
-  };
+    bbox: pointBbox(mapCamera.lng, mapCamera.lat, 0.025),
+  });
+  return opts;
 }
 
 export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
@@ -88,6 +121,8 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
   onClose,
   aoiBbox,
   pinnedMarkers,
+  savedPins,
+  initialPinId = null,
   mapCamera,
   activeScene,
   activePreset,
@@ -101,6 +136,7 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
       : 'thermal-b10'
   );
   const [span, setSpan] = useState<TimeSpanKey>('1y');
+  const [selectedTargetId, setSelectedTargetId] = useState<string>('center');
   const [points, setPoints] = useState<TimeSeriesPoint[]>([]);
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number }>({
@@ -111,9 +147,42 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const runSeqRef = useRef(0);
 
+  const targetOptions = useMemo(
+    () => buildTargetOptions(aoiBbox, pinnedMarkers, savedPins, mapCamera),
+    [aoiBbox, pinnedMarkers, savedPins, mapCamera]
+  );
+
+  // Pick smart default target whenever the modal opens or initialPinId changes
+  useEffect(() => {
+    if (!open) return;
+    if (initialPinId && targetOptions.some((o) => o.id === `pin:${initialPinId}`)) {
+      setSelectedTargetId(`pin:${initialPinId}`);
+      return;
+    }
+    if (aoiBbox) {
+      setSelectedTargetId('aoi');
+      return;
+    }
+    if (pinnedMarkers.length > 0) {
+      setSelectedTargetId(`poi:${pinnedMarkers[pinnedMarkers.length - 1].id}`);
+      return;
+    }
+    if (activeScene) {
+      const matchedPin = savedPins.find((p) => p.scene.id === activeScene.id);
+      if (matchedPin) {
+        setSelectedTargetId(`pin:${matchedPin.id}`);
+        return;
+      }
+    }
+    setSelectedTargetId('center');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialPinId]);
+
   const region = useMemo(
-    () => computeRegionBbox(aoiBbox, pinnedMarkers, mapCamera),
-    [aoiBbox, pinnedMarkers, mapCamera]
+    () =>
+      targetOptions.find((o) => o.id === selectedTargetId) ??
+      targetOptions[0],
+    [targetOptions, selectedTargetId]
   );
 
   // Sync default metric when opening
@@ -138,9 +207,11 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
     setProgress({ done: 0, total: 0 });
 
     try {
-      const anchorMs = activeScene
-        ? Date.parse(activeScene.properties.datetime)
-        : Date.now();
+      const anchorMs =
+        region.anchorMs ??
+        (activeScene
+          ? Date.parse(activeScene.properties.datetime)
+          : Date.now());
       const nowMs = Date.now();
       const spanMs = SPAN_DAYS[targetSpan] * 86_400_000;
       // Window ends at max(anchor + 30d, now) capped at today, or centered around historical anchor
@@ -425,15 +496,15 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
         aria-modal="true"
         aria-label="Statistical Time Series"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[660px] bg-[#11161d] border border-[#2b3646] rounded-[2px] shadow-2xl overflow-hidden flex flex-col max-h-[92dvh]"
+        className="w-full max-w-[660px] bg-[#141416] border border-[#36363c] rounded-[2px] shadow-2xl overflow-hidden flex flex-col max-h-[92dvh]"
       >
         {/* Header */}
-        <div className="px-4 py-3 bg-[#0c1016] border-b border-[#252f3d] flex items-center justify-between gap-3">
+        <div className="px-4 py-3 bg-[#0e0e10] border-b border-[#2a2a2e] flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-[14px] font-semibold text-[#eef2f6]">
+            <h2 className="text-[14px] font-semibold text-[#f2f0eb]">
               Statistical Time Series
             </h2>
-            <p className="text-[11px] font-mono text-[#8c9aad] truncate mt-0.5">
+            <p className="text-[11px] font-mono text-[#8f8c86] truncate mt-0.5">
               {region.label}
             </p>
           </div>
@@ -442,9 +513,9 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
               type="button"
               onClick={handleExportCsv}
               disabled={points.length === 0}
-              className="px-2.5 py-1 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] disabled:opacity-40 border border-[#2b3646] text-[11px] font-medium text-[#d6dce6] flex items-center gap-1.5 cursor-pointer"
+              className="px-2.5 py-1 rounded-[2px] bg-[#1c1c1f] hover:bg-[#26262a] disabled:opacity-40 border border-[#36363c] text-[11px] font-medium text-[#dcd9d3] flex items-center gap-1.5 cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5 text-[#e59a24]" />
+              <Download className="w-3.5 h-3.5 text-[#5fe3c0]" />
               <span>CSV</span>
             </button>
             <button
@@ -452,15 +523,15 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
               onClick={() => void runAnalysis(metric, span)}
               disabled={loading}
               aria-label="Refresh time series"
-              className="p-1.5 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] disabled:opacity-40 border border-[#2b3646] text-[#d6dce6] cursor-pointer"
+              className="p-1.5 rounded-[2px] bg-[#1c1c1f] hover:bg-[#26262a] disabled:opacity-40 border border-[#36363c] text-[#dcd9d3] cursor-pointer"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-[#e59a24]' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-[#5fe3c0]' : ''}`} />
             </button>
             <button
               type="button"
               onClick={onClose}
               aria-label="Close time series"
-              className="p-1.5 rounded-[2px] text-[#8c9aad] hover:text-[#eef2f6] hover:bg-[#1f2937] cursor-pointer"
+              className="p-1.5 rounded-[2px] text-[#8f8c86] hover:text-[#f2f0eb] hover:bg-[#232327] cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -468,9 +539,9 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
         </div>
 
         {/* Determinate progress bar */}
-        <div className="h-[3px] w-full bg-[#0c1016] overflow-hidden">
+        <div className="h-[3px] w-full bg-[#0e0e10] overflow-hidden">
           <div
-            className={`h-full bg-[#e59a24] transition-[width] duration-200 ${
+            className={`h-full bg-[#5fe3c0] transition-[width] duration-200 ${
               loading ? 'opacity-100' : 'opacity-0'
             }`}
             style={{ width: `${loading ? Math.max(10, progressPct) : 100}%` }}
@@ -478,15 +549,15 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
         </div>
 
         {/* Controls Bar: Metric + Time Window */}
-        <div className="px-4 py-2.5 bg-[#0e131a] border-b border-[#252f3d] flex flex-wrap items-center justify-between gap-2">
-          <div className="grid grid-cols-2 border border-[#252f3d] bg-[#0c1016] text-[11px] font-medium">
+        <div className="px-4 py-2.5 bg-[#0e131a] border-b border-[#2a2a2e] flex flex-wrap items-center justify-between gap-2">
+          <div className="grid grid-cols-2 border border-[#2a2a2e] bg-[#0e0e10] text-[11px] font-medium">
             <button
               type="button"
               onClick={() => setMetric('swir-flare')}
               className={`px-2.5 py-1.5 transition-colors cursor-pointer ${
                 metric === 'swir-flare'
-                  ? 'bg-[#e59a24]/15 text-[#e59a24] border-b border-[#e59a24]'
-                  : 'text-[#8c9aad] hover:text-[#eef2f6]'
+                  ? 'bg-[#5fe3c0]/15 text-[#5fe3c0] border-b border-[#5fe3c0]'
+                  : 'text-[#8f8c86] hover:text-[#f2f0eb]'
               }`}
             >
               SWIR B7 Flares (DN)
@@ -494,10 +565,10 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
             <button
               type="button"
               onClick={() => setMetric('thermal-b10')}
-              className={`px-2.5 py-1.5 border-l border-[#252f3d] transition-colors cursor-pointer ${
+              className={`px-2.5 py-1.5 border-l border-[#2a2a2e] transition-colors cursor-pointer ${
                 metric === 'thermal-b10'
-                  ? 'bg-[#e59a24]/15 text-[#e59a24] border-b border-[#e59a24]'
-                  : 'text-[#8c9aad] hover:text-[#eef2f6]'
+                  ? 'bg-[#5fe3c0]/15 text-[#5fe3c0] border-b border-[#5fe3c0]'
+                  : 'text-[#8f8c86] hover:text-[#f2f0eb]'
               }`}
             >
               Thermal B10 (°C)
@@ -512,8 +583,8 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
                 onClick={() => setSpan(k)}
                 className={`px-2 py-1 rounded-[2px] border uppercase transition-colors cursor-pointer ${
                   span === k
-                    ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24] font-semibold'
-                    : 'bg-[#0c1016] border-[#252f3d] text-[#8c9aad] hover:text-[#eef2f6]'
+                    ? 'bg-[#5fe3c0]/15 border-[#5fe3c0]/70 text-[#5fe3c0] font-semibold'
+                    : 'bg-[#0e0e10] border-[#2a2a2e] text-[#8f8c86] hover:text-[#f2f0eb]'
                 }`}
               >
                 {k}
@@ -531,14 +602,14 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
           )}
 
           {/* SVG Time Series Chart */}
-          <div className="bg-[#0a0d12] border border-[#252f3d] rounded-[2px] p-2.5 space-y-1.5">
+          <div className="bg-[#0b0b0c] border border-[#2a2a2e] rounded-[2px] p-2.5 space-y-1.5">
             <div className="flex items-center justify-between text-[11px]">
-              <span className="text-[#9aa7b8]">
+              <span className="text-[#a6a29c]">
                 {isSwir
                   ? 'Peak SWIR B7 Radiance (DN) with Mean–Max range'
                   : 'Mean Brightness Temp (°C) with Min–Max range'}
               </span>
-              <span className="font-mono text-[#8c9aad]">
+              <span className="font-mono text-[#8f8c86]">
                 {loading && progress.total > 0
                   ? `Sampling ${progress.done} / ${progress.total} passes`
                   : hovered
@@ -564,14 +635,14 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
                         x2={W - PAD_R}
                         y1={y}
                         y2={y}
-                        stroke="#1c2430"
+                        stroke="#222226"
                         strokeWidth="1"
                       />
                       <text
                         x={PAD_L - 6}
                         y={y + 3}
                         textAnchor="end"
-                        fill="#667589"
+                        fill="#6a6761"
                         fontSize="9.5"
                         fontFamily="IBM Plex Mono, monospace"
                       >
@@ -597,7 +668,7 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
 
                 {/* Shaded range band */}
                 {bandAreaPath && (
-                  <path d={bandAreaPath} fill="#e59a24" fillOpacity="0.12" />
+                  <path d={bandAreaPath} fill="#5fe3c0" fillOpacity="0.12" />
                 )}
 
                 {/* Primary series line */}
@@ -605,7 +676,7 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
                   <path
                     d={linePath}
                     fill="none"
-                    stroke="#e59a24"
+                    stroke="#5fe3c0"
                     strokeWidth="2"
                   />
                 )}
@@ -628,7 +699,7 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
                             ? 'end'
                             : 'middle'
                       }
-                      fill="#8c9aad"
+                      fill="#8f8c86"
                       fontSize="9.5"
                       fontFamily="IBM Plex Mono, monospace"
                     >
@@ -657,8 +728,8 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
                         cx={cx}
                         cy={cy}
                         r={isHov ? 4.5 : 3}
-                        fill={isHov ? '#eef2f6' : '#e59a24'}
-                        stroke="#0a0d12"
+                        fill={isHov ? '#f2f0eb' : '#5fe3c0'}
+                        stroke="#0b0b0c"
                         strokeWidth="1.5"
                       />
                     </g>
@@ -666,7 +737,7 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
                 })}
               </svg>
             ) : (
-              <div className="h-[190px] flex items-center justify-center text-xs text-[#667589] font-mono">
+              <div className="h-[190px] flex items-center justify-center text-xs text-[#6a6761] font-mono">
                 {loading
                   ? 'Querying USGS STAC and sampling COG overviews…'
                   : 'No data points in selected window'}
@@ -676,30 +747,30 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
 
           {/* Summary Stat Strip */}
           {summary && (
-            <div className="grid grid-cols-4 border border-[#252f3d] divide-x divide-[#252f3d] bg-[#0c1016] text-[11px] font-mono">
+            <div className="grid grid-cols-4 border border-[#2a2a2e] divide-x divide-[#2a2a2e] bg-[#0e0e10] text-[11px] font-mono">
               <div className="px-2.5 py-2">
-                <div className="text-[9.5px] text-[#667589]">PASSES</div>
-                <div className="text-[#eef2f6] font-semibold mt-0.5">
+                <div className="text-[9.5px] text-[#6a6761]">PASSES</div>
+                <div className="text-[#f2f0eb] font-semibold mt-0.5">
                   {points.length}
                 </div>
               </div>
               <div className="px-2.5 py-2">
-                <div className="text-[9.5px] text-[#667589]">PEAK</div>
-                <div className="text-[#e59a24] font-semibold mt-0.5">
+                <div className="text-[9.5px] text-[#6a6761]">PEAK</div>
+                <div className="text-[#5fe3c0] font-semibold mt-0.5">
                   {isSwir ? Math.round(summary.peak).toLocaleString() : summary.peak.toFixed(1)} {unit}
                 </div>
               </div>
               <div className="px-2.5 py-2">
-                <div className="text-[9.5px] text-[#667589]">MEAN</div>
-                <div className="text-[#d6dce6] font-semibold mt-0.5">
+                <div className="text-[9.5px] text-[#6a6761]">MEAN</div>
+                <div className="text-[#dcd9d3] font-semibold mt-0.5">
                   {isSwir ? Math.round(summary.avg).toLocaleString() : summary.avg.toFixed(1)} {unit}
                 </div>
               </div>
               <div className="px-2.5 py-2">
-                <div className="text-[9.5px] text-[#667589]">
+                <div className="text-[9.5px] text-[#6a6761]">
                   {isSwir ? 'FLARE PASSES' : 'MIN'}
                 </div>
-                <div className="text-[#eef2f6] font-semibold mt-0.5">
+                <div className="text-[#f2f0eb] font-semibold mt-0.5">
                   {isSwir
                     ? `${summary.activeFlarePasses} / ${points.length}`
                     : `${summary.minVal.toFixed(1)} ${unit}`}
@@ -710,9 +781,9 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
 
           {/* Compact Pass Table (click any row to load scene) */}
           {points.length > 0 && (
-            <div className="border border-[#252f3d] bg-[#0c1016] max-h-40 overflow-y-auto">
+            <div className="border border-[#2a2a2e] bg-[#0e0e10] max-h-40 overflow-y-auto">
               <table className="w-full text-left font-mono text-[10.5px]">
-                <thead className="sticky top-0 bg-[#11161d] border-b border-[#252f3d] text-[#8c9aad]">
+                <thead className="sticky top-0 bg-[#141416] border-b border-[#2a2a2e] text-[#8f8c86]">
                   <tr>
                     <th className="px-2.5 py-1.5 font-medium">Date</th>
                     <th className="px-2 py-1.5 font-medium">Sat</th>
@@ -726,7 +797,7 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
                     )}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#1c2430]">
+                <tbody className="divide-y divide-[#222226]">
                   {[...points].reverse().map((pt) => (
                     <tr
                       key={pt.scene.id}
@@ -734,15 +805,15 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
                         onSelectScene(pt.scene);
                         onClose();
                       }}
-                      className="hover:bg-[#18202b] cursor-pointer text-[#d6dce6]"
+                      className="hover:bg-[#1c1c1f] cursor-pointer text-[#dcd9d3]"
                     >
-                      <td className="px-2.5 py-1.5 text-[#eef2f6]">{pt.dateStr}</td>
-                      <td className="px-2 py-1.5 text-[#8c9aad]">{pt.platform}</td>
-                      <td className="px-2 py-1.5 text-[#8c9aad]">{pt.wrs}</td>
+                      <td className="px-2.5 py-1.5 text-[#f2f0eb]">{pt.dateStr}</td>
+                      <td className="px-2 py-1.5 text-[#8f8c86]">{pt.platform}</td>
+                      <td className="px-2 py-1.5 text-[#8f8c86]">{pt.wrs}</td>
                       <td className="px-2 py-1.5 text-right">
                         {isSwir ? Math.round(pt.mean).toLocaleString() : pt.mean.toFixed(1)}
                       </td>
-                      <td className="px-2 py-1.5 text-right text-[#e59a24] font-semibold">
+                      <td className="px-2 py-1.5 text-right text-[#5fe3c0] font-semibold">
                         {isSwir ? Math.round(pt.max).toLocaleString() : pt.max.toFixed(1)}
                       </td>
                       {isSwir && (
