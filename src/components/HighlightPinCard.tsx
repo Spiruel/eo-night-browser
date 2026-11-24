@@ -96,15 +96,15 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
           onSelect();
         }
       }}
-      className={`group border-b border-[#222226] transition-colors cursor-pointer select-none ${
+      className={`group border-b border-[#1c2430] transition-colors cursor-pointer select-none ${
         active
-          ? 'bg-[#1c1c1f] border-l-2 border-l-[#5fe3c0]'
+          ? 'bg-[#18202b] border-l-2 border-l-[#e59a24]'
           : 'bg-transparent border-l-2 border-l-transparent hover:bg-[#161d27]'
       }`}
     >
       <div className="px-3 py-2.5 flex gap-2.5">
         {/* Copernicus PinPreviewImage */}
-        <div className="relative w-[60px] h-[60px] shrink-0 rounded-[2px] overflow-hidden border border-[#2a2a2e] bg-[#0b0b0c] flex items-center justify-center">
+        <div className="relative w-[60px] h-[60px] shrink-0 rounded-[2px] overflow-hidden border border-[#252f3d] bg-[#0a0d12] flex items-center justify-center">
           {thumbnailUrl ? (
             <img
               src={thumbnailUrl}
@@ -112,13 +112,13 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
               className="w-full h-full object-cover"
             />
           ) : (
-            <div className="flex flex-col items-center justify-center gap-1 text-[#6a6761]">
+            <div className="flex flex-col items-center justify-center gap-1 text-[#667589]">
               {orbitMode === 'day' ? (
                 <Sun className="w-4 h-4 text-[#7ea8be]" />
               ) : (
-                <Flame className="w-4 h-4 text-[#5fe3c0]" />
+                <Flame className="w-4 h-4 text-[#e59a24]" />
               )}
-              <span className="text-[9px] font-mono uppercase tracking-tight text-[#8f8c86]">
+              <span className="text-[9px] font-mono uppercase tracking-tight text-[#8c9aad]">
                 {orbitMode === 'day' ? 'DAY' : 'NIGHT'}
               </span>
             </div>
@@ -127,8 +127,8 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
             title={orbitMode === 'day' ? 'Daytime Landsat' : 'Nighttime Landsat'}
             className={`absolute bottom-0.5 left-0.5 px-1 py-0.5 rounded-[1px] text-[8px] font-semibold uppercase flex items-center ${
               orbitMode === 'day'
-                ? 'bg-[#0e0e10]/90 text-[#7ea8be]'
-                : 'bg-[#0e0e10]/90 text-[#5fe3c0]'
+                ? 'bg-[#0c1016]/90 text-[#7ea8be]'
+                : 'bg-[#0c1016]/90 text-[#e59a24]'
             }`}
           >
             {orbitMode === 'day' ? (
@@ -154,11 +154,11 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
                     value={draftTitle}
                     onChange={(e) => setDraftTitle(e.target.value)}
                     autoFocus
-                    className="w-full bg-[#0b0b0c] border border-[#5fe3c0] rounded-[2px] px-1.5 py-0.5 text-xs text-[#f2f0eb] outline-none"
+                    className="w-full bg-[#0a0d12] border border-[#e59a24] rounded-[2px] px-1.5 py-0.5 text-xs text-[#eef2f6] outline-none"
                   />
                   <button
                     type="submit"
-                    className="p-1 rounded-[2px] bg-[#5fe3c0] text-[#0b0b0c] hover:bg-[#7ff0d4]"
+                    className="p-1 rounded-[2px] bg-[#e59a24] text-[#0a0d12] hover:bg-[#f0a830]"
                     title="Save name"
                   >
                     <Check className="w-3 h-3" />
@@ -170,7 +170,7 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
                       setDraftTitle(title);
                       setEditing(false);
                     }}
-                    className="p-1 rounded-[2px] bg-[#222226] text-[#a6a29c] hover:text-[#f2f0eb]"
+                    className="p-1 rounded-[2px] bg-[#1c2430] text-[#9aa7b8] hover:text-[#eef2f6]"
                     title="Cancel"
                   >
                     <X className="w-3 h-3" />
@@ -179,7 +179,7 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
               ) : (
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1">
-                    <h4 className="text-[13px] font-semibold text-[#f2f0eb] leading-snug truncate">
+                    <h4 className="text-[13px] font-semibold text-[#eef2f6] leading-snug truncate">
                       {title}
                     </h4>
                     {editable && onRename && (
@@ -191,18 +191,18 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
                           setEditing(true);
                         }}
                         title="Rename pin"
-                        className="opacity-75 md:opacity-0 md:group-hover:opacity-100 text-[#8f8c86] hover:text-[#f2f0eb] transition-opacity p-0.5"
+                        className="opacity-75 md:opacity-0 md:group-hover:opacity-100 text-[#8c9aad] hover:text-[#eef2f6] transition-opacity p-0.5"
                       >
                         <Pencil className="w-3 h-3" />
                       </button>
                     )}
                   </div>
                   {subtitle && (
-                    <div className="text-[11px] text-[#8f8c86] truncate mt-0.5">
+                    <div className="text-[11px] text-[#8c9aad] truncate mt-0.5">
                       {subtitle}
                     </div>
                   )}
-                  <div className="text-[10.5px] text-[#d8d5cf] truncate">
+                  <div className="text-[10.5px] text-[#c5d0de] truncate">
                     {presetMeta?.shortLabel ?? presetMeta?.label ?? preset}
                   </div>
                 </div>
@@ -219,7 +219,7 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
                     }}
                     title="Statistical Time Series"
                     aria-label={`Time series for ${title}`}
-                    className="p-1 rounded-[2px] border bg-[#0e0e10] border-[#2a2a2e] text-[#8f8c86] hover:text-[#5fe3c0] hover:border-[#5fe3c0]/60 transition-colors cursor-pointer"
+                    className="p-1 rounded-[2px] border bg-[#0c1016] border-[#252f3d] text-[#8c9aad] hover:text-[#e59a24] hover:border-[#e59a24]/60 transition-colors cursor-pointer"
                   >
                     <TimeSeriesIcon className="w-3.5 h-3.5" />
                   </button>
@@ -234,8 +234,8 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
                   aria-label={`Add ${title} to compare`}
                   className={`p-1 rounded-[2px] border transition-colors ${
                     isPinnedCompare
-                      ? 'bg-[#5fe3c0]/15 border-[#5fe3c0]/60 text-[#5fe3c0]'
-                      : 'bg-[#0e0e10] border-[#2a2a2e] text-[#8f8c86] hover:text-[#f2f0eb] hover:border-[#44444b]'
+                      ? 'bg-[#e59a24]/15 border-[#e59a24]/60 text-[#e59a24]'
+                      : 'bg-[#0c1016] border-[#252f3d] text-[#8c9aad] hover:text-[#eef2f6] hover:border-[#364457]'
                   }`}
                 >
                   <ArrowLeftRight className="w-3.5 h-3.5" />
@@ -249,7 +249,7 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
                     }}
                     title="Remove pin"
                     aria-label={`Remove ${title}`}
-                    className="p-1 rounded-[2px] border bg-[#0e0e10] border-[#2a2a2e] text-[#8f8c86] hover:text-[#d9534f] hover:border-[#d9534f]/50 transition-colors"
+                    className="p-1 rounded-[2px] border bg-[#0c1016] border-[#252f3d] text-[#8c9aad] hover:text-[#d9534f] hover:border-[#d9534f]/50 transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -259,8 +259,8 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
           </div>
 
           {/* Date + Lat/Lon Zoom + Description Accordion */}
-          <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-[#8f8c86]">
-            <span className="font-mono text-[#d8d5cf] whitespace-nowrap">
+          <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-[#8c9aad]">
+            <span className="font-mono text-[#c5d0de] whitespace-nowrap">
               {dateStr}
             </span>
             <div className="flex items-center gap-2 shrink-0">
@@ -271,7 +271,7 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
                   onZoomTo();
                 }}
                 title="Zoom to location"
-                className="inline-flex items-center gap-1 font-mono text-[10.5px] text-[#a6a29c] hover:text-[#5fe3c0] transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1 font-mono text-[10.5px] text-[#9aa7b8] hover:text-[#e59a24] transition-colors whitespace-nowrap"
               >
                 <Crosshair className="w-3 h-3 shrink-0" />
                 <span>
@@ -286,7 +286,7 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
                 }}
                 title={expanded ? 'Hide description' : 'Show description'}
                 aria-label={expanded ? 'Hide description' : 'Show description'}
-                className="p-0.5 rounded-[2px] hover:bg-[#26262a] text-[#8f8c86] hover:text-[#f2f0eb] transition-colors"
+                className="p-0.5 rounded-[2px] hover:bg-[#202a38] text-[#8c9aad] hover:text-[#eef2f6] transition-colors"
               >
                 {expanded ? (
                   <ChevronUp className="w-3.5 h-3.5" />
@@ -303,17 +303,17 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
       {expanded && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="px-3 pb-3 pt-2 border-t border-[#222226] bg-[#0e131a] space-y-1.5 cursor-default"
+          className="px-3 pb-3 pt-2 border-t border-[#1c2430] bg-[#0e131a] space-y-1.5 cursor-default"
         >
           {telemetry && (
-            <div className="text-[11px] font-mono text-[#5fe3c0] border-l-2 border-[#5fe3c0] pl-2 py-0.5">
+            <div className="text-[11px] font-mono text-[#e59a24] border-l-2 border-[#e59a24] pl-2 py-0.5">
               {telemetry}
             </div>
           )}
           <p className="text-[12px] leading-relaxed text-[#b8c4d4]">
             {description}
           </p>
-          <div className="text-[10.5px] font-mono text-[#6a6761] truncate">
+          <div className="text-[10.5px] font-mono text-[#667589] truncate">
             {sceneId}
           </div>
         </div>

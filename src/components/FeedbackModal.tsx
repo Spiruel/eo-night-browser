@@ -134,44 +134,44 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
         aria-modal="true"
         aria-label="Send Feedback"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md bg-[#141416] border border-[#36363c] rounded-[2px] shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
+        className="w-full max-w-md bg-[#11161d] border border-[#2b3646] rounded-[2px] shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
       >
-        <div className="px-4 py-3 bg-[#0e0e10] border-b border-[#2a2a2e] flex items-center justify-between">
-          <h2 className="text-[14px] font-semibold text-[#f2f0eb]">
+        <div className="px-4 py-3 bg-[#0c1016] border-b border-[#252f3d] flex items-center justify-between">
+          <h2 className="text-[14px] font-semibold text-[#eef2f6]">
             Send Feedback
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close feedback"
-            className="p-1 rounded-[2px] text-[#8f8c86] hover:text-[#f2f0eb] hover:bg-[#232327] cursor-pointer"
+            className="p-1 rounded-[2px] text-[#8c9aad] hover:text-[#eef2f6] hover:bg-[#1f2937] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="p-4 space-y-3 overflow-y-auto text-xs">
-          <p className="text-[12px] text-[#a6a29c] leading-relaxed">
+          <p className="text-[12px] text-[#9aa7b8] leading-relaxed">
             {RELAY_ENDPOINT
               ? 'Report a bug, suggest a dataset or preset, or flag a georeferencing issue. Submitted directly without exposing any email address.'
               : 'Report a bug, suggest a dataset or preset, or flag a georeferencing issue. Submitting opens a pre-filled report on the NightSight GitHub tracker.'}
           </p>
 
           {sent ? (
-            <div className="p-3 border-l-2 border-[#5fe3c0] bg-[#0e0e10] text-[12.5px] text-[#f2f0eb]">
+            <div className="p-3 border-l-2 border-[#e59a24] bg-[#0c1016] text-[12.5px] text-[#eef2f6]">
               Feedback sent. Thank you.
             </div>
           ) : (
             <>
               <div className="space-y-1">
-                <label htmlFor="ns-fb-cat" className="block text-[11px] font-semibold uppercase tracking-wider text-[#8f8c86]">
+                <label htmlFor="ns-fb-cat" className="block text-[11px] font-semibold uppercase tracking-wider text-[#8c9aad]">
                   Topic
                 </label>
                 <select
                   id="ns-fb-cat"
                   value={category}
                   onChange={(e) => setCategory(e.target.value as typeof category)}
-                  className="w-full bg-[#0e0e10] border border-[#2e2e33] rounded-[2px] px-2.5 py-2 text-[12px] text-[#f2f0eb] focus:outline-none focus:border-[#5fe3c0]"
+                  className="w-full bg-[#0c1016] border border-[#283240] rounded-[2px] px-2.5 py-2 text-[12px] text-[#eef2f6] focus:outline-none focus:border-[#e59a24]"
                 >
                   <option value="general">General Feedback</option>
                   <option value="bug">Bug Report</option>
@@ -181,7 +181,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="ns-fb-subj" className="block text-[11px] font-semibold uppercase tracking-wider text-[#8f8c86]">
+                <label htmlFor="ns-fb-subj" className="block text-[11px] font-semibold uppercase tracking-wider text-[#8c9aad]">
                   Subject
                 </label>
                 <input
@@ -190,12 +190,12 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
                   value={subject}
                   onChange={(e) => setSubject(e.target.value)}
                   placeholder="Short summary"
-                  className="w-full bg-[#0e0e10] border border-[#2e2e33] rounded-[2px] px-2.5 py-2 text-[12px] text-[#f2f0eb] placeholder:text-[#6a6761] focus:outline-none focus:border-[#5fe3c0]"
+                  className="w-full bg-[#0c1016] border border-[#283240] rounded-[2px] px-2.5 py-2 text-[12px] text-[#eef2f6] placeholder:text-[#667589] focus:outline-none focus:border-[#e59a24]"
                 />
               </div>
 
               <div className="space-y-1">
-                <label htmlFor="ns-fb-msg" className="block text-[11px] font-semibold uppercase tracking-wider text-[#8f8c86]">
+                <label htmlFor="ns-fb-msg" className="block text-[11px] font-semibold uppercase tracking-wider text-[#8c9aad]">
                   Message
                 </label>
                 <textarea
@@ -204,16 +204,16 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   placeholder="Describe what you observed or would like improved…"
-                  className="w-full bg-[#0e0e10] border border-[#2e2e33] rounded-[2px] px-2.5 py-2 text-[12px] text-[#f2f0eb] placeholder:text-[#6a6761] focus:outline-none focus:border-[#5fe3c0] resize-y"
+                  className="w-full bg-[#0c1016] border border-[#283240] rounded-[2px] px-2.5 py-2 text-[12px] text-[#eef2f6] placeholder:text-[#667589] focus:outline-none focus:border-[#e59a24] resize-y"
                 />
               </div>
 
-              <label className="flex items-center gap-2 text-[11.5px] text-[#a6a29c] cursor-pointer">
+              <label className="flex items-center gap-2 text-[11.5px] text-[#9aa7b8] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={includeContext}
                   onChange={(e) => setIncludeContext(e.target.checked)}
-                  className="accent-[#5fe3c0] cursor-pointer"
+                  className="accent-[#e59a24] cursor-pointer"
                 />
                 <span>Include current URL and active scene ID</span>
               </label>
@@ -224,20 +224,20 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
             </>
           )}
 
-          <div className="pt-2 border-t border-[#2a2a2e] flex items-center justify-between gap-2">
+          <div className="pt-2 border-t border-[#252f3d] flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => void handleCopyDetails()}
-              className="px-3 py-1.5 rounded-[2px] border border-[#36363c] bg-[#1c1c1f] hover:bg-[#26262a] text-[12px] font-medium text-[#dcd9d3] flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 rounded-[2px] border border-[#2b3646] bg-[#18202b] hover:bg-[#202a38] text-[12px] font-medium text-[#d6dce6] flex items-center gap-1.5 cursor-pointer"
             >
-              {copied ? <Check className="w-3.5 h-3.5 text-[#5fe3c0]" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? <Check className="w-3.5 h-3.5 text-[#e59a24]" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copied ? 'Copied' : 'Copy Details'}</span>
             </button>
             {!sent && (
               <button
                 type="submit"
                 disabled={sending}
-                className="px-3.5 py-1.5 rounded-[2px] bg-[#5fe3c0] hover:bg-[#7ff0d4] disabled:opacity-50 text-[12px] font-semibold text-[#0b0b0c] flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-1.5 rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] disabled:opacity-50 text-[12px] font-semibold text-[#0a0d12] flex items-center gap-1.5 cursor-pointer"
               >
                 {RELAY_ENDPOINT ? (
                   <Send className="w-3.5 h-3.5" />

@@ -1,32 +1,22 @@
 @import "tailwindcss";
 @import "maplibre-gl/dist/maplibre-gl.css";
 
-/* Neutral graphite scale: overrides Tailwind's slate so existing text-slate-* classes follow the new palette */
-@theme {
-  --color-slate-100: #f2f0eb;
-  --color-slate-200: #dcd9d3;
-  --color-slate-300: #c4c1ba;
-  --color-slate-400: #a6a29c;
-  --color-slate-500: #8f8c86;
-  --color-slate-600: #6a6761;
-}
-
 :root {
   color-scheme: dark;
-  --ns-bg-deep: #0b0b0c;
-  --ns-bg-header: #0e0e10;
-  --ns-bg-panel: #141416;
-  --ns-bg-raised: #1c1c1f;
-  --ns-bg-hover: #26262a;
-  --ns-border: #2a2a2e;
-  --ns-border-subtle: #222226;
-  --ns-border-strong: #44444b;
-  --ns-ink: #f2f0eb;
-  --ns-ink-muted: #a6a29c;
-  --ns-ink-faint: #6a6761;
-  --ns-accent: #5fe3c0;
-  --ns-accent-hover: #7ff0d4;
-  --ns-accent-ink: #0b0b0c;
+  --ns-bg-deep: #0a0d12;
+  --ns-bg-header: #0c1016;
+  --ns-bg-panel: #11161d;
+  --ns-bg-raised: #18202b;
+  --ns-bg-hover: #202a38;
+  --ns-border: #252f3d;
+  --ns-border-subtle: #1c2430;
+  --ns-border-strong: #364457;
+  --ns-ink: #eef2f6;
+  --ns-ink-muted: #9aa7b8;
+  --ns-ink-faint: #667589;
+  --ns-accent: #e59a24;
+  --ns-accent-hover: #f0a830;
+  --ns-accent-ink: #0a0d12;
   --ns-day: #7ea8be;
   --ns-danger: #d9534f;
 }
@@ -74,10 +64,10 @@
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #0e0e10;
+  background: #0c1016;
 }
 ::-webkit-scrollbar-thumb {
-  background: #36363c;
+  background: #2b3646;
   border-radius: 1px;
 }
 ::-webkit-scrollbar-thumb:hover {
@@ -87,10 +77,10 @@
 /* MapLibre controls: crisp Copernicus-style square instrument tiles */
 .maplibregl-ctrl-attrib {
   background-color: rgba(12, 16, 22, 0.9) !important;
-  color: #8f8c86 !important;
+  color: #8c9aad !important;
   font-size: 10.5px !important;
   border-radius: 2px !important;
-  border: 1px solid #2a2a2e !important;
+  border: 1px solid #252f3d !important;
   padding: 2px 8px !important;
   line-height: 18px !important;
 }
@@ -118,13 +108,13 @@
   color: #b7c4d4 !important;
 }
 .maplibregl-ctrl-attrib a:hover {
-  color: #5fe3c0 !important;
+  color: #e59a24 !important;
 }
 
 .maplibregl-ctrl-scale {
   background-color: rgba(17, 22, 29, 0.9) !important;
   color: #dbe3ed !important;
-  border: 1px solid #44444b !important;
+  border: 1px solid #364457 !important;
   border-top: none !important;
   font-family: 'IBM Plex Mono', monospace !important;
   font-size: 10.5px !important;
@@ -133,8 +123,8 @@
 }
 
 .maplibregl-ctrl-group {
-  background-color: #141416 !important;
-  border: 1px solid #2e2e33 !important;
+  background-color: #11161d !important;
+  border: 1px solid #283240 !important;
   border-radius: 2px !important;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45) !important;
   overflow: hidden;
@@ -142,11 +132,11 @@
 .maplibregl-ctrl-group button {
   width: 34px !important;
   height: 34px !important;
-  background-color: #141416 !important;
-  border-color: #2a2a2e !important;
+  background-color: #11161d !important;
+  border-color: #252f3d !important;
 }
 .maplibregl-ctrl-group button:hover {
-  background-color: #232327 !important;
+  background-color: #1f2937 !important;
 }
 .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
   filter: invert(0.92);

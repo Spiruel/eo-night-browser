@@ -18,7 +18,7 @@ export const HistogramChart: React.FC<HistogramChartProps> = ({
 }) => {
   if (!stats || stats.validCount === 0) {
     return (
-      <div className="h-28 rounded-[2px] bg-[#0e0e10] border border-[#2a2a2e] flex items-center justify-center text-xs text-[#6a6761]">
+      <div className="h-28 rounded-[2px] bg-[#0c1016] border border-[#252f3d] flex items-center justify-center text-xs text-[#667589]">
         No valid pixels in current region
       </div>
     );
@@ -35,10 +35,10 @@ export const HistogramChart: React.FC<HistogramChartProps> = ({
 
   return (
     <div className="space-y-2">
-      <div className="relative h-24 rounded-[2px] bg-[#0b0b0c] border border-[#2a2a2e] p-2 overflow-hidden">
+      <div className="relative h-24 rounded-[2px] bg-[#0a0d12] border border-[#252f3d] p-2 overflow-hidden">
         {/* Stretch window highlight */}
         <div
-          className="absolute top-0 bottom-0 bg-[#5fe3c0]/10 border-x border-[#5fe3c0]/35 pointer-events-none"
+          className="absolute top-0 bottom-0 bg-[#e59a24]/10 border-x border-[#e59a24]/35 pointer-events-none"
           style={{
             left: `${Math.min(winLeft, winRight)}%`,
             width: `${Math.max(2, Math.abs(winRight - winLeft))}%`,
@@ -53,10 +53,10 @@ export const HistogramChart: React.FC<HistogramChartProps> = ({
             const isAboveThresh = thresholdEnabled && binMid >= thresholdTempC;
             const inWindow = binMid >= minVal && binMid <= maxVal;
             const fill = isAboveThresh
-              ? '#f2f0eb'
+              ? '#eef2f6'
               : inWindow
-                ? '#5fe3c0'
-                : '#44444b';
+                ? '#e59a24'
+                : '#364457';
             const barW = 100 / stats.bins.length;
             return (
               <rect
@@ -74,7 +74,7 @@ export const HistogramChart: React.FC<HistogramChartProps> = ({
 
         {/* Mean Marker */}
         <div
-          className="absolute top-0 bottom-0 w-px bg-[#f2f0eb]/70 pointer-events-none"
+          className="absolute top-0 bottom-0 w-px bg-[#eef2f6]/70 pointer-events-none"
           style={{ left: `${meanPct}%` }}
           title={`Mean: ${stats.mean.toFixed(2)} ${stats.unit}`}
         />
@@ -82,7 +82,7 @@ export const HistogramChart: React.FC<HistogramChartProps> = ({
         {/* Threshold Marker */}
         {threshPct !== null && (
           <div
-            className="absolute top-0 bottom-0 w-0.5 bg-[#5fe3c0] pointer-events-none"
+            className="absolute top-0 bottom-0 w-0.5 bg-[#e59a24] pointer-events-none"
             style={{ left: `${threshPct}%` }}
             title={`Threshold: ${thresholdTempC.toFixed(1)} °C`}
           />
@@ -90,28 +90,28 @@ export const HistogramChart: React.FC<HistogramChartProps> = ({
       </div>
 
       {/* Min / Mean / P95 / Max Strip */}
-      <div className="grid grid-cols-4 border border-[#2a2a2e] divide-x divide-[#2a2a2e] bg-[#0e0e10] text-[10.5px] font-mono">
+      <div className="grid grid-cols-4 border border-[#252f3d] divide-x divide-[#252f3d] bg-[#0c1016] text-[10.5px] font-mono">
         <div className="px-2 py-1.5">
-          <div className="text-[9.5px] text-[#6a6761]">MIN</div>
-          <div className="text-[#dcd9d3] font-medium">
+          <div className="text-[9.5px] text-[#667589]">MIN</div>
+          <div className="text-[#d6dce6] font-medium">
             {stats.min.toFixed(1)}
           </div>
         </div>
         <div className="px-2 py-1.5">
-          <div className="text-[9.5px] text-[#6a6761]">MEAN</div>
-          <div className="text-[#f2f0eb] font-semibold">
+          <div className="text-[9.5px] text-[#667589]">MEAN</div>
+          <div className="text-[#eef2f6] font-semibold">
             {stats.mean.toFixed(1)}
           </div>
         </div>
         <div className="px-2 py-1.5">
-          <div className="text-[9.5px] text-[#6a6761]">P95</div>
-          <div className="text-[#5fe3c0] font-semibold">
+          <div className="text-[9.5px] text-[#667589]">P95</div>
+          <div className="text-[#e59a24] font-semibold">
             {stats.p95.toFixed(1)}
           </div>
         </div>
         <div className="px-2 py-1.5">
-          <div className="text-[9.5px] text-[#6a6761]">MAX</div>
-          <div className="text-[#f2f0eb] font-semibold">
+          <div className="text-[9.5px] text-[#667589]">MAX</div>
+          <div className="text-[#eef2f6] font-semibold">
             {stats.max.toFixed(1)}
           </div>
         </div>
