@@ -923,7 +923,7 @@ export const App: React.FC = () => {
         colormap: hl.colormap ?? VISUALIZATION_PRESETS[hl.preset].defaultColormap,
         center: hl.center,
         zoom: hl.zoom,
-        thumbnailUrl: renderedThumbs[hl.sceneId],
+        thumbnailUrl: hl.thumbnailUrl ?? renderedThumbs[hl.sceneId],
       });
     } catch {
       setLoadingStatus(null);
@@ -1165,7 +1165,7 @@ export const App: React.FC = () => {
       description:
         matchedHl?.description ??
         `${VISUALIZATION_PRESETS[preset].label} (${minVal}..${maxVal} ${VISUALIZATION_PRESETS[preset].unit}) on WRS ${activeScene.properties['landsat:wrs_path']}/${activeScene.properties['landsat:wrs_row']}.`,
-      thumbnailUrl: renderedThumbs[activeScene.id],
+      thumbnailUrl: matchedHl?.thumbnailUrl ?? renderedThumbs[activeScene.id],
     };
     setSavedPins((prev) => [newPin, ...prev]);
   };

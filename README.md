@@ -62,11 +62,11 @@ Because Sentinel-2 has zero usable nighttime imagery, **Landsat 8 & 9 OLI/TIRS**
 - **Copernicus EO Browser-Aligned 4-Tab Sidebar (`Search`, `Visualize`, `Compare`, `Pins`):**
   - **Search (`Theme` + `Highlights` | `Search` + `Results`):** Curated themes with uniform Highlight cards (`Thumbnail`, `Date`, `Lat/Lon | Zoom`, `⇄ Add to compare`, expandable telemetry/description accordion) plus full USGS STAC search by Orbit (`Night Only < 0°`, `Night + Twilight`, `Daytime > 15°`, `All`), Date Range, Platform (`Landsat 9`/`Landsat 8`), and WRS-2 Path/Row.
   - **Curated Themes Included:**
-    - **Wildfires & Thermal Hotspots (Bordeaux ’26):** 4-stage summer 2026 Le Porge / Médoc progression (`2026-07-16` pre-fire baseline, `2026-07-24` peak `103.5 °C` / saturated SWIR firestorm, `2026-08-01` smoldering containment, and `2026-08-07` daytime optical burn scar).
+    - **Wildfires & Thermal Hotspots (Bordeaux ’26):** 2026-07-24 Le Porge / Médoc peak firestorm (`103.5 °C` / saturated SWIR).
     - **Ukraine Conflict & Infrastructure (2022–2023):** Verified nocturnal Landsat 8 captures across the Nova Kakhovka strike (`2022-07-11`, `43.3 °C` B10 / `34,420 DN` SWIR B7), Northwestern Black Sea *"Boyko Towers"* offshore gas platforms (`2022-07-02`), Southern Donetsk frontline fires (`2023-08-26`, `50.6 °C` B10 / `32,705 DN` SWIR B7), and Zaporizhzhia NPP cooling pond vs. drained Kakhovka Reservoir (`2023-08-17`).
     - **Volcanic Lava & Fissure Activity:** Kīlauea Caldera, Mount Etna, Reykjanes / Grindavík.
     - **Urban Heat Islands & Corridors:** Las Vegas Valley, Los Angeles Metropolitan Basin.
-    - **Gas Flares & Coastal Energy:** Basra Oil & Gas Flares, Dungeness & English Channel.
+    - **Gas Flares & Coastal Energy:** Ras Tanura Refinery & Terminal, Basra Oil & Gas Flares, Dungeness & English Channel.
   - **Visualize:** `< YYYY-MM-DD >` chronological Date Stepper, 6-icon Header Toolbar (`Pin`, `Effects`/`Layers`, `Compare`, `Zoom`, `Hide`, `Share` permalink), 7 spectral presets (`Thermal B10`, `Thermal B11`, `Split-Window B10 − B11`, `SWIR Fire B7-B6-B5`, `SWIR + Thermal Fusion`, `True Color`, `Custom Band Math / RGB Script`), scientific colormaps, `Auto-Stretch (P2–P98)`, **Catmull-Rom `4×4` Bicubic Upsampling** (with `Nearest` toggle, matching Copernicus Browser), and `Anomaly Threshold Mask` (°C / km²).
   - **Compare:** Copernicus **Split** curtain & **Opacity** fade modes pairing active nighttime scenes with Esri Day Satellite, auto-matched USGS daytime Landsat passes, dual spectral views, or saved Pins.
   - **Pins:** Persistent (`localStorage`) bookmarked scenes & visualization states with inline rename, zoom, compare, and 1-click `Compare all`.

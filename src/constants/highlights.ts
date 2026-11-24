@@ -34,6 +34,7 @@ export interface HighlightPin {
   zoom: number;
   bbox: [number, number, number, number];
   aoiBbox?: [number, number, number, number];
+  thumbnailUrl?: string;
   comparePartnerSceneId?: string;
   comparePartnerPreset?: VisualizationPresetId;
   telemetry: string;
@@ -53,7 +54,7 @@ export const NIGHTTIME_THEMES: NighttimeTheme[] = [
     name: 'Wildfires & Thermal Hotspots (Bordeaux ’26)',
     shortLabel: 'Wildfires',
     description:
-      'Four-stage 2026 Bordeaux / Médoc forest wildfire progression: pre-fire baseline, peak SWIR/TIRS firestorm, smoldering containment, and daytime burn scar.',
+      'Nocturnal SWIR & TIRS wildfire capture of the 2026 Bordeaux / Médoc peak firestorm.',
   },
   {
     id: 'conflict',
@@ -100,66 +101,13 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     zoom: 10.4,
     bbox: [-1.22, 44.74, -0.82, 45.02],
     aoiBbox: [-1.16, 44.78, -0.90, 44.96],
+    thumbnailUrl: './highlight-thumbs/bordeaux-peak-2026-07-24.jpg',
     comparePartnerSceneId: 'LC09_L1TP_200029_20260807_20260807_02_T1',
     comparePartnerPreset: 'true-color',
     telemetry:
       'Peak B10: 103.5 °C (376.6 K) • SWIR B7: 65,535 DN (Saturated) • 6,853 px >6,000 DN',
     description:
       'Landsat 9 ascending nighttime pass capturing the active nocturnal firefront near Le Porge and Salaunes in the Landes de Gascogne forest, with saturated 2.2 µm SWIR cores and >100 °C brightness temperatures.',
-  },
-  {
-    id: 'bordeaux-prefire-2026-07-16',
-    themeId: 'wildfires',
-    title: 'Bordeaux Wildfire — Pre-Fire Baseline',
-    subtitle: 'Gironde / Médoc, France',
-    dateStr: '2026-07-16',
-    sceneId: 'LC08_L1GT_061215_20260716_20260724_02_T2',
-    orbitMode: 'night',
-    preset: 'thermal-b10',
-    colormap: 'viridis',
-    center: [-1.01, 44.87],
-    zoom: 10.3,
-    bbox: [-1.22, 44.74, -0.82, 45.02],
-    telemetry: 'B7 max: 5,076 DN • 0 fire pixels • 16–19 °C forest canopy',
-    description:
-      'Landsat 8 nighttime baseline 8 days prior to ignition showing undisturbed maritime pine canopy at 16–19 °C and nominal background SWIR noise.',
-  },
-  {
-    id: 'bordeaux-containment-2026-08-01',
-    themeId: 'wildfires',
-    title: 'Bordeaux Wildfire — Smoldering Containment',
-    subtitle: 'Le Porge / Gironde, France',
-    dateStr: '2026-08-01',
-    sceneId: 'LC08_L1GT_061215_20260801_20260811_02_T2',
-    orbitMode: 'night',
-    preset: 'swir-fire',
-    colormap: 'inferno',
-    center: [-1.11, 44.83],
-    zoom: 10.8,
-    bbox: [-1.22, 44.74, -0.82, 45.02],
-    telemetry:
-      'B7 max: 8,078 DN • B10: 30.7 °C at [-1.146, 44.812] (Le Porge)',
-    description:
-      'Landsat 8 ascending nighttime pass 8 days after the main firestorm showing residual glowing hotspots near Le Porge at 30.7 °C amidst a cooling charred perimeter.',
-  },
-  {
-    id: 'bordeaux-scar-2026-08-07',
-    themeId: 'wildfires',
-    title: 'Bordeaux Wildfire — Post-Fire Daytime Burn Scar',
-    subtitle: 'Gironde / Médoc, France',
-    dateStr: '2026-08-07',
-    sceneId: 'LC09_L1TP_200029_20260807_20260807_02_T1',
-    orbitMode: 'day',
-    preset: 'true-color',
-    center: [-1.01, 44.87],
-    zoom: 10.4,
-    bbox: [-1.22, 44.74, -0.82, 45.02],
-    comparePartnerSceneId: 'LC09_L1GT_061215_20260724_20260724_02_T2',
-    comparePartnerPreset: 'swir-thermal-fusion',
-    telemetry:
-      'Daytime L9 WRS 200/029 • 0.01% cloud cover • Fresh char perimeter',
-    description:
-      'Clear daytime Landsat 9 L1TP scene ideal for Split or Opacity comparison directly against the 2026-07-24 nocturnal SWIR/TIRS firefront.',
   },
   {
     id: 'ukraine-chernihiv-2022',
@@ -174,6 +122,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     center: [31.30, 51.45],
     zoom: 10.6,
     bbox: [30.12, 50.62, 33.49, 52.76],
+    thumbnailUrl: './highlight-thumbs/ukraine-chernihiv-2022.jpg',
     telemetry:
       'SWIR B7 max: 16,095 DN • 408 hot px >5,060 DN • 36 intense cores >8,000 DN',
     description:
@@ -192,6 +141,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     center: [33.378, 46.761],
     zoom: 10.5,
     bbox: [31.06, 44.96, 34.03, 47.09],
+    thumbnailUrl: './highlight-thumbs/ukraine-nova-kakhovka-2022.jpg',
     telemetry:
       'Peak B10: 43.3 °C (35,896 DN) • SWIR B7: 34,420 DN • 34 fire px >6,500 DN',
     description:
@@ -210,6 +160,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     center: [30.927, 45.375],
     zoom: 10.5,
     bbox: [29.5, 44.97, 32.47, 47.09],
+    thumbnailUrl: './highlight-thumbs/ukraine-boyko-towers-2022.jpg',
     telemetry:
       'SWIR B7: 10,553 DN • B10: 25.8 °C at [30.927, 45.375] in open Black Sea',
     description:
@@ -228,6 +179,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     center: [37.8685, 47.3237],
     zoom: 10.4,
     bbox: [35.1, 46.38, 38.16, 48.51],
+    thumbnailUrl: './highlight-thumbs/ukraine-donetsk-frontline-2023.jpg',
     telemetry:
       'Peak B10: 50.6 °C (39,553 DN) • SWIR B7: 32,705 DN • 45 hot px >6,500 DN',
     description:
@@ -246,6 +198,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     center: [34.585, 47.512],
     zoom: 10.3,
     bbox: [33.56, 46.38, 36.62, 48.51],
+    thumbnailUrl: './highlight-thumbs/ukraine-zaporizhzhia-kakhovka-2023.jpg',
     telemetry:
       'ZNPP Cooling Pond Thermal Isolation • Scene max B10: 31.8 °C • SWIR B7: 18,406 DN',
     description:
@@ -264,6 +217,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     center: [-155.28, 19.41],
     zoom: 9.5,
     bbox: [-155.4, 19.3, -155.1, 19.5],
+    thumbnailUrl: './highlight-thumbs/kilauea-volcano.jpg',
     telemetry:
       'L9 Nighttime Ascending • Halemaʻumaʻu & East Rift Thermal Anomalies',
     description:
@@ -282,6 +236,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     center: [14.99, 37.75],
     zoom: 9.4,
     bbox: [14.8, 37.6, 15.1, 37.9],
+    thumbnailUrl: './highlight-thumbs/mount-etna.jpg',
     telemetry:
       'L9 Nighttime Ascending • Summit Crater SWIR + B10 Fusion',
     description:
@@ -300,6 +255,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     center: [-22.43, 63.88],
     zoom: 9.3,
     bbox: [-22.6, 63.8, -22.2, 64.0],
+    thumbnailUrl: './highlight-thumbs/reykjanes-grindavik.jpg',
     telemetry:
       'L9 Nighttime Ascending • Lava Field Cooling & Geothermal Contrast',
     description:
@@ -318,6 +274,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     center: [-115.15, 36.17],
     zoom: 9.2,
     bbox: [-115.3, 36.0, -115.0, 36.3],
+    thumbnailUrl: './highlight-thumbs/las-vegas-valley.jpg',
     telemetry:
       'L9 Nighttime Ascending • Desert Basin vs. Built-Up Concrete Contrast',
     description:
@@ -336,10 +293,30 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     center: [-118.25, 33.95],
     zoom: 9.0,
     bbox: [-118.5, 33.7, -118.1, 34.1],
+    thumbnailUrl: './highlight-thumbs/los-angeles-basin.jpg',
     telemetry:
       'L9 Nighttime Ascending • Arterial Corridor & Port Industrial Thermal',
     description:
       'Dense nighttime thermal signature across the Los Angeles Basin, Port of Long Beach industrial complexes, and inland valleys.',
+  },
+  {
+    id: 'ras-tanura-refinery',
+    themeId: 'industrial',
+    title: 'Ras Tanura Refinery & Terminal',
+    subtitle: 'Eastern Province, Saudi Arabia',
+    dateStr: '2026-11-03',
+    sceneId: 'LC08_L1GT_031202_20261103_20261116_02_T2',
+    orbitMode: 'night',
+    preset: 'swir-thermal-fusion',
+    colormap: 'inferno',
+    center: [50.11, 26.68],
+    zoom: 11.2,
+    bbox: [49.90, 26.50, 50.35, 26.85],
+    thumbnailUrl: './highlight-thumbs/ras-tanura-refinery.jpg',
+    telemetry:
+      'SWIR B7 max: 16,849 DN • 16 flare px >6,000 DN • Clear coastal B10: 19.3–27.0 °C',
+    description:
+      'Cloud-free Landsat 8 ascending nighttime pass (18:32 UTC / 21:32 local, sun −62.8°) over Saudi Aramco’s Ras Tanura Refinery and Persian Gulf export terminal, resolving intense 2.2 µm SWIR flare stacks at [50.111, 26.684] atop warm coastal waters and cooler desert sands.',
   },
   {
     id: 'basra-oil-flares',
@@ -354,6 +331,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     center: [47.55, 30.4],
     zoom: 9.2,
     bbox: [47.2, 30.1, 47.9, 30.7],
+    thumbnailUrl: './highlight-thumbs/basra-oil-flares.jpg',
     telemetry: 'L9 Nighttime Ascending • Extreme SWIR Flare Clusters',
     description:
       'Intense point-source gas flaring signatures across Rumaila and Zubair oilfields resolved simultaneously in SWIR 2.2 µm and Thermal B10.',
@@ -371,6 +349,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     center: [1.15, 51.0],
     zoom: 9.0,
     bbox: [0.8, 50.8, 1.5, 51.2],
+    thumbnailUrl: './highlight-thumbs/dungeness-channel.jpg',
     telemetry:
       'L8 Nighttime Ascending • Coastal Thermal Plume & Strait Contrast',
     description:

@@ -1011,7 +1011,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         sceneId={hl.sceneId}
                         telemetry={hl.telemetry}
                         description={hl.description}
-                        thumbnailUrl={renderedThumbs[hl.sceneId]}
+                        thumbnailUrl={hl.thumbnailUrl ?? renderedThumbs[hl.sceneId]}
                         active={
                           activeHighlightId === hl.id ||
                           activeScene?.id === hl.sceneId
