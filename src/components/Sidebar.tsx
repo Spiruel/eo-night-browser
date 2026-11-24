@@ -540,14 +540,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
 
         <div className="flex items-center gap-2 shrink-0">
-          {loadingStatus && (
-            <span
-              title={loadingStatus}
-              className="text-[10.5px] font-mono text-[#e59a24] truncate max-w-[130px]"
-            >
-              {loadingStatus}
-            </span>
-          )}
           {isMobile ? (
             <button
               type="button"
@@ -621,6 +613,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           );
         })}
       </div>
+
+      {loadingStatus && (
+        <div className="px-3.5 py-1.5 bg-[#0c1016] border-b border-[#252f3d] text-[11px] font-mono text-[#e59a24] shrink-0">
+          {loadingStatus}
+        </div>
+      )}
 
       {renderError && (
         <div className="mx-3 mt-2.5 p-2 rounded-[2px] bg-[#2a1517] border border-[#d9534f]/50 text-[#f3b3b1] text-[11.5px] flex items-start gap-2">
@@ -3042,7 +3040,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return (
       <>
         <div
-          className="fixed inset-0 z-35 bg-black/60 backdrop-blur-[1px]"
+          className="fixed inset-0 z-35 bg-black/65"
           onClick={onToggleCollapse}
           aria-hidden="true"
         />

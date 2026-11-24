@@ -710,7 +710,7 @@ export const App: React.FC = () => {
     const targetSceneId = URL_SCENE_PARAM || INITIAL_HIGHLIGHT.sceneId;
     if (URL_HIGHLIGHT_PARAM || URL_SCENE_PARAM) {
       void (async () => {
-        setLoadingStatus('Loading shared scene…');
+        setLoadingStatus('Loading scene…');
         try {
           const fetched = await fetchScenesByIds([targetSceneId]);
           if (fetched.length > 0) {
@@ -1440,7 +1440,7 @@ export const App: React.FC = () => {
 
   // Unified Highlight selection (identical behavior for Bordeaux & all global themes)
   const handleSelectHighlight = useCallback(
-    async (hl: HighlightPin) => {
+    async (hl: HighlightPin, switchToVisualize = true) => {
       setActiveHighlightId(hl.id);
       setViewTarget((prev) => ({
         center: hl.center,
@@ -1501,7 +1501,9 @@ export const App: React.FC = () => {
           setAoiBbox(hl.aoiBbox);
         }
         setShowEffects(false);
-        setActiveTab('visualize');
+        if (switchToVisualize) {
+          setActiveTab('visualize');
+        }
       } catch (err) {
         setLoadingStatus(null);
         setSearchError(
@@ -2202,10 +2204,7 @@ export const App: React.FC = () => {
           setDrawingAoi(false);
           setHistogramOpen(false);
           const fresh = pickRandomFreshHighlight();
-          void handleSelectHighlight(fresh).then(() => {
-            setActiveTab('search');
-            setSearchSubTab('highlights');
-          });
+          void handleSelectHighlight(fresh, false);
         }}
       />
 
