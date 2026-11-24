@@ -12,6 +12,7 @@ const Search = UI_ICONS.search;
 const Layers = UI_ICONS.layers;
 const Eye = UI_ICONS.visibility;
 const BarChart2 = UI_ICONS.histogram;
+const TrendingUp = UI_ICONS.timeSeries;
 const Download = UI_ICONS.download;
 const Info = UI_ICONS.info;
 import type {
@@ -88,6 +89,7 @@ interface MapWorkspaceProps {
   // Copernicus right-edge Controls.jsx actions
   histogramOpen: boolean;
   onToggleHistogram: () => void;
+  onOpenTimeSeries?: () => void;
   thresholdEnabled: boolean;
   thresholdTempC: number;
   hdMode: boolean;
@@ -592,6 +594,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   onClearAoi,
   histogramOpen,
   onToggleHistogram,
+  onOpenTimeSeries,
   thresholdEnabled,
   thresholdTempC,
   hdMode,
@@ -2938,6 +2941,19 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               <BarChart2 className="w-4 h-4" />
               <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
                 Distribution Histogram
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenTimeSeries}
+              title="Statistical Time Series (AOI / POI / Map Centre)"
+              aria-label="Time Series Tool"
+              className="group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] bg-[#11161d] border border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6] shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer"
+            >
+              <TrendingUp className="w-4 h-4" />
+              <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+                Statistical Time Series
               </span>
             </button>
 

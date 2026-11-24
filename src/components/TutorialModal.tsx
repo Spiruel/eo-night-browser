@@ -393,6 +393,9 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
           <MiniTile>
             <UI_ICONS.histogram className="w-4 h-4" />
           </MiniTile>
+          <MiniTile>
+            <UI_ICONS.timeSeries className="w-4 h-4" />
+          </MiniTile>
         </div>
         <div className="flex items-end gap-0.5 h-7 px-2 py-1 bg-[#11161d] border border-[#283240] rounded-[2px]">
           {[25, 45, 70, 95, 80, 55, 40, 65, 30].map((h, i) => (

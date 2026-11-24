@@ -12,6 +12,7 @@ export type ThemeId =
   | 'wildfires'
   | 'conflict'
   | 'volcanic'
+  | 'polar'
   | 'urban'
   | 'industrial';
 
@@ -80,6 +81,13 @@ export const NIGHTTIME_THEMES: NighttimeTheme[] = [
     shortLabel: 'Volcanic',
     description:
       'Nocturnal SWIR & TIRS signatures from active calderas, summit vents, and cooling basalt flows.',
+  },
+  {
+    id: 'polar',
+    name: 'Polar Night & Sea Ice (LEAP)',
+    shortLabel: 'Polar Night',
+    description:
+      'Landsat Extended Acquisitions of the Poles (LEAP) thermal observations of glacial ice shelves, rifts, and sea-ice leads during polar winter.',
   },
   {
     id: 'urban',
@@ -250,6 +258,57 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
       'ZNPP Cooling Pond Thermal Isolation, Scene max B10: 31.8 °C, SWIR B7: 18,406 DN',
     description:
       'Nighttime TIRS Band 10 observation two months after the June 2023 Kakhovka Dam breach, contrasting the thermally warm isolated Zaporizhzhia Nuclear Power Plant cooling pond at Enerhodar against the rapidly cooling exposed reservoir bed.',
+  },
+  {
+    id: 'mauna-loa-2022-lava-river',
+    themeId: 'volcanic',
+    title: 'Mauna Loa Eruption — 11.3-Mile River of Lava',
+    subtitle: 'Hawaiʻi Island, USA',
+    dateStr: '2022-12-04',
+    sceneId: 'LC09_L1GT_166197_20221204_20230318_02_T2',
+    orbitMode: 'night',
+    preset: 'swir-thermal-fusion',
+    colormap: 'inferno',
+    basemap: 'world-imagery',
+    opacity: 0.92,
+    footprintMode: 'active-only',
+    showLabelsOverlay: true,
+    compareEnabled: true,
+    compareMode: 'split',
+    juxtaposeMode: 'esri-day-satellite',
+    swipePct: 60,
+    center: [-155.50, 19.58],
+    zoom: 10.6,
+    bbox: [-155.72, 19.42, -155.30, 19.74],
+    thumbnailUrl: './highlight-thumbs/mauna-loa-2022-lava-river.jpg',
+    telemetry:
+      'L9 Nighttime Special Acquisition (WRS 166/197), Sun −64.4°, 11.3-mile Northeast Rift Zone lava river & ash plume',
+    description:
+      'Featured USGS/NASA Landsat 9 nighttime special request from December 4, 2022 capturing Mauna Loa’s 11.3-mile-long incandescent lava flow streaming down the Northeast Rift Zone toward Saddle Road, illuminating a plume of volcanic ash.',
+  },
+  {
+    id: 'antarctic-peninsula-polar-night-2023',
+    themeId: 'polar',
+    title: 'Antarctic Peninsula — Polar Night Sea Ice (LEAP)',
+    subtitle: 'Larsen Ice Shelf / Weddell Sea, Antarctica',
+    dateStr: '2023-07-22',
+    sceneId: 'LC08_L1GT_216106_20230722_20230803_02_T2',
+    orbitMode: 'night',
+    preset: 'thermal-b10',
+    colormap: 'inferno',
+    basemap: 'world-imagery',
+    opacity: 0.9,
+    footprintMode: 'active-only',
+    showLabelsOverlay: true,
+    compareEnabled: false,
+    center: [-60.15, -65.58],
+    zoom: 7.7,
+    bbox: [-62.56, -66.71, -57.14, -64.46],
+    thumbnailUrl: './highlight-thumbs/antarctic-peninsula-polar-night-2023.jpg',
+    telemetry:
+      'L8 TIRS LEAP Austral Winter Pass (WRS 216/106, EPSG:3031), Sun −2.9°, Warm Sea-Ice Leads vs. Cold Ice Shelves',
+    description:
+      'Featured NASA Earth Observatory “Scenes from the Polar Night” Landsat 8 TIRS acquisition under the LEAP (Landsat Extended Acquisitions of the Poles) programme, resolving warm open-water sea-ice leads and polynyas against freezing glacial ice shelves during austral winter.',
   },
   {
     id: 'kilauea-volcano',

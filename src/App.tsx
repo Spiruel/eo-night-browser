@@ -55,6 +55,7 @@ import { MapWorkspace } from './components/MapWorkspace';
 import { ExportModal } from './components/ExportModal';
 import { TutorialModal } from './components/TutorialModal';
 import { FeedbackModal } from './components/FeedbackModal';
+import { TimeSeriesModal } from './components/TimeSeriesModal';
 
 const DEFAULT_SEARCH_FILTERS: SearchFilters = {
   orbitMode: 'night-only',
@@ -123,6 +124,7 @@ const VALID_THEMES: ThemeId[] = [
   'wildfires',
   'conflict',
   'volcanic',
+  'polar',
   'urban',
   'industrial',
 ];
@@ -337,6 +339,7 @@ export const App: React.FC = () => {
     () => !hasTutorialDismissedCookie()
   );
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [timeSeriesOpen, setTimeSeriesOpen] = useState(false);
   const [customOverlays, setCustomOverlays] = useState<CustomOverlayLayer[]>(
     loadCustomOverlays
   );
@@ -2284,6 +2287,7 @@ export const App: React.FC = () => {
           onClearAoi={() => setAoiBbox(null)}
           histogramOpen={histogramOpen}
           onToggleHistogram={() => setHistogramOpen((v) => !v)}
+          onOpenTimeSeries={() => setTimeSeriesOpen(true)}
           thresholdEnabled={thresholdMask.enabled}
           thresholdTempC={thresholdMask.minTempC}
           hdMode={hdMode}
@@ -2354,6 +2358,21 @@ export const App: React.FC = () => {
         onClose={() => setFeedbackOpen(false)}
         activeSceneId={activeScene?.id}
         activePreset={preset}
+      />
+
+      <TimeSeriesModal
+        open={timeSeriesOpen}
+        onClose={() => setTimeSeriesOpen(false)}
+        aoiBbox={aoiBbox}
+        pinnedMarkers={pinnedMarkers}
+        mapCamera={mapCamera}
+        activeScene={activeScene}
+        activePreset={preset}
+        onSelectScene={(item) => {
+          setActiveHighlightId(null);
+          handleSelectScene(item);
+          setActiveTab('visualize');
+        }}
       />
     </div>
   );
