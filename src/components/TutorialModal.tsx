@@ -41,7 +41,7 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     title: 'Layers',
     paragraphs: [
       'Choose from calibrated spectral presets in the Visualise layer list: Thermal B10 and B11 Brightness Temperature (Planck-calibrated from MTL.json constants), Split-Window (B10 − B11), SWIR B7 Hotspots (a transparent high-temperature fire and flare overlay), SWIR + Thermal Fusion, and True Colour optical.',
-      'Select Custom Band Math / RGB Script to assign any combination of Landsat bands to RGB channels or compute normalised difference indices (A − B) / (A + B) on the fly.',
+      'Select Custom Band Maths / RGB Script to assign any combination of Landsat bands to RGB channels or compute normalised difference indices (A − B) / (A + B) on the fly.',
     ],
   },
   {
