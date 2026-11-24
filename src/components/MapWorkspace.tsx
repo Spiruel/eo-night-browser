@@ -1149,7 +1149,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           id: 'aoi-box-fill',
           type: 'fill',
           source: 'aoi-box',
-          paint: { 'fill-color': '#22d3ee', 'fill-opacity': 0.08 },
+          paint: { 'fill-color': '#e59a24', 'fill-opacity': 0.08 },
         });
       }
       if (!map.getLayer('aoi-box-line')) {
@@ -1158,7 +1158,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           type: 'line',
           source: 'aoi-box',
           paint: {
-            'line-color': '#22d3ee',
+            'line-color': '#e59a24',
             'line-width': 2,
             'line-dasharray': [3, 2],
           },

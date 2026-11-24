@@ -127,7 +127,6 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     center: [-1.01, 44.87],
     zoom: 10.4,
     bbox: [-1.22, 44.74, -0.82, 45.02],
-    aoiBbox: [-1.16, 44.78, -0.90, 44.96],
     thumbnailUrl: './highlight-thumbs/bordeaux-peak-2026-07-24.jpg',
     comparePartnerSceneId: 'LC09_L1TP_200029_20260807_20260807_02_T1',
     comparePartnerPreset: 'true-color',
@@ -309,30 +308,6 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
       'L8 TIRS LEAP Austral Winter Pass (WRS 216/106, EPSG:3031), Sun −2.9°, Warm Sea-Ice Leads vs. Cold Ice Shelves',
     description:
       'Featured NASA Earth Observatory “Scenes from the Polar Night” Landsat 8 TIRS acquisition under the LEAP (Landsat Extended Acquisitions of the Poles) programme, resolving warm open-water sea-ice leads and polynyas against freezing glacial ice shelves during austral winter.',
-  },
-  {
-    id: 'kilauea-volcano',
-    themeId: 'volcanic',
-    title: 'Kīlauea Summit Caldera',
-    subtitle: 'Hawaiʻi Island, USA',
-    dateStr: '2026-11-13',
-    sceneId: 'LC09_L1GT_166197_20261113_20261113_02_T2',
-    orbitMode: 'night',
-    preset: 'thermal-b10',
-    colormap: 'inferno',
-    basemap: 'world-imagery',
-    opacity: 0.86,
-    footprintMode: 'active-only',
-    showLabelsOverlay: true,
-    compareEnabled: false,
-    center: [-155.28, 19.41],
-    zoom: 9.5,
-    bbox: [-155.4, 19.3, -155.1, 19.5],
-    thumbnailUrl: './highlight-thumbs/kilauea-volcano.jpg',
-    telemetry:
-      'L9 Nighttime Ascending, Halemaʻumaʻu & East Rift Thermal Anomalies',
-    description:
-      'Nighttime Landsat 9 TIRS observation over Kīlauea volcano highlighting persistent summit thermal anomalies and volcanic elevation temperature gradients.',
   },
   {
     id: 'mount-etna',
