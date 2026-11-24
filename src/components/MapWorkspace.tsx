@@ -16,6 +16,7 @@ import {
   BarChart2,
   Download,
   Zap,
+  Info,
 } from 'lucide-react';
 import type {
   ColormapName,
@@ -26,6 +27,7 @@ import type {
   EsriBasemapId,
   FootprintDisplayMode,
   JuxtaposeMode,
+  MapCameraState,
   MtlCalibration,
   PinnedMarker,
   RenderedSceneOutput,
@@ -37,11 +39,12 @@ import { ESRI_BASEMAPS, VISUALIZATION_PRESETS } from '../constants/basemaps';
 import { getColormapCssGradient } from '../utils/colormaps';
 import { getSceneCornerCoordinates, lngLatToRasterPixel } from '../utils/projection';
 import { dnToCelsius, dnToKelvin, dnToRadiance } from '../utils/calibration';
-import { normalizeBbox, normalizeLng } from '../services/stacService';
+import { geocodePlace, normalizeBbox, normalizeLng, type GeocodeResult } from '../services/stacService';
 import { HistogramChart } from './HistogramChart';
 
 interface MapWorkspaceProps {
   isMobile?: boolean;
+  isLoading?: boolean;
   sidebarCollapsed?: boolean;
   basemap: EsriBasemapId;
   onSelectBasemap: (id: EsriBasemapId) => void;
@@ -51,6 +54,7 @@ interface MapWorkspaceProps {
   hoveredSceneId?: string | null;
   calibration: MtlCalibration;
   rendered: RenderedSceneOutput | null;
+  primaryMosaicTiles?: CompareRenderedTile[];
   preset: VisualizationPresetId;
   colormap: ColormapName;
   minVal: number;
@@ -67,7 +71,10 @@ interface MapWorkspaceProps {
   footprintMode: FootprintDisplayMode;
   onChangeFootprintMode: (mode: FootprintDisplayMode) => void;
   onSelectScene: (item: StacItem) => void;
+  onJumpToLocation: (loc: GeocodeResult) => void;
   onMapBoundsChanged: (bbox: [number, number, number, number]) => void;
+  onMapCameraChange?: (cam: MapCameraState) => void;
+  onOpenTutorial: () => void;
   onSearchHere: (bbox: [number, number, number, number]) => void;
   searching?: boolean;
   mapMovedFromScene?: boolean;
@@ -350,6 +357,7 @@ function applyBasemapLayersToMap(
 
 export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   isMobile = false,
+  isLoading = false,
   sidebarCollapsed = false,
   basemap,
   onSelectBasemap,
@@ -359,6 +367,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   hoveredSceneId = null,
   calibration,
   rendered,
+  primaryMosaicTiles = [],
   preset,
   colormap,
   minVal,
@@ -375,7 +384,10 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   footprintMode,
   onChangeFootprintMode,
   onSelectScene,
+  onJumpToLocation,
   onMapBoundsChanged,
+  onMapCameraChange,
+  onOpenTutorial,
   onSearchHere,
   searching = false,
   mapMovedFromScene = false,
@@ -426,10 +438,18 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   const lastCompareSceneIdRef = useRef<string | null>(null);
   const compareLayerIdsRef = useRef<string[]>([]);
   const compareSourceIdsRef = useRef<string[]>([]);
+  const primaryLayerIdsRef = useRef<string[]>([]);
+  const primarySourceIdsRef = useRef<string[]>([]);
 
   const layersPopoverRef = useRef<HTMLDivElement>(null);
+  const placeBoxRef = useRef<HTMLDivElement>(null);
   const [layersOpen, setLayersOpen] = useState(false);
   const [peekingBasemap, setPeekingBasemap] = useState(false);
+  const [placeOpen, setPlaceOpen] = useState(false);
+  const [placeQuery, setPlaceQuery] = useState('');
+  const [placeResults, setPlaceResults] = useState<GeocodeResult[]>([]);
+  const [placeSearching, setPlaceSearching] = useState(false);
+  const [placeError, setPlaceError] = useState<string | null>(null);
 
   const [draggingSwipe, setDraggingSwipe] = useState(false);
 
@@ -450,6 +470,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     hoveredSceneId,
     calibration,
     rendered,
+    primaryMosaicTiles,
     preset,
     opacity,
     effectiveOpacity,
@@ -469,12 +490,14 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     onFinishDrawAoi,
     onAddMarker,
     onMapBoundsChanged,
+    onMapCameraChange,
   });
   latestPropsRef.current = {
     activeScene,
     hoveredSceneId,
     calibration,
     rendered,
+    primaryMosaicTiles,
     preset,
     opacity,
     effectiveOpacity,
@@ -494,15 +517,44 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     onFinishDrawAoi,
     onAddMarker,
     onMapBoundsChanged,
+    onMapCameraChange,
   };
 
   const markerInstancesRef = useRef<maplibregl.Marker[]>([]);
 
-  // Close Layers Popover on outside click
+  const handlePlaceSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = placeQuery.trim();
+    if (!q) return;
+    setPlaceSearching(true);
+    setPlaceError(null);
+    try {
+      const hits = await geocodePlace(q);
+      setPlaceResults(hits);
+      if (hits.length === 0) {
+        setPlaceError('No places found.');
+      } else if (hits.length === 1) {
+        onJumpToLocation(hits[0]);
+        setPlaceResults([]);
+        setPlaceOpen(false);
+      }
+    } catch (err) {
+      setPlaceError(err instanceof Error ? err.message : 'Place search failed');
+    } finally {
+      setPlaceSearching(false);
+    }
+  };
+
+  // Close Layers Popover and Go to Place dropdown on outside click
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (layersPopoverRef.current && !layersPopoverRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (layersPopoverRef.current && !layersPopoverRef.current.contains(target)) {
         setLayersOpen(false);
+        setPlaceOpen(false);
+      }
+      if (placeBoxRef.current && !placeBoxRef.current.contains(target)) {
+        setPlaceResults([]);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -559,56 +611,72 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     }
   }, [swipeEnabled, autoSweep, onToggleAutoSweep]);
 
-  // Compute pixel readout for any lngLat
+  // Compute pixel readout for any lngLat (supports single scene or Date: Mosaic composite)
   const evaluatePixelAt = useCallback((lng: number, lat: number): CursorReadout | null => {
-    const { activeScene: scene, rendered: ren, calibration: cal, preset: pr } =
-      latestPropsRef.current;
-    if (!scene || !ren) return null;
+    const {
+      activeScene: scene,
+      rendered: ren,
+      primaryMosaicTiles: mosaicTiles,
+      calibration: cal,
+      preset: pr,
+    } = latestPropsRef.current;
 
-    const px = lngLatToRasterPixel(lng, lat, scene, ren.width, ren.height);
-    if (!px) return null;
+    const candidates: Array<{ sc: StacItem; r: RenderedSceneOutput }> =
+      mosaicTiles && mosaicTiles.length > 0
+        ? mosaicTiles.map((t) => ({ sc: t.scene, r: t.rendered }))
+        : scene && ren
+          ? [{ sc: scene, r: ren }]
+          : [];
+    if (candidates.length === 0) return null;
 
-    const idx = px.row * ren.width + px.col;
-    const rawDn = ren.primaryRawDn ? ren.primaryRawDn[idx] : 0;
-    if (rawDn === 0 && !ren.valuesGrid) return null;
+    for (const cand of candidates) {
+      const px = lngLatToRasterPixel(lng, lat, cand.sc, cand.r.width, cand.r.height);
+      if (!px) continue;
 
-    const metricVal = ren.valuesGrid ? ren.valuesGrid[idx] : null;
-    const isThermalBand =
-      pr === 'thermal-b10' ||
-      pr === 'thermal-b11' ||
-      pr === 'swir-thermal-fusion' ||
-      pr === 'split-window';
+      const idx = px.row * cand.r.width + px.col;
+      const rawDn = cand.r.primaryRawDn ? cand.r.primaryRawDn[idx] : 0;
+      if (rawDn === 0 && !cand.r.valuesGrid) continue;
 
-    let radiance: number | null = null;
-    let tempC: number | null = null;
-    let tempK: number | null = null;
+      const metricVal = cand.r.valuesGrid ? cand.r.valuesGrid[idx] : null;
+      if (rawDn === 0 && (metricVal === null || !Number.isFinite(metricVal))) {
+        continue;
+      }
 
-    if (rawDn > 0 && isThermalBand) {
-      const bandNum: 10 | 11 = pr === 'thermal-b11' ? 11 : 10;
-      radiance = dnToRadiance(rawDn, bandNum, cal);
-      tempK = dnToKelvin(rawDn, bandNum, cal);
-      tempC = dnToCelsius(rawDn, bandNum, cal);
+      const isThermalBand =
+        pr === 'thermal-b10' ||
+        pr === 'thermal-b11' ||
+        pr === 'swir-thermal-fusion' ||
+        pr === 'split-window';
+
+      let radiance: number | null = null;
+      let tempC: number | null = null;
+      let tempK: number | null = null;
+
+      if (rawDn > 0 && isThermalBand) {
+        const bandNum: 10 | 11 = pr === 'thermal-b11' ? 11 : 10;
+        radiance = dnToRadiance(rawDn, bandNum, cal);
+        tempK = dnToKelvin(rawDn, bandNum, cal);
+        tempC = dnToCelsius(rawDn, bandNum, cal);
+      }
+
+      return {
+        lng,
+        lat,
+        easting: px.easting,
+        northing: px.northing,
+        epsg: px.epsg,
+        col: px.col,
+        row: px.row,
+        rawDn,
+        radiance: radiance !== null && Number.isFinite(radiance) ? radiance : null,
+        tempC: tempC !== null && Number.isFinite(tempC) ? tempC : null,
+        tempK: tempK !== null && Number.isFinite(tempK) ? tempK : null,
+        metricValue: metricVal !== null && Number.isFinite(metricVal) ? metricVal : null,
+        metricUnit: cand.r.stats.unit,
+      };
     }
 
-    if (rawDn === 0 && (metricVal === null || !Number.isFinite(metricVal))) {
-      return null;
-    }
-
-    return {
-      lng,
-      lat,
-      easting: px.easting,
-      northing: px.northing,
-      epsg: px.epsg,
-      col: px.col,
-      row: px.row,
-      rawDn,
-      radiance: radiance !== null && Number.isFinite(radiance) ? radiance : null,
-      tempC: tempC !== null && Number.isFinite(tempC) ? tempC : null,
-      tempK: tempK !== null && Number.isFinite(tempK) ? tempK : null,
-      metricValue: metricVal !== null && Number.isFinite(metricVal) ? metricVal : null,
-      metricUnit: ren.stats.unit,
-    };
+    return null;
   }, []);
 
   const applyPrimaryRaster = useCallback((map: maplibregl.Map) => {
@@ -616,34 +684,50 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     const {
       activeScene: scene,
       rendered: ren,
+      primaryMosaicTiles: mosaicTiles,
       effectiveOpacity: targetOpacity,
       labelsAboveImagery: lblAbove,
       upsampling: upMode,
     } = latestPropsRef.current;
 
-    if (!scene || !ren) {
+    const tilesToRender: CompareRenderedTile[] =
+      mosaicTiles && mosaicTiles.length > 0
+        ? mosaicTiles
+        : scene && ren
+          ? [{ scene, rendered: ren }]
+          : [];
+
+    const clearAllPrimaryLayers = () => {
+      for (const lid of primaryLayerIdsRef.current) {
+        if (map.getLayer(lid)) map.removeLayer(lid);
+      }
+      for (const sid of primarySourceIdsRef.current) {
+        if (map.getSource(sid)) map.removeSource(sid);
+      }
       if (map.getLayer('active-raster-layer')) map.removeLayer('active-raster-layer');
       if (map.getSource('active-raster-source')) map.removeSource('active-raster-source');
+      primaryLayerIdsRef.current = [];
+      primarySourceIdsRef.current = [];
+    };
+
+    if (tilesToRender.length === 0) {
+      clearAllPrimaryLayers();
+      lastActiveSceneIdRef.current = null;
       return;
     }
 
-    const coordinates = getSceneCornerCoordinates(scene);
-    const rasterKey = `${scene.id}:${ren.width}x${ren.height}`;
-    const sceneChanged = lastActiveSceneIdRef.current !== rasterKey;
-    if (sceneChanged) {
-      if (map.getLayer('active-raster-layer')) map.removeLayer('active-raster-layer');
-      if (map.getSource('active-raster-source')) map.removeSource('active-raster-source');
+    const rasterKey = tilesToRender
+      .map((t) => `${t.scene.id}:${t.rendered.width}x${t.rendered.height}`)
+      .join('|');
+    const needsRebuild =
+      lastActiveSceneIdRef.current !== rasterKey ||
+      primaryLayerIdsRef.current.length !== tilesToRender.length ||
+      primaryLayerIdsRef.current.some((lid) => !map.getLayer(lid));
+
+    if (needsRebuild) {
+      clearAllPrimaryLayers();
       lastActiveSceneIdRef.current = rasterKey;
-    }
 
-    const existing = map.getSource('active-raster-source') as ImageSource | undefined;
-
-    if (existing) {
-      existing.updateImage({
-        url: ren.dataUrl,
-        coordinates,
-      });
-    } else {
       const refLayer = map.getLayer('esri-ref-layer');
       const vectorBefore = lblAbove ? getVectorLabelInsertBeforeId(map) : undefined;
       const beforeId =
@@ -651,33 +735,60 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           ? 'esri-ref-layer'
           : vectorBefore ?? (map.getLayer('footprints-fill') ? 'footprints-fill' : undefined);
 
-      map.addSource('active-raster-source', {
-        type: 'image',
-        url: ren.dataUrl,
-        coordinates,
-      });
-      map.addLayer(
-        {
-          id: 'active-raster-layer',
-          type: 'raster',
-          source: 'active-raster-source',
-          paint: {
-            'raster-fade-duration': 0,
-            'raster-opacity': targetOpacity,
-            'raster-resampling': upMode === 'bicubic' ? 'linear' : 'nearest',
+      const nextSourceIds: string[] = [];
+      const nextLayerIds: string[] = [];
+      for (let idx = tilesToRender.length - 1; idx >= 0; idx--) {
+        const tile = tilesToRender[idx];
+        const coords = getSceneCornerCoordinates(tile.scene);
+        const sourceId = `active-raster-source-${idx}`;
+        const layerId = `active-raster-layer-${idx}`;
+
+        map.addSource(sourceId, {
+          type: 'image',
+          url: tile.rendered.dataUrl,
+          coordinates: coords,
+        });
+        map.addLayer(
+          {
+            id: layerId,
+            type: 'raster',
+            source: sourceId,
+            paint: {
+              'raster-fade-duration': 0,
+              'raster-opacity': targetOpacity,
+              'raster-resampling': upMode === 'bicubic' ? 'linear' : 'nearest',
+            },
           },
-        },
-        beforeId
-      );
+          beforeId
+        );
+        nextSourceIds.push(sourceId);
+        nextLayerIds.push(layerId);
+      }
+      primarySourceIdsRef.current = nextSourceIds;
+      primaryLayerIdsRef.current = nextLayerIds;
+    } else {
+      for (let rev = 0; rev < primaryLayerIdsRef.current.length; rev++) {
+        const tileIdx = tilesToRender.length - 1 - rev;
+        const tile = tilesToRender[tileIdx];
+        const src = map.getSource(`active-raster-source-${tileIdx}`) as ImageSource | undefined;
+        if (src && tile) {
+          src.updateImage({
+            url: tile.rendered.dataUrl,
+            coordinates: getSceneCornerCoordinates(tile.scene),
+          });
+        }
+      }
     }
 
-    if (map.getLayer('active-raster-layer')) {
-      map.setPaintProperty('active-raster-layer', 'raster-opacity', targetOpacity);
-      map.setPaintProperty(
-        'active-raster-layer',
-        'raster-resampling',
-        upMode === 'bicubic' ? 'linear' : 'nearest'
-      );
+    for (const lid of primaryLayerIdsRef.current) {
+      if (map.getLayer(lid)) {
+        map.setPaintProperty(lid, 'raster-opacity', targetOpacity);
+        map.setPaintProperty(
+          lid,
+          'raster-resampling',
+          upMode === 'bicubic' ? 'linear' : 'nearest'
+        );
+      }
     }
   }, []);
 
@@ -798,7 +909,9 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         map,
         latestPropsRef.current.showLabelsOverlay,
         latestPropsRef.current.labelsAboveImagery,
-        'active-raster-layer',
+        primaryLayerIdsRef.current.length > 0
+          ? primaryLayerIdsRef.current
+          : ['active-raster-layer'],
         'footprints-fill'
       );
     },
@@ -815,11 +928,15 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       style: getMapStyleForBasemap(initialBasemap),
       center: viewTarget.center,
       zoom: viewTarget.zoom,
-      attributionControl: { compact: true },
+      attributionControl: false,
     });
 
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-left');
-    map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'bottom-left');
+    map.addControl(
+      new maplibregl.NavigationControl({ showCompass: false, visualizePitch: false }),
+      'bottom-right'
+    );
 
     let initialOverlaysReady = false;
     const ensureInitialOverlays = () => {
@@ -833,6 +950,12 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     map.on('load', () => {
       ensureInitialOverlays();
 
+      const c = map.getCenter();
+      latestPropsRef.current.onMapCameraChange?.({
+        lat: c.lat,
+        lng: normalizeLng(c.lng),
+        zoom: map.getZoom(),
+      });
       const b = map.getBounds();
       latestPropsRef.current.onMapBoundsChanged(
         normalizeBbox([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()])
@@ -844,6 +967,12 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       if (c.lng < -180 || c.lng > 180) {
         map.setCenter([normalizeLng(c.lng), c.lat]);
       }
+      const normCenter = map.getCenter();
+      latestPropsRef.current.onMapCameraChange?.({
+        lat: normCenter.lat,
+        lng: normalizeLng(normCenter.lng),
+        zoom: map.getZoom(),
+      });
       const b = map.getBounds();
       latestPropsRef.current.onMapBoundsChanged(
         normalizeBbox([b.getWest(), b.getSouth(), b.getEast(), b.getNorth()])
@@ -971,7 +1100,9 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       basemap,
       latestPropsRef.current.showLabelsOverlay,
       latestPropsRef.current.labelsAboveImagery,
-      'active-raster-layer',
+      primaryLayerIdsRef.current.length > 0
+        ? primaryLayerIdsRef.current
+        : ['active-raster-layer'],
       'footprints-fill'
     );
   }, [basemap, initCustomOverlays]);
@@ -984,7 +1115,9 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         map,
         showLabelsOverlay,
         labelsAboveImagery,
-        'active-raster-layer',
+        primaryLayerIdsRef.current.length > 0
+          ? primaryLayerIdsRef.current
+          : ['active-raster-layer'],
         'footprints-fill'
       );
     }
@@ -1040,7 +1173,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     const map = mapRef.current;
     if (!map || !mapLoadedRef.current) return;
     applyPrimaryRaster(map);
-  }, [activeScene, rendered, effectiveOpacity, upsampling, applyPrimaryRaster]);
+  }, [activeScene, rendered, primaryMosaicTiles, effectiveOpacity, upsampling, applyPrimaryRaster]);
 
   // Render Pinned Thermal Markers on Map
   useEffect(() => {
@@ -1511,6 +1644,18 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
   return (
     <div className="relative flex-1 h-full overflow-hidden bg-[#050811]">
+      {/* Borderless Top-of-Map Copernicus Loading Progress Bar */}
+      <div
+        role="progressbar"
+        aria-label="Loading map imagery"
+        aria-busy={isLoading}
+        className={`absolute top-0 left-0 right-0 h-[3px] z-40 pointer-events-none overflow-hidden transition-opacity duration-300 ${
+          isLoading ? 'opacity-100' : 'opacity-0'
+        }`}
+      >
+        <div className="h-full w-1/2 bg-gradient-to-r from-transparent via-emerald-400 to-cyan-300 shadow-[0_0_10px_rgba(52,211,153,0.9)] animate-map-progress" />
+      </div>
+
       {/* Primary Map Container */}
       <div
         ref={containerRef}
@@ -1553,11 +1698,11 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               >
                 <div className="w-0.5 h-full bg-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.85)]" />
 
-                <div className="hidden md:block absolute top-3.5 right-[calc(50%+10px)] pointer-events-none px-2 py-1 rounded-md bg-[#0b101d]/92 border border-amber-500/40 text-[10px] font-semibold text-amber-200 whitespace-nowrap max-w-[235px] truncate shadow-lg backdrop-blur">
+                <div className="hidden sm:block absolute top-14 right-[calc(50%+10px)] pointer-events-none px-2 py-1 rounded-md bg-[#0b101d]/92 border border-amber-500/40 text-[10px] font-semibold text-amber-200 whitespace-nowrap max-w-[235px] truncate shadow-lg backdrop-blur">
                   ◀ {presetMeta.shortLabel}
                 </div>
 
-                <div className="hidden md:block absolute top-3.5 left-[calc(50%+10px)] pointer-events-none px-2 py-1 rounded-md bg-[#0b101d]/92 border border-sky-400/50 text-[10px] font-semibold text-sky-200 whitespace-nowrap max-w-[235px] truncate shadow-lg backdrop-blur">
+                <div className="hidden sm:block absolute top-14 left-[calc(50%+10px)] pointer-events-none px-2 py-1 rounded-md bg-[#0b101d]/92 border border-sky-400/50 text-[10px] font-semibold text-sky-200 whitespace-nowrap max-w-[235px] truncate shadow-lg backdrop-blur">
                   {rightCurtainLabel} ▶
                 </div>
 
@@ -1567,7 +1712,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               </div>
             </>
           ) : (
-            <div className="absolute top-14 md:top-3 left-1/2 -translate-x-1/2 z-25 pointer-events-none px-3 py-1 rounded-full bg-[#0b101d]/92 border border-emerald-500/40 text-[10.5px] font-semibold text-slate-200 shadow-lg backdrop-blur flex items-center gap-2 max-w-[92vw] truncate">
+            <div className="absolute top-14 left-1/2 -translate-x-1/2 z-25 pointer-events-none px-3 py-1 rounded-full bg-[#0b101d]/92 border border-emerald-500/40 text-[10.5px] font-semibold text-slate-200 shadow-lg backdrop-blur flex items-center gap-2 max-w-[92vw] truncate">
               <span className="text-amber-300 truncate">{presetMeta.shortLabel}</span>
               <span className="text-slate-500 shrink-0">↔</span>
               <span className="text-sky-300 truncate">{rightCurtainLabel}</span>
@@ -1620,72 +1765,222 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Top-Right Copernicus-Style Floating Layers & Right-Edge Controls Stack */}
+      {/* Top-Right Copernicus-Style Go to Place + Layers + Tutorial Info + Right-Edge Rail */}
       <div
         ref={layersPopoverRef}
         className="absolute top-2.5 right-2.5 z-25 flex flex-col items-end gap-2"
       >
-        <div className="flex items-center gap-1 bg-[#0b101d]/92 border border-slate-700/90 backdrop-blur-md rounded-lg p-1 shadow-xl">
-          <button
-            type="button"
-            onClick={onToggleImageryLayer}
-            title={
-              showImageryLayer
-                ? 'Hide Landsat Nighttime Layer (reveal Esri Basemap)'
-                : 'Show Landsat Nighttime Layer'
-            }
-            className={`flex items-center gap-1.5 px-2 py-1 rounded text-[11px] font-medium transition cursor-pointer ${
-              showImageryLayer
-                ? 'text-cyan-200 hover:bg-slate-800'
-                : 'bg-amber-500/20 text-amber-200 border border-amber-500/40'
-            }`}
-          >
-            {showImageryLayer ? (
-              <Eye className="w-3.5 h-3.5 text-cyan-400" />
-            ) : (
-              <EyeOff className="w-3.5 h-3.5 text-amber-400" />
+        <div className="flex items-center gap-1.5">
+          {/* Desktop Go to Place Search Bar (Copernicus Browser location-search-box) */}
+          <div ref={placeBoxRef} className="hidden sm:block relative">
+            <form
+              onSubmit={handlePlaceSubmit}
+              className="flex items-center gap-1.5 bg-[#0b101d]/92 border border-slate-700/90 focus-within:border-emerald-400/80 backdrop-blur-md rounded-lg px-2.5 h-[34px] shadow-xl transition"
+            >
+              <Search className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <input
+                type="text"
+                value={placeQuery}
+                onChange={(e) => {
+                  setPlaceQuery(e.target.value);
+                  if (!e.target.value.trim()) {
+                    setPlaceResults([]);
+                    setPlaceError(null);
+                  }
+                }}
+                placeholder="Go to Place"
+                aria-label="Go to Place"
+                className="w-32 lg:w-40 focus:w-48 transition-all bg-transparent text-[11px] text-slate-100 placeholder:text-slate-400 focus:outline-none"
+              />
+              {placeQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlaceQuery('');
+                    setPlaceResults([]);
+                    setPlaceError(null);
+                  }}
+                  aria-label="Clear Go to Place"
+                  className="text-slate-500 hover:text-slate-200 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+              {placeSearching && (
+                <span className="text-[10px] font-mono text-emerald-300">…</span>
+              )}
+            </form>
+
+            {(placeResults.length > 0 || placeError) && (
+              <div className="absolute right-0 mt-1.5 w-64 max-h-56 overflow-y-auto bg-[#0b101d]/96 border border-slate-700/90 backdrop-blur-xl rounded-lg shadow-2xl divide-y divide-slate-800/80 z-30">
+                {placeError && (
+                  <div className="px-3 py-2 text-[11px] text-rose-300">{placeError}</div>
+                )}
+                {placeResults.map((hit, idx) => (
+                  <button
+                    key={`${hit.lat}-${hit.lng}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      onJumpToLocation(hit);
+                      setPlaceQuery(hit.displayName.split(',')[0]);
+                      setPlaceResults([]);
+                    }}
+                    className="w-full text-left px-3 py-2 hover:bg-slate-800/80 transition cursor-pointer"
+                  >
+                    <div className="text-[11px] font-medium text-slate-100 truncate">
+                      {hit.displayName}
+                    </div>
+                    <div className="text-[9.5px] font-mono text-slate-400">
+                      {hit.lat.toFixed(3)}°, {hit.lng.toFixed(3)}°
+                    </div>
+                  </button>
+                ))}
+              </div>
             )}
-            <span className="hidden sm:inline">{showImageryLayer ? 'Imagery On' : 'Hidden'}</span>
-          </button>
+          </div>
 
-          <div className="w-px h-4 bg-slate-700/80" />
+          <div className="flex items-center gap-1 bg-[#0b101d]/92 border border-slate-700/90 backdrop-blur-md rounded-lg p-1 shadow-xl">
+            <button
+              type="button"
+              onClick={() => {
+                setPlaceOpen((v) => !v);
+                setLayersOpen(false);
+              }}
+              aria-label="Go to Place"
+              title="Go to Place"
+              className={`sm:hidden flex items-center justify-center p-1 rounded text-[11px] font-medium transition cursor-pointer ${
+                placeOpen
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : 'text-emerald-400 hover:bg-slate-800'
+              }`}
+            >
+              <Search className="w-3.5 h-3.5" />
+            </button>
 
+            <div className="sm:hidden w-px h-4 bg-slate-700/80" />
+
+            <button
+              type="button"
+              onClick={onToggleImageryLayer}
+              title={
+                showImageryLayer
+                  ? 'Hide Landsat Nighttime Layer (reveal Esri Basemap)'
+                  : 'Show Landsat Nighttime Layer'
+              }
+              className={`flex items-center gap-1.5 px-1.5 sm:px-2 py-1 rounded text-[11px] font-medium transition cursor-pointer ${
+                showImageryLayer
+                  ? 'text-cyan-200 hover:bg-slate-800'
+                  : 'bg-amber-500/20 text-amber-200 border border-amber-500/40'
+              }`}
+            >
+              {showImageryLayer ? (
+                <Eye className="w-3.5 h-3.5 text-cyan-400" />
+              ) : (
+                <EyeOff className="w-3.5 h-3.5 text-amber-400" />
+              )}
+              <span className="hidden sm:inline">{showImageryLayer ? 'Imagery On' : 'Hidden'}</span>
+            </button>
+
+            <div className="hidden sm:block w-px h-4 bg-slate-700/80" />
+
+            <button
+              type="button"
+              onMouseDown={() => setPeekingBasemap(true)}
+              onMouseUp={() => setPeekingBasemap(false)}
+              onMouseLeave={() => setPeekingBasemap(false)}
+              onTouchStart={() => setPeekingBasemap(true)}
+              onTouchEnd={() => setPeekingBasemap(false)}
+              onTouchCancel={() => setPeekingBasemap(false)}
+              title="Press and hold (or hold Spacebar) to peek at the Esri Basemap underneath"
+              className={`hidden sm:inline-flex px-2 py-1 rounded text-[11px] font-medium transition cursor-pointer touch-none select-none ${
+                peekingBasemap
+                  ? 'bg-cyan-500 text-slate-950 font-semibold'
+                  : 'text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              Hold to Peek
+            </button>
+
+            <div className="w-px h-4 bg-slate-700/80" />
+
+            <button
+              type="button"
+              onClick={() => {
+                setLayersOpen((v) => !v);
+                setPlaceOpen(false);
+              }}
+              aria-label="Layers"
+              title="Open Layers, Labels, Outlines & Basemap Selector"
+              className={`flex items-center gap-1.5 px-1.5 sm:px-2.5 py-1 rounded text-[11px] font-semibold transition cursor-pointer ${
+                layersOpen
+                  ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40'
+                  : 'text-slate-100 hover:bg-slate-800'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 text-cyan-400" />
+              <span className="hidden sm:inline">Layers</span>
+            </button>
+          </div>
+
+          {/* Top-Right Corner i Tutorial Button */}
           <button
             type="button"
-            onMouseDown={() => setPeekingBasemap(true)}
-            onMouseUp={() => setPeekingBasemap(false)}
-            onMouseLeave={() => setPeekingBasemap(false)}
-            onTouchStart={() => setPeekingBasemap(true)}
-            onTouchEnd={() => setPeekingBasemap(false)}
-            onTouchCancel={() => setPeekingBasemap(false)}
-            title="Press and hold (or hold Spacebar) to peek at the Esri Basemap underneath"
-            className={`px-2 py-1 rounded text-[11px] font-medium transition cursor-pointer touch-none select-none ${
-              peekingBasemap
-                ? 'bg-cyan-500 text-slate-950 font-semibold'
-                : 'text-slate-300 hover:bg-slate-800'
-            }`}
+            onClick={onOpenTutorial}
+            aria-label="Tutorial & Guide"
+            title="How to use NightSight (Tutorial)"
+            className="h-[34px] w-[34px] flex items-center justify-center rounded-lg bg-[#0b101d]/92 border border-slate-700/90 hover:border-cyan-400/70 hover:bg-slate-800 text-cyan-300 shadow-xl backdrop-blur-md transition cursor-pointer shrink-0"
           >
-            <span className="sm:hidden">Peek</span>
-            <span className="hidden sm:inline">Hold to Peek</span>
-          </button>
-
-          <div className="w-px h-4 bg-slate-700/80" />
-
-          <button
-            type="button"
-            onClick={() => setLayersOpen((v) => !v)}
-            aria-label="Layers"
-            title="Open Layers, Labels, Outlines & Basemap Selector"
-            className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded text-[11px] font-semibold transition cursor-pointer ${
-              layersOpen
-                ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40'
-                : 'text-slate-100 hover:bg-slate-800'
-            }`}
-          >
-            <Layers className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="hidden sm:inline">Layers</span>
+            <Info className="w-4 h-4" />
           </button>
         </div>
+
+        {/* Mobile Go to Place Expandable Popover */}
+        {placeOpen && (
+          <div className="sm:hidden w-[min(calc(100vw-1.25rem),20rem)] bg-[#0b101d]/96 border border-slate-700/90 backdrop-blur-xl rounded-xl p-2.5 shadow-2xl space-y-2 text-xs">
+            <form onSubmit={handlePlaceSubmit} className="flex items-center gap-1.5">
+              <div className="relative flex-1 min-w-0">
+                <Search className="w-3.5 h-3.5 text-emerald-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={placeQuery}
+                  onChange={(e) => setPlaceQuery(e.target.value)}
+                  placeholder="Go to Place or lat, lon…"
+                  autoFocus
+                  className="w-full bg-slate-950 border border-slate-700 rounded pl-7 pr-2 py-1.5 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-400"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={placeSearching}
+                className="px-2.5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer shrink-0"
+              >
+                {placeSearching ? '…' : 'Go'}
+              </button>
+            </form>
+            {placeError && <p className="text-[11px] text-rose-300">{placeError}</p>}
+            {placeResults.length > 0 && (
+              <div className="max-h-40 overflow-y-auto rounded border border-slate-800 bg-slate-950 divide-y divide-slate-800/80">
+                {placeResults.map((hit, idx) => (
+                  <button
+                    key={`${hit.lat}-${hit.lng}-mob-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      onJumpToLocation(hit);
+                      setPlaceQuery(hit.displayName.split(',')[0]);
+                      setPlaceResults([]);
+                      setPlaceOpen(false);
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 hover:bg-slate-800 transition cursor-pointer"
+                  >
+                    <div className="text-[11px] font-medium text-slate-100 truncate">
+                      {hit.displayName}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Copernicus-Style Expandable Layers Popover */}
         {layersOpen && (
@@ -2044,11 +2339,11 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Bottom-Right Floating Colorbar Legend + Live Pixel Inspector */}
-      <div className="absolute bottom-7 right-2.5 sm:bottom-4 sm:right-3 z-20 flex flex-col items-end gap-1.5 sm:gap-2 pointer-events-none pb-[env(safe-area-inset-bottom)]">
+      {/* Bottom-Right Floating Colorbar Legend + Live Pixel Inspector (left of bottom-right zoom buttons) */}
+      <div className="absolute bottom-7 right-12 sm:bottom-4 sm:right-14 z-20 flex flex-col items-end gap-1.5 sm:gap-2 pointer-events-none pb-[env(safe-area-inset-bottom)]">
         {rendered &&
           (presetMeta.isSingleBand || preset === 'swir-thermal-fusion' || preset === 'custom-math') && (
-            <div className="pointer-events-auto bg-[#0b101d]/92 border border-slate-700/80 backdrop-blur-md rounded-lg px-2.5 sm:px-3 py-1.5 sm:py-2 shadow-2xl w-[205px] sm:w-72">
+            <div className="pointer-events-auto bg-[#0b101d]/92 border border-slate-700/80 backdrop-blur-md rounded-lg px-2.5 sm:px-3 py-1.5 sm:py-2 shadow-2xl w-[185px] sm:w-72">
               <div className="flex items-center justify-between text-[10px] text-slate-300 mb-1">
                 <span className="font-semibold truncate">{presetMeta.shortLabel}</span>
                 <span className="hidden sm:inline font-mono text-slate-400">
@@ -2087,7 +2382,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             <span>Tap scene to inspect °C / DN</span>
           </div>
         ) : (
-          <div className="pointer-events-auto bg-[#0b101d]/92 border border-slate-700/80 backdrop-blur-md rounded-lg px-2.5 sm:px-3 py-1.5 sm:py-2 shadow-2xl w-[205px] sm:w-72">
+          <div className="pointer-events-auto bg-[#0b101d]/92 border border-slate-700/80 backdrop-blur-md rounded-lg px-2.5 sm:px-3 py-1.5 sm:py-2 shadow-2xl w-[185px] sm:w-72">
             <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">
               <span className="flex items-center gap-1">
                 <Crosshair className="w-3 h-3 text-cyan-400" />

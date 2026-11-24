@@ -6,10 +6,12 @@ import type {
   CompareQueueItem,
   CompareRenderedTile,
   CustomMathConfig,
+  DateMode,
   DaytimeCompositeInfo,
   EsriBasemapId,
   FootprintDisplayMode,
   JuxtaposeMode,
+  MapCameraState,
   MtlCalibration,
   PinnedMarker,
   RasterOverview,
@@ -35,6 +37,7 @@ import {
   fetchSceneMtl,
   fetchScenesByIds,
   findMatchingDaytimeComposite,
+  findMosaicScenesInRange,
   normalizeBbox,
   normalizeLng,
   searchLandsatScenes,
@@ -49,6 +52,7 @@ import {
 import { Sidebar } from './components/Sidebar';
 import { MapWorkspace } from './components/MapWorkspace';
 import { ExportModal } from './components/ExportModal';
+import { TutorialModal } from './components/TutorialModal';
 
 const DEFAULT_SEARCH_FILTERS: SearchFilters = {
   orbitMode: 'night-only',
@@ -100,16 +104,85 @@ function getRequiredBands(
   return VISUALIZATION_PRESETS[preset].bands;
 }
 
+function parseIsoDay(raw: string | null): string | null {
+  if (!raw) return null;
+  const m = raw.trim().match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : null;
+}
+
+function shiftIsoDay(day: string, deltaDays: number): string {
+  const ms = Date.parse(`${day}T00:00:00Z`);
+  if (!Number.isFinite(ms)) return day;
+  return new Date(ms + deltaDays * 86_400_000).toISOString().slice(0, 10);
+}
+
+const VALID_THEMES: ThemeId[] = [
+  'all-nighttime',
+  'wildfires',
+  'conflict',
+  'volcanic',
+  'urban',
+  'industrial',
+];
+
+const VALID_COLORMAPS: ColormapName[] = [
+  'inferno',
+  'ember-glow',
+  'magma',
+  'viridis',
+  'plasma',
+  'turbo',
+  'cyan-hot',
+  'grayscale',
+  'rdbu',
+];
+
+const VALID_BASEMAPS: EsriBasemapId[] = ['dark-osm', 'world-imagery', 'terrain'];
+
 const DEFAULT_HIGHLIGHT: HighlightPin =
   HIGHLIGHT_PINS.find((h) => h.id === 'kilauea-volcano') ?? HIGHLIGHT_PINS[0];
 
 const URL_PARAMS = new URLSearchParams(window.location.search);
 const URL_HIGHLIGHT_PARAM = URL_PARAMS.get('highlight');
-const URL_SCENE_PARAM = URL_PARAMS.get('scene');
-const URL_THEME_PARAM = URL_PARAMS.get('theme') as ThemeId | null;
-const URL_PRESET_PARAM = URL_PARAMS.get('preset') as
-  | VisualizationPresetId
-  | null;
+const URL_SCENE_PARAM = URL_PARAMS.get('sceneId') ?? URL_PARAMS.get('scene');
+const URL_THEME_PARAM = (URL_PARAMS.get('themeId') ??
+  URL_PARAMS.get('theme')) as ThemeId | null;
+const URL_PRESET_PARAM = (URL_PARAMS.get('layerId') ??
+  URL_PARAMS.get('preset')) as VisualizationPresetId | null;
+const URL_COLORMAP_PARAM = URL_PARAMS.get('colormap') as ColormapName | null;
+const URL_BASEMAP_PARAM = URL_PARAMS.get('basemap') as EsriBasemapId | null;
+const URL_PANEL_PARAM = URL_PARAMS.get('panel');
+const URL_DATASET_PARAM = URL_PARAMS.get('datasetId');
+const URL_FROM_DAY = parseIsoDay(URL_PARAMS.get('fromTime'));
+const URL_TO_DAY = parseIsoDay(URL_PARAMS.get('toTime'));
+const URL_DATE_MODE: DateMode =
+  (URL_PARAMS.get('dateMode') ?? '').toUpperCase() === 'MOSAIC'
+    ? 'MOSAIC'
+    : 'SINGLE';
+
+const RAW_LAT = URL_PARAMS.get('lat');
+const RAW_LNG = URL_PARAMS.get('lng');
+const RAW_ZOOM = URL_PARAMS.get('zoom');
+const PARSED_LAT = RAW_LAT !== null ? Number(RAW_LAT) : NaN;
+const PARSED_LNG = RAW_LNG !== null ? Number(RAW_LNG) : NaN;
+const PARSED_ZOOM = RAW_ZOOM !== null ? Number(RAW_ZOOM) : NaN;
+const URL_HAS_COORDS =
+  RAW_LAT !== null &&
+  RAW_LNG !== null &&
+  Number.isFinite(PARSED_LAT) &&
+  Number.isFinite(PARSED_LNG) &&
+  PARSED_LAT >= -85 &&
+  PARSED_LAT <= 85 &&
+  PARSED_LNG >= -180 &&
+  PARSED_LNG <= 180;
+
+const RAW_CLOUD = URL_PARAMS.get('cloudCoverage');
+const PARSED_CLOUD = RAW_CLOUD !== null ? Number(RAW_CLOUD) : NaN;
+const URL_HAS_CLOUD =
+  RAW_CLOUD !== null &&
+  Number.isFinite(PARSED_CLOUD) &&
+  PARSED_CLOUD >= 0 &&
+  PARSED_CLOUD <= 100;
 
 const INITIAL_HIGHLIGHT: HighlightPin =
   (URL_HIGHLIGHT_PARAM &&
@@ -122,14 +195,60 @@ const INITIAL_PRESET: VisualizationPresetId =
     : INITIAL_HIGHLIGHT.preset;
 
 const INITIAL_THEME: ThemeId =
-  URL_THEME_PARAM &&
-  ['all-nighttime', 'wildfires', 'conflict', 'volcanic', 'urban', 'industrial'].includes(
-    URL_THEME_PARAM
-  )
+  URL_THEME_PARAM && VALID_THEMES.includes(URL_THEME_PARAM)
     ? URL_THEME_PARAM
     : URL_HIGHLIGHT_PARAM
       ? INITIAL_HIGHLIGHT.themeId
       : 'all-nighttime';
+
+const INITIAL_COLORMAP: ColormapName =
+  URL_COLORMAP_PARAM && VALID_COLORMAPS.includes(URL_COLORMAP_PARAM)
+    ? URL_COLORMAP_PARAM
+    : INITIAL_HIGHLIGHT.colormap ??
+      VISUALIZATION_PRESETS[INITIAL_PRESET].defaultColormap;
+
+const INITIAL_BASEMAP: EsriBasemapId =
+  URL_BASEMAP_PARAM && VALID_BASEMAPS.includes(URL_BASEMAP_PARAM)
+    ? URL_BASEMAP_PARAM
+    : INITIAL_HIGHLIGHT.basemap ?? 'dark-osm';
+
+const INITIAL_PANEL_TAB: SidebarTabId =
+  URL_PANEL_PARAM === 'layers' || URL_PANEL_PARAM === 'effects'
+    ? 'visualize'
+    : URL_PANEL_PARAM === 'search' || URL_PANEL_PARAM === 'highlights'
+      ? 'search'
+      : URL_PANEL_PARAM === 'compare'
+        ? 'compare'
+        : URL_PANEL_PARAM === 'pins'
+          ? 'pins'
+          : URL_HIGHLIGHT_PARAM || URL_SCENE_PARAM
+            ? 'visualize'
+            : 'search';
+
+const INITIAL_SEARCH_SUBTAB: SearchSubTab =
+  URL_PANEL_PARAM === 'search' ? 'search' : 'highlights';
+
+const INITIAL_SHOW_EFFECTS = URL_PANEL_PARAM === 'effects';
+
+const INITIAL_VIEW_CENTER: [number, number] = URL_HAS_COORDS
+  ? [normalizeLng(PARSED_LNG), Math.max(-85, Math.min(85, PARSED_LAT))]
+  : INITIAL_HIGHLIGHT.center;
+
+const INITIAL_VIEW_ZOOM: number =
+  RAW_ZOOM !== null && Number.isFinite(PARSED_ZOOM)
+    ? Math.max(1, Math.min(18, PARSED_ZOOM))
+    : URL_HAS_COORDS
+      ? 9.2
+      : INITIAL_HIGHLIGHT.zoom;
+
+const INITIAL_BBOX: [number, number, number, number] = URL_HAS_COORDS
+  ? normalizeBbox([
+      INITIAL_VIEW_CENTER[0] - 0.75,
+      INITIAL_VIEW_CENTER[1] - 0.55,
+      INITIAL_VIEW_CENTER[0] + 0.75,
+      INITIAL_VIEW_CENTER[1] + 0.55,
+    ])
+  : INITIAL_HIGHLIGHT.bbox;
 
 export const App: React.FC = () => {
   // Copernicus Browser sidebar navigation & view state (collapsed onto map on mobile < 768px)
@@ -152,36 +271,57 @@ export const App: React.FC = () => {
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
   }, []);
-  const [activeTab, setActiveTab] = useState<SidebarTabId>(
-    URL_HIGHLIGHT_PARAM || URL_SCENE_PARAM ? 'visualize' : 'search'
+
+  const [activeTab, setActiveTab] = useState<SidebarTabId>(INITIAL_PANEL_TAB);
+  const [searchSubTab, setSearchSubTab] = useState<SearchSubTab>(
+    INITIAL_SEARCH_SUBTAB
   );
-  const [searchSubTab, setSearchSubTab] = useState<SearchSubTab>('highlights');
   const [displayingResults, setDisplayingResults] = useState(false);
   const [selectedThemeId, setSelectedThemeId] = useState<ThemeId>(INITIAL_THEME);
   const [activeHighlightId, setActiveHighlightId] = useState<string | null>(
-    URL_SCENE_PARAM && !URL_HIGHLIGHT_PARAM ? null : INITIAL_HIGHLIGHT.id
+    (URL_SCENE_PARAM || URL_HAS_COORDS) && !URL_HIGHLIGHT_PARAM
+      ? null
+      : INITIAL_HIGHLIGHT.id
   );
-  const [showEffects, setShowEffects] = useState(false);
-  const [basemap, setBasemap] = useState<EsriBasemapId>(
-    INITIAL_HIGHLIGHT.basemap ?? 'dark-osm'
-  );
+  const [showEffects, setShowEffects] = useState(INITIAL_SHOW_EFFECTS);
+  const [basemap, setBasemap] = useState<EsriBasemapId>(INITIAL_BASEMAP);
   const [hdMode, setHdMode] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState(false);
 
   const [viewTarget, setViewTarget] = useState<{
     center: [number, number];
     zoom: number;
     seq: number;
   }>({
-    center: INITIAL_HIGHLIGHT.center,
-    zoom: INITIAL_HIGHLIGHT.zoom,
+    center: INITIAL_VIEW_CENTER,
+    zoom: INITIAL_VIEW_ZOOM,
     seq: 0,
   });
+  const [mapCamera, setMapCamera] = useState<MapCameraState>({
+    lat: INITIAL_VIEW_CENTER[1],
+    lng: INITIAL_VIEW_CENTER[0],
+    zoom: INITIAL_VIEW_ZOOM,
+  });
 
-  const currentMapBboxRef = useRef<[number, number, number, number]>(
-    INITIAL_HIGHLIGHT.bbox
+  const currentMapBboxRef =
+    useRef<[number, number, number, number]>(INITIAL_BBOX);
+  const preserveUrlCameraOnBootRef = useRef<boolean>(URL_HAS_COORDS);
+  const urlDatesLockedOnBootRef = useRef<boolean>(
+    Boolean(URL_FROM_DAY && URL_TO_DAY && URL_DATE_MODE === 'MOSAIC')
   );
 
-  const [filters, setFilters] = useState<SearchFilters>(DEFAULT_SEARCH_FILTERS);
+  const [filters, setFilters] = useState<SearchFilters>(() => ({
+    ...DEFAULT_SEARCH_FILTERS,
+    maxCloudCover: URL_HAS_CLOUD
+      ? Math.round(PARSED_CLOUD)
+      : DEFAULT_SEARCH_FILTERS.maxCloudCover,
+    platforms:
+      URL_DATASET_PARAM === 'LANDSAT_8'
+        ? ['LANDSAT_8']
+        : URL_DATASET_PARAM === 'LANDSAT_9'
+          ? ['LANDSAT_9']
+          : DEFAULT_SEARCH_FILTERS.platforms,
+  }));
 
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -203,10 +343,20 @@ export const App: React.FC = () => {
 
   // Visualization parameters
   const [preset, setPreset] = useState<VisualizationPresetId>(INITIAL_PRESET);
-  const [colormap, setColormap] = useState<ColormapName>(
-    INITIAL_HIGHLIGHT.colormap ??
-      VISUALIZATION_PRESETS[INITIAL_PRESET].defaultColormap
+  const [colormap, setColormap] = useState<ColormapName>(INITIAL_COLORMAP);
+  const [dateMode, setDateMode] = useState<DateMode>(URL_DATE_MODE);
+  const [mosaicFromDate, setMosaicFromDate] = useState<string>(
+    URL_FROM_DAY ?? shiftIsoDay(INITIAL_HIGHLIGHT.dateStr, -16)
   );
+  const [mosaicToDate, setMosaicToDate] = useState<string>(
+    URL_TO_DAY ?? shiftIsoDay(INITIAL_HIGHLIGHT.dateStr, 16)
+  );
+  const [primaryMosaicTiles, setPrimaryMosaicTiles] = useState<
+    CompareRenderedTile[]
+  >([]);
+  const [primaryMosaicLoading, setPrimaryMosaicLoading] = useState(false);
+  const mosaicScenesCacheRef = useRef<Map<string, StacItem[]>>(new Map());
+  const primaryMosaicSeqRef = useRef(0);
   const [minVal, setMinVal] = useState<number>(5);
   const [maxVal, setMaxVal] = useState<number>(35);
   const [gamma, setGamma] = useState<number>(1.0);
@@ -374,10 +524,18 @@ export const App: React.FC = () => {
       setDaytimeCandidates([]);
       setCompareCompositeInfo(null);
       setCompareRenderedTiles([]);
+      setPrimaryMosaicTiles([]);
       setShowImageryLayer(true);
+      const sceneDay = item.properties.datetime.slice(0, 10);
+      if (urlDatesLockedOnBootRef.current) {
+        urlDatesLockedOnBootRef.current = false;
+      } else if (dateMode === 'SINGLE') {
+        setMosaicFromDate(shiftIsoDay(sceneDay, -16));
+        setMosaicToDate(shiftIsoDay(sceneDay, 16));
+      }
       void loadSceneData(item, p, customMath, hdMode, true);
     },
-    [preset, customMath, hdMode, loadSceneData, cacheScenes]
+    [preset, customMath, hdMode, dateMode, loadSceneData, cacheScenes]
   );
 
   // Run STAC search over bbox
@@ -417,7 +575,10 @@ export const App: React.FC = () => {
               normCenterLng > e ||
               centerLat < s ||
               centerLat > n;
-            if (hasUnwrappedLng || outsidePreferred) {
+            if (
+              !preserveUrlCameraOnBootRef.current &&
+              (hasUnwrappedLng || outsidePreferred)
+            ) {
               const span = Math.max(bbox[2] - bbox[0], 0.1);
               const approxZoom = Math.min(Math.max(Math.log2(180 / span), 8.2), 10);
               setViewTarget((prev) => ({
@@ -426,6 +587,7 @@ export const App: React.FC = () => {
                 seq: prev.seq + 1,
               }));
             }
+            preserveUrlCameraOnBootRef.current = false;
 
             const sunElev = preferred.properties['view:sun_elevation'] ?? 0;
             const effectivePreset =
@@ -451,7 +613,7 @@ export const App: React.FC = () => {
     [filters, preset, handleSelectScene, cacheScenes]
   );
 
-  // Initial load on mount: respect URL deep links (?highlight= / ?scene=) or load initial Kīlauea scene
+  // Initial load on mount: respect URL deep links (?highlight= / ?sceneId= / ?lat=&lng=) or load Kīlauea
   useEffect(() => {
     const targetSceneId = URL_SCENE_PARAM || INITIAL_HIGHLIGHT.sceneId;
     if (URL_HIGHLIGHT_PARAM || URL_SCENE_PARAM) {
@@ -464,7 +626,7 @@ export const App: React.FC = () => {
             cacheScenes([sc]);
             setResults([sc]);
             const [w, s, e, n] = sc.bbox;
-            if (!URL_HIGHLIGHT_PARAM) {
+            if (!URL_HIGHLIGHT_PARAM && !URL_HAS_COORDS) {
               setViewTarget((prev) => ({
                 center: [(w + e) / 2, (s + n) / 2],
                 zoom: 9.2,
@@ -487,6 +649,11 @@ export const App: React.FC = () => {
           setLoadingStatus(null);
         }
       })();
+      return;
+    }
+
+    if (URL_HAS_COORDS) {
+      void runSearch(INITIAL_BBOX, undefined, true, INITIAL_PRESET);
       return;
     }
 
@@ -596,6 +763,186 @@ export const App: React.FC = () => {
     aoiBbox,
     upsampling,
   ]);
+
+  // Multi-pass compositing for Copernicus Date: Mosaic mode
+  useEffect(() => {
+    if (dateMode !== 'MOSAIC' || !activeScene) {
+      setPrimaryMosaicTiles([]);
+      setPrimaryMosaicLoading(false);
+      return;
+    }
+
+    const seq = ++primaryMosaicSeqRef.current;
+    const needed = getRequiredBands(preset, customMath);
+    const cacheKey = `${activeScene.id}:${mosaicFromDate}:${mosaicToDate}`;
+
+    void (async () => {
+      setPrimaryMosaicLoading(true);
+      try {
+        let mosaicScenes = mosaicScenesCacheRef.current.get(cacheKey);
+        if (!mosaicScenes) {
+          mosaicScenes = await findMosaicScenesInRange(
+            activeScene,
+            currentMapBboxRef.current,
+            mosaicFromDate,
+            mosaicToDate,
+            4
+          );
+          mosaicScenesCacheRef.current.set(cacheKey, mosaicScenes);
+        }
+        if (primaryMosaicSeqRef.current !== seq) return;
+
+        const fetched = await Promise.all(
+          mosaicScenes.map(async (tileScene) => {
+            const [mtl, bandEntries] = await Promise.all([
+              fetchSceneMtl(tileScene),
+              Promise.all(
+                needed.map(
+                  async (bk) =>
+                    [bk, await fetchBandOverview(tileScene, bk, hdMode)] as const
+                )
+              ),
+            ]);
+            const bandsMap: Partial<Record<BandKey, RasterOverview>> = {};
+            for (const [bk, ov] of bandEntries) bandsMap[bk] = ov;
+            return { scene: tileScene, mtl, bandsMap };
+          })
+        );
+        if (primaryMosaicSeqRef.current !== seq) return;
+
+        const rgbTiles =
+          preset === 'true-color' && fetched.length > 1
+            ? fetched
+                .filter((t) => t.bandsMap.red && t.bandsMap.green && t.bandsMap.blue)
+                .map((t) => ({
+                  rBand: t.bandsMap.red!.data,
+                  gBand: t.bandsMap.green!.data,
+                  bBand: t.bandsMap.blue!.data,
+                  sunElevationDeg: t.scene.properties['view:sun_elevation'] ?? 35,
+                }))
+            : [];
+        const sharedTrueColorBalance =
+          rgbTiles.length > 1
+            ? computeMultiTileTrueColorBalance(rgbTiles, minVal, maxVal)
+            : undefined;
+
+        const renderedTiles: CompareRenderedTile[] = [];
+        for (const t of fetched) {
+          const out = renderSceneToCanvas({
+            item: t.scene,
+            bands: t.bandsMap,
+            calibration: t.mtl,
+            preset,
+            colormap,
+            minVal,
+            maxVal,
+            gamma,
+            thresholdMask,
+            customMath,
+            aoiBbox: null,
+            upsampling,
+            trueColorBalance:
+              fetched.length > 1 ? sharedTrueColorBalance : undefined,
+          });
+          if (out) renderedTiles.push({ scene: t.scene, rendered: out });
+        }
+
+        if (primaryMosaicSeqRef.current === seq) {
+          setPrimaryMosaicTiles(renderedTiles);
+        }
+      } catch {
+        // Keep primary single scene raster active if mosaic query fails
+      } finally {
+        if (primaryMosaicSeqRef.current === seq) {
+          setPrimaryMosaicLoading(false);
+        }
+      }
+    })();
+  }, [
+    dateMode,
+    activeScene,
+    mosaicFromDate,
+    mosaicToDate,
+    preset,
+    colormap,
+    minVal,
+    maxVal,
+    gamma,
+    thresholdMask,
+    customMath,
+    upsampling,
+    hdMode,
+  ]);
+
+  // Copernicus-style permalink builder and live debounced URL sync
+  const buildShareUrlParams = useCallback(() => {
+    const params = new URLSearchParams();
+    params.set('zoom', mapCamera.zoom.toFixed(2));
+    params.set('lat', mapCamera.lat.toFixed(5));
+    params.set('lng', mapCamera.lng.toFixed(5));
+    params.set('themeId', selectedThemeId);
+    params.set(
+      'datasetId',
+      filters.platforms.length === 1 ? filters.platforms[0] : 'LANDSAT_C2_L1'
+    );
+
+    const activeDay = activeScene?.properties.datetime.slice(0, 10);
+    const fromDay =
+      dateMode === 'SINGLE' && activeDay ? activeDay : mosaicFromDate;
+    const toDay = dateMode === 'SINGLE' && activeDay ? activeDay : mosaicToDate;
+    if (fromDay) params.set('fromTime', `${fromDay}T00:00:00.000Z`);
+    if (toDay) params.set('toTime', `${toDay}T23:59:59.999Z`);
+
+    params.set('layerId', preset);
+    params.set('colormap', colormap);
+    params.set('cloudCoverage', String(Math.round(filters.maxCloudCover)));
+    params.set('dateMode', dateMode);
+
+    const panelName =
+      activeTab === 'visualize'
+        ? showEffects
+          ? 'effects'
+          : 'layers'
+        : activeTab === 'search'
+          ? searchSubTab === 'highlights'
+            ? 'highlights'
+            : 'search'
+          : activeTab;
+    params.set('panel', panelName);
+    params.set('basemap', basemap);
+
+    const effectiveSceneId = activeScene?.id ?? URL_SCENE_PARAM;
+    if (effectiveSceneId) params.set('sceneId', effectiveSceneId);
+    if (activeHighlightId) params.set('highlight', activeHighlightId);
+    return params;
+  }, [
+    mapCamera,
+    selectedThemeId,
+    filters.platforms,
+    filters.maxCloudCover,
+    activeScene,
+    dateMode,
+    mosaicFromDate,
+    mosaicToDate,
+    preset,
+    colormap,
+    activeTab,
+    showEffects,
+    searchSubTab,
+    basemap,
+    activeHighlightId,
+  ]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const params = buildShareUrlParams();
+      const nextUrl = `${window.location.pathname}?${params.toString()}`;
+      if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+        window.history.replaceState(null, '', nextUrl);
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [buildShareUrlParams]);
 
   // Load & Render Secondary Comparison Scene / Multi-Tile Daytime Mosaic
   useEffect(() => {
@@ -1473,11 +1820,7 @@ export const App: React.FC = () => {
   };
 
   const handleCopyShareLink = async (): Promise<boolean> => {
-    const params = new URLSearchParams();
-    params.set('theme', selectedThemeId);
-    if (activeHighlightId) params.set('highlight', activeHighlightId);
-    if (activeScene) params.set('scene', activeScene.id);
-    params.set('preset', preset);
+    const params = buildShareUrlParams();
     const nextUrl = `${window.location.pathname}?${params.toString()}`;
     window.history.replaceState(null, '', nextUrl);
     try {
@@ -1608,6 +1951,16 @@ export const App: React.FC = () => {
           current: currentTimelineIdx + 1,
           total: timelineScenes.length,
         }}
+        dateMode={dateMode}
+        onChangeDateMode={setDateMode}
+        mosaicFromDate={mosaicFromDate}
+        mosaicToDate={mosaicToDate}
+        onChangeMosaicDates={(from, to) => {
+          setMosaicFromDate(from);
+          setMosaicToDate(to);
+        }}
+        primaryMosaicTiles={primaryMosaicTiles}
+        primaryMosaicLoading={primaryMosaicLoading}
         showEffects={showEffects}
         onToggleShowEffects={(show) =>
           setShowEffects((prev) => (show !== undefined ? show : !prev))
@@ -1714,6 +2067,13 @@ export const App: React.FC = () => {
       <div className="relative flex-1 h-full overflow-hidden">
         <MapWorkspace
           isMobile={isMobile}
+          isLoading={
+            Boolean(loadingStatus) ||
+            searching ||
+            compareLoading ||
+            findingDaytime ||
+            primaryMosaicLoading
+          }
           sidebarCollapsed={sidebarCollapsed}
           basemap={basemap}
           onSelectBasemap={setBasemap}
@@ -1723,6 +2083,7 @@ export const App: React.FC = () => {
           hoveredSceneId={hoveredSceneId}
           calibration={calibration}
           rendered={rendered}
+          primaryMosaicTiles={dateMode === 'MOSAIC' ? primaryMosaicTiles : []}
           preset={preset}
           colormap={colormap}
           minVal={minVal}
@@ -1743,6 +2104,9 @@ export const App: React.FC = () => {
             handleSelectScene(item);
             setActiveTab('visualize');
           }}
+          onJumpToLocation={handleJumpToLocation}
+          onMapCameraChange={setMapCamera}
+          onOpenTutorial={() => setTutorialOpen(true)}
           onMapBoundsChanged={(bbox) => {
             currentMapBboxRef.current = bbox;
             if (activeScene) {
@@ -1816,6 +2180,11 @@ export const App: React.FC = () => {
         maxVal={maxVal}
         calibration={calibration}
         aoiBbox={aoiBbox}
+      />
+
+      <TutorialModal
+        open={tutorialOpen}
+        onClose={() => setTutorialOpen(false)}
       />
     </div>
   );

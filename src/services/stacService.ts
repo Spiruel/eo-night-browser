@@ -831,6 +831,102 @@ export async function findMatchingDaytimeScene(
   return sorted[0] ?? null;
 }
 
+/**
+ * Finds multiple same-orbit Landsat passes across neighboring WRS-2 tracks within
+ * [fromDate, toDate] for Copernicus-style Date: Mosaic compositing around anchorScene.
+ */
+export async function findMosaicScenesInRange(
+  anchorScene: StacItem,
+  bbox: [number, number, number, number],
+  fromDate: string,
+  toDate: string,
+  maxTiles = 4
+): Promise<StacItem[]> {
+  const isNight = (anchorScene.properties['view:sun_elevation'] ?? 0) < 0;
+  const fromMs = Date.parse(`${fromDate}T00:00:00Z`);
+  const toMs = Date.parse(`${toDate}T23:59:59Z`);
+  const midMs =
+    Number.isFinite(fromMs) && Number.isFinite(toMs)
+      ? (fromMs + toMs) / 2
+      : Date.parse(anchorScene.properties.datetime);
+
+  const searchBbox = normalizeBbox([
+    Math.min(anchorScene.bbox[0], bbox[0]),
+    Math.min(anchorScene.bbox[1], bbox[1]),
+    Math.max(anchorScene.bbox[2], bbox[2]),
+    Math.max(anchorScene.bbox[3], bbox[3]),
+  ]);
+
+  const requiredKey: BandKey = isNight ? 'lwir11' : 'red';
+  let candidates: StacItem[] = [];
+
+  if (USE_LIVE_API) {
+    try {
+      const resp = await postStacSearchWithRetry({
+        collections: ['landsat-c2l1'],
+        bbox: searchBbox,
+        datetime: `${fromDate}T00:00:00Z/${toDate}T23:59:59Z`,
+        limit: 40,
+        query: {
+          platform: { in: ['LANDSAT_8', 'LANDSAT_9'] },
+          'view:sun_elevation': isNight ? { lt: 0 } : { gt: 10 },
+        },
+      });
+      candidates = resp.features ?? [];
+    } catch {
+      // Fall back to static catalog below
+    }
+  }
+
+  if (candidates.length === 0) {
+    const allStatic = await loadStaticCatalog();
+    candidates = allStatic.filter((it) => {
+      const t = Date.parse(it.properties.datetime);
+      const sun = it.properties['view:sun_elevation'] ?? 0;
+      return (
+        (isNight ? sun < 0 : sun > 10) &&
+        (!Number.isFinite(fromMs) || t >= fromMs) &&
+        (!Number.isFinite(toMs) || t <= toMs) &&
+        bboxesIntersect(it.bbox, searchBbox)
+      );
+    });
+  }
+
+  for (const c of candidates) {
+    itemCache.set(c.id, c);
+  }
+  itemCache.set(anchorScene.id, anchorScene);
+
+  const anchorWrs = `${anchorScene.properties['landsat:wrs_path'] ?? ''}/${anchorScene.properties['landsat:wrs_row'] ?? ''}`;
+  const byWrs = new Map<string, StacItem>();
+
+  for (const item of candidates) {
+    if (item.id === anchorScene.id) continue;
+    if (!item.assets?.[requiredKey]) continue;
+    const wrs = `${item.properties['landsat:wrs_path'] ?? item.id}/${item.properties['landsat:wrs_row'] ?? ''}`;
+    if (wrs === anchorWrs) continue;
+
+    const existing = byWrs.get(wrs);
+    if (!existing) {
+      byWrs.set(wrs, item);
+    } else {
+      const dNew = Math.abs(Date.parse(item.properties.datetime) - midMs);
+      const dOld = Math.abs(Date.parse(existing.properties.datetime) - midMs);
+      if (dNew < dOld) byWrs.set(wrs, item);
+    }
+  }
+
+  const neighbors = Array.from(byWrs.values())
+    .sort(
+      (a, b) =>
+        Math.abs(Date.parse(a.properties.datetime) - midMs) -
+        Math.abs(Date.parse(b.properties.datetime) - midMs)
+    )
+    .slice(0, Math.max(0, maxTiles - 1));
+
+  return [anchorScene, ...neighbors];
+}
+
 export function fetchSceneMtl(item: StacItem): Promise<MtlCalibration> {
   const existing = mtlCache.get(item.id);
   if (existing) return existing;

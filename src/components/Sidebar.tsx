@@ -47,7 +47,9 @@ import type {
   ColormapName,
   CompareMode,
   CompareQueueItem,
+  CompareRenderedTile,
   CustomMathConfig,
+  DateMode,
   DaytimeCompositeInfo,
   JuxtaposeMode,
   OrbitMode,
@@ -118,6 +120,13 @@ interface SidebarProps {
   canStepPrev: boolean;
   canStepNext: boolean;
   timelinePosition?: { current: number; total: number };
+  dateMode: DateMode;
+  onChangeDateMode: (mode: DateMode) => void;
+  mosaicFromDate: string;
+  mosaicToDate: string;
+  onChangeMosaicDates: (from: string, to: string) => void;
+  primaryMosaicTiles?: CompareRenderedTile[];
+  primaryMosaicLoading?: boolean;
   showEffects: boolean;
   onToggleShowEffects: (show?: boolean) => void;
   showImageryLayer: boolean;
@@ -265,6 +274,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   canStepPrev,
   canStepNext,
   timelinePosition,
+  dateMode,
+  onChangeDateMode,
+  mosaicFromDate,
+  mosaicToDate,
+  onChangeMosaicDates,
+  primaryMosaicTiles = [],
+  primaryMosaicLoading = false,
   showEffects,
   onToggleShowEffects,
   showImageryLayer,
@@ -1633,39 +1649,165 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between gap-1 bg-slate-950/90 border border-slate-800 rounded-md p-1">
-                    <button
-                      type="button"
-                      disabled={!canStepPrev}
-                      onClick={() => onStepSceneDate(-1)}
-                      title="Previous acquisition date"
-                      className="p-1.5 rounded hover:bg-slate-800 disabled:opacity-35 text-slate-200 cursor-pointer"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <div className="text-center">
-                      <div className="text-xs font-mono font-semibold text-white">
-                        {activeScene.properties.datetime.slice(0, 10)}
-                      </div>
-                      <div className="text-[10px] font-mono text-slate-400">
-                        {activeScene.properties.datetime.slice(11, 16)} UTC • WRS{' '}
-                        {activeScene.properties['landsat:wrs_path']}/
-                        {activeScene.properties['landsat:wrs_row']}
-                        {timelinePosition && timelinePosition.total > 1
-                          ? ` • ${timelinePosition.current}/${timelinePosition.total} passes`
-                          : ''}
-                      </div>
+                  {/* Copernicus Date: Single / Mosaic Switch + Pass Stepper */}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Date Mode
+                    </span>
+                    <div className="grid grid-cols-2 rounded-md bg-slate-950 p-0.5 border border-slate-800 text-[10.5px] font-semibold w-44">
+                      <button
+                        type="button"
+                        onClick={() => onChangeDateMode('SINGLE')}
+                        className={`py-1 rounded transition cursor-pointer ${
+                          dateMode === 'SINGLE'
+                            ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/40'
+                            : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                        }`}
+                      >
+                        Single
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onChangeDateMode('MOSAIC')}
+                        className={`py-1 rounded transition cursor-pointer ${
+                          dateMode === 'MOSAIC'
+                            ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40'
+                            : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                        }`}
+                      >
+                        Mosaic
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      disabled={!canStepNext}
-                      onClick={() => onStepSceneDate(1)}
-                      title="Next acquisition date"
-                      className="p-1.5 rounded hover:bg-slate-800 disabled:opacity-35 text-slate-200 cursor-pointer"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
                   </div>
+
+                  {dateMode === 'SINGLE' ? (
+                    <div className="flex items-center justify-between gap-1 bg-slate-950/90 border border-slate-800 rounded-md p-1">
+                      <button
+                        type="button"
+                        disabled={!canStepPrev}
+                        onClick={() => onStepSceneDate(-1)}
+                        title="Previous acquisition date"
+                        className="p-1.5 rounded hover:bg-slate-800 disabled:opacity-35 text-slate-200 cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <div className="text-center">
+                        <div className="text-xs font-mono font-semibold text-white">
+                          {activeScene.properties.datetime.slice(0, 10)}
+                        </div>
+                        <div className="text-[10px] font-mono text-slate-400">
+                          {activeScene.properties.datetime.slice(11, 16)} UTC • WRS{' '}
+                          {activeScene.properties['landsat:wrs_path']}/
+                          {activeScene.properties['landsat:wrs_row']}
+                          {timelinePosition && timelinePosition.total > 1
+                            ? ` • ${timelinePosition.current}/${timelinePosition.total} passes`
+                            : ''}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!canStepNext}
+                        onClick={() => onStepSceneDate(1)}
+                        title="Next acquisition date"
+                        className="p-1.5 rounded hover:bg-slate-800 disabled:opacity-35 text-slate-200 cursor-pointer"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-2 bg-slate-950/90 border border-cyan-500/30 rounded-md p-2">
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <label className="text-[10px] text-slate-400 space-y-0.5">
+                          <span>From</span>
+                          <input
+                            type="date"
+                            value={mosaicFromDate}
+                            onChange={(e) =>
+                              e.target.value &&
+                              onChangeMosaicDates(e.target.value, mosaicToDate)
+                            }
+                            className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[10.5px] font-mono text-slate-100 focus:outline-none focus:border-cyan-400"
+                          />
+                        </label>
+                        <label className="text-[10px] text-slate-400 space-y-0.5">
+                          <span>To</span>
+                          <input
+                            type="date"
+                            value={mosaicToDate}
+                            onChange={(e) =>
+                              e.target.value &&
+                              onChangeMosaicDates(mosaicFromDate, e.target.value)
+                            }
+                            className="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-[10.5px] font-mono text-slate-100 focus:outline-none focus:border-cyan-400"
+                          />
+                        </label>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-1 text-[10px]">
+                        <span className="text-cyan-300 font-medium truncate">
+                          {primaryMosaicLoading
+                            ? 'Compositing passes…'
+                            : `Mosaic: ${Math.max(1, primaryMosaicTiles.length)} ${
+                                Math.max(1, primaryMosaicTiles.length) === 1 ? 'pass' : 'passes'
+                              }`}
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {[7, 16, 30].map((span) => {
+                            const anchorMs = Date.parse(
+                              `${activeScene.properties.datetime.slice(0, 10)}T00:00:00Z`
+                            );
+                            const fromStr = Number.isFinite(anchorMs)
+                              ? new Date(anchorMs - span * 86_400_000)
+                                  .toISOString()
+                                  .slice(0, 10)
+                              : mosaicFromDate;
+                            const toStr = Number.isFinite(anchorMs)
+                              ? new Date(anchorMs + span * 86_400_000)
+                                  .toISOString()
+                                  .slice(0, 10)
+                              : mosaicToDate;
+                            const activeSpan =
+                              mosaicFromDate === fromStr && mosaicToDate === toStr;
+                            return (
+                              <button
+                                key={span}
+                                type="button"
+                                onClick={() => onChangeMosaicDates(fromStr, toStr)}
+                                className={`px-1.5 py-0.5 rounded font-mono border transition cursor-pointer ${
+                                  activeSpan
+                                    ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
+                                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                ±{span}d
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {primaryMosaicTiles.length > 0 && (
+                        <div className="space-y-0.5 max-h-20 overflow-y-auto pt-0.5 border-t border-slate-800/80">
+                          {primaryMosaicTiles.map((tile, idx) => (
+                            <div
+                              key={tile.scene.id}
+                              className="flex items-center justify-between text-[9.5px] font-mono text-slate-300"
+                            >
+                              <span className="truncate">
+                                <span className="text-cyan-400">#{idx + 1}</span> WRS{' '}
+                                {tile.scene.properties['landsat:wrs_path']}/
+                                {tile.scene.properties['landsat:wrs_row']}
+                              </span>
+                              <span className="text-slate-400 shrink-0">
+                                {tile.scene.properties.datetime.slice(0, 10)} •{' '}
+                                {tile.scene.properties.platform === 'LANDSAT_9' ? 'L9' : 'L8'}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Copernicus VisualizationPanelHeaderActions 6-icon Toolbar */}
                   <div className="grid grid-cols-6 gap-1 pt-0.5">

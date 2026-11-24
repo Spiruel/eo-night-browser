@@ -231,6 +231,13 @@ export interface SearchFilters {
 export type SidebarTabId = 'search' | 'visualize' | 'compare' | 'pins';
 export type SearchSubTab = 'search' | 'highlights';
 export type CompareMode = 'split' | 'opacity';
+export type DateMode = 'SINGLE' | 'MOSAIC';
+
+export interface MapCameraState {
+  lat: number;
+  lng: number;
+  zoom: number;
+}
 
 export interface SavedPin {
   id: string;

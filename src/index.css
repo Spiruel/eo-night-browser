@@ -54,6 +54,22 @@
   filter: invert(0.85) hue-rotate(180deg);
 }
 
+@keyframes map-progress-sweep {
+  0% {
+    transform: translateX(-100%) scaleX(0.35);
+  }
+  50% {
+    transform: translateX(25%) scaleX(0.65);
+  }
+  100% {
+    transform: translateX(220%) scaleX(0.4);
+  }
+}
+
+.animate-map-progress {
+  animation: map-progress-sweep 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 @media (max-width: 767px) {
   input[type="text"],
   input[type="date"],
@@ -63,15 +79,19 @@
     font-size: 16px;
   }
 
-  .maplibregl-ctrl-bottom-left {
+  .maplibregl-ctrl-bottom-right {
     margin-bottom: env(safe-area-inset-bottom, 0px);
   }
 
-  .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib {
-    max-width: calc(100vw - 110px);
+  .maplibregl-ctrl-bottom-left {
+    margin-bottom: env(safe-area-inset-bottom, 0px);
+    max-width: 132px;
+  }
+
+  .maplibregl-ctrl-bottom-left .maplibregl-ctrl-attrib {
+    max-width: 124px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    margin-bottom: env(safe-area-inset-bottom, 0px);
   }
 }
