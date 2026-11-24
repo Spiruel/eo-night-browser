@@ -7,7 +7,6 @@ import {
   Bookmark,
   BookmarkCheck,
   BookmarkPlus,
-  Calendar,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -19,7 +18,6 @@ import {
   Crosshair,
   Eye,
   EyeOff,
-  Globe2,
   Layers,
   MapPin,
   Maximize2,
@@ -32,9 +30,7 @@ import {
   Search,
   Share2,
   SlidersHorizontal,
-  Sparkles,
   Sun,
-  Thermometer,
   Trash2,
   Wand2,
   AlertTriangle,
@@ -527,30 +523,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
     >
       {/* Architectural Left-Sidebar Brand Header */}
       <div className="px-3.5 h-[52px] bg-[#0c1016] border-b border-[#252f3d] flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <svg
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            className="shrink-0"
-            aria-hidden="true"
-          >
-            <rect x="1" y="1" width="22" height="22" rx="1.5" stroke="#283240" strokeWidth="1.5" />
-            <circle cx="12" cy="12" r="5.5" stroke="#e59a24" strokeWidth="1.5" />
-            <line x1="12" y1="3.5" x2="12" y2="7" stroke="#e59a24" strokeWidth="1.5" />
-            <line x1="12" y1="17" x2="12" y2="20.5" stroke="#e59a24" strokeWidth="1.5" />
-            <line x1="3.5" y1="12" x2="7" y2="12" stroke="#e59a24" strokeWidth="1.5" />
-            <line x1="17" y1="12" x2="20.5" y2="12" stroke="#e59a24" strokeWidth="1.5" />
-            <circle cx="12" cy="12" r="1.5" fill="#eef2f6" />
-          </svg>
-          <div className="min-w-0">
-            <div className="text-[13.5px] font-bold tracking-[0.08em] text-[#eef2f6] leading-none">
-              NIGHTSIGHT
-            </div>
-            <div className="text-[10.5px] text-[#8c9aad] truncate mt-0.5 leading-none">
-              Landsat Nighttime Scene Browser
-            </div>
+        <div className="min-w-0">
+          <div className="text-[14px] font-bold tracking-[0.1em] text-[#eef2f6] leading-none">
+            NIGHTSIGHT
+          </div>
+          <div className="text-[10.5px] text-[#8c9aad] truncate mt-1 leading-none">
+            Landsat Nighttime Scene Browser
           </div>
         </div>
 
@@ -586,31 +564,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      {/* Primary Copernicus-Style 4-Tab Bar */}
-      <div className="grid grid-cols-4 bg-[#0c1016] border-b border-[#252f3d] text-[11px] font-semibold uppercase tracking-[0.04em] shrink-0">
+      {/* Primary Copernicus-Style 4-Tab Bar (pure text, no decorative icons) */}
+      <div className="grid grid-cols-4 bg-[#0c1016] border-b border-[#252f3d] text-[11px] font-semibold uppercase tracking-[0.05em] shrink-0">
         {(
           [
-            { id: 'search', label: 'Search', icon: Search },
-            { id: 'visualize', label: 'Visualise', icon: Layers },
+            { id: 'search', label: 'Search' },
+            { id: 'visualize', label: 'Visualise' },
             {
               id: 'compare',
               label: 'Compare',
-              icon: ArrowLeftRight,
               badge: compareQueue.length,
             },
             {
               id: 'pins',
               label: 'Pins',
-              icon: Bookmark,
               badge: savedPins.length,
             },
           ] as {
             id: SidebarTabId;
             label: string;
-            icon: React.ElementType;
             badge?: number;
           }[]
-        ).map(({ id, label, icon: Icon, badge }) => {
+        ).map(({ id, label, badge }) => {
           const active = activeTab === id;
           return (
             <button
@@ -623,7 +598,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   : 'border-transparent text-[#8c9aad] hover:text-[#d6dce6] hover:bg-[#141a22]'
               }`}
             >
-              <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-[#e59a24]' : ''}`} />
               <span>{label}</span>
               {badge !== undefined && badge > 0 && (
                 <span
@@ -993,9 +967,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <div className="flex items-center justify-between text-[11px]">
                     <label
                       htmlFor="nightsight-theme-select"
-                      className="font-semibold uppercase tracking-[0.06em] text-[#8c9aad] flex items-center gap-1.5"
+                      className="font-semibold uppercase tracking-[0.06em] text-[#8c9aad]"
                     >
-                      <Globe2 className="w-3.5 h-3.5 text-[#e59a24]" />
                       Theme
                     </label>
                     <div className="flex items-center gap-2.5">
@@ -1041,30 +1014,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </p>
                 </div>
 
-                {/* Search | Highlights Sub-Tabs */}
+                {/* Search | Highlights Sub-Tabs (pure text, no decorative icons) */}
                 <div className="grid grid-cols-2 border border-[#252f3d] bg-[#0c1016] text-[12px] font-medium">
                   <button
                     type="button"
                     onClick={() => onChangeSearchSubTab('highlights')}
-                    className={`py-2 px-2 flex items-center justify-center gap-1.5 border-r border-[#252f3d] transition-colors cursor-pointer ${
+                    className={`py-2 px-2 flex items-center justify-center border-r border-[#252f3d] transition-colors cursor-pointer ${
                       searchSubTab === 'highlights'
                         ? 'bg-[#18202b] text-[#eef2f6] border-b-2 border-b-[#e59a24]'
                         : 'text-[#8c9aad] hover:text-[#d6dce6]'
                     }`}
                   >
-                    <Sparkles className={`w-3.5 h-3.5 ${searchSubTab === 'highlights' ? 'text-[#e59a24]' : ''}`} />
                     <span>Highlights ({visibleHighlights.length})</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onChangeSearchSubTab('search')}
-                    className={`py-2 px-2 flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                    className={`py-2 px-2 flex items-center justify-center transition-colors cursor-pointer ${
                       searchSubTab === 'search'
                         ? 'bg-[#18202b] text-[#eef2f6] border-b-2 border-b-[#e59a24]'
                         : 'text-[#8c9aad] hover:text-[#d6dce6]'
                     }`}
                   >
-                    <Search className={`w-3.5 h-3.5 ${searchSubTab === 'search' ? 'text-[#e59a24]' : ''}`} />
                     <span>STAC Search</span>
                   </button>
                 </div>
@@ -1208,8 +1179,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {/* Data Source & Orbit (Nighttime Justification) */}
                     <div className="border-b border-[#252f3d] pb-3.5 space-y-2.5">
                       <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-semibold uppercase tracking-wider text-[#e59a24] flex items-center gap-1.5">
-                          <Moon className="w-3.5 h-3.5" />
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8c9aad]">
                           Data Source &amp; Orbit
                         </span>
                         <span className="text-[10px] font-mono text-slate-400">
@@ -1329,8 +1299,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {/* Max Cloud Cover Card */}
                     <div className="border-b border-[#252f3d] pb-3.5 space-y-2">
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                          <Cloud className="w-3.5 h-3.5 text-[#7ea8be]" />
+                        <span className="font-semibold uppercase tracking-wider text-[#8c9aad]">
                           Max Cloud Cover
                         </span>
                         <span className="font-mono text-[#7ea8be]">
@@ -1368,8 +1337,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {/* Time Range + Quick Presets + Monthly Filter */}
                     <div className="border-b border-[#252f3d] pb-3.5 space-y-2.5">
                       <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                          <Calendar className="w-3.5 h-3.5 text-[#e59a24]" />
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8c9aad]">
                           Time Range
                         </span>
                         <div className="flex items-center gap-1">
@@ -1498,10 +1466,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         onClick={() => setShowAdvancedFilters((v) => !v)}
                         className="w-full px-3 py-2 flex items-center justify-between text-[11px] font-semibold text-slate-300 hover:text-white cursor-pointer"
                       >
-                        <span className="flex items-center gap-1.5">
-                          <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />
-                          <span>Advanced Filters (Tier &amp; WRS-2)</span>
-                        </span>
+                        <span>Advanced Filters (Tier &amp; WRS-2)</span>
                         {showAdvancedFilters ? (
                           <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
                         ) : (
@@ -2139,7 +2104,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               }
                               className="rounded accent-[#e59a24]"
                             />
-                            <Thermometer className="w-3.5 h-3.5 text-[#e59a24]" />
                             <span>Anomaly Threshold Mask</span>
                           </label>
                           <input

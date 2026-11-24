@@ -11,7 +11,6 @@ import {
   Eye,
   EyeOff,
   X,
-  Tag,
   BarChart2,
   Download,
   Info,
@@ -1937,8 +1936,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         {layersOpen && (
           <div className="w-[min(calc(100vw-1.25rem),20rem)] max-h-[calc(100dvh-5.5rem)] overflow-y-auto bg-[#11161d] border border-[#2b3646] rounded-[2px] shadow-2xl divide-y divide-[#252f3d] text-xs">
             <div className="px-3.5 py-2.5 bg-[#0c1016] flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#d6dce6] flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-[#e59a24]" />
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#d6dce6]">
                 Map Layers &amp; Basemap
               </span>
               <button
@@ -2002,7 +2000,6 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                     onChange={onToggleLabelsOverlay}
                     className="accent-[#e59a24] cursor-pointer"
                   />
-                  <Tag className="w-3.5 h-3.5 text-[#8c9aad]" />
                   <span>Place Labels &amp; Borders</span>
                 </label>
                 {ESRI_BASEMAPS[basemap].referenceTileUrl || ESRI_BASEMAPS[basemap].vectorStyleUrl ? (
