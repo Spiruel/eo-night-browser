@@ -2000,7 +2000,7 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="w-full h-dvh flex relative bg-[#0b0b0c] text-slate-100 overflow-hidden">
+    <div className="w-full h-dvh flex relative bg-[#070b14] text-slate-100 overflow-hidden">
       <Sidebar
         isMobile={isMobile}
         collapsed={sidebarCollapsed}
@@ -2379,6 +2379,7 @@ export const App: React.FC = () => {
         mapCamera={mapCamera}
         activeScene={activeScene}
         activePreset={preset}
+        savedPins={savedPins}
         onSelectScene={(item) => {
           setActiveHighlightId(null);
           handleSelectScene(item);
