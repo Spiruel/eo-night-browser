@@ -15,7 +15,6 @@ import {
   Tag,
   BarChart2,
   Download,
-  Info,
   Zap,
 } from 'lucide-react';
 import type {
@@ -46,6 +45,7 @@ interface MapWorkspaceProps {
   viewTarget: { center: [number, number]; zoom: number; seq: number };
   results: StacItem[];
   activeScene: StacItem | null;
+  hoveredSceneId?: string | null;
   calibration: MtlCalibration;
   rendered: RenderedSceneOutput | null;
   preset: VisualizationPresetId;
@@ -82,7 +82,6 @@ interface MapWorkspaceProps {
   hdMode: boolean;
   onToggleHdMode: () => void;
   onOpenExport: () => void;
-  onOpenInfo: () => void;
   // Compare (Split / Opacity) mode
   swipeEnabled: boolean;
   compareMode: CompareMode;
@@ -95,6 +94,7 @@ interface MapWorkspaceProps {
   compareScene: StacItem | null;
   compareRendered: RenderedSceneOutput | null;
   compareLoading?: boolean;
+  findingDaytime?: boolean;
   comparePreset: VisualizationPresetId;
   // Markers
   pinnedMarkers: PinnedMarker[];
@@ -241,7 +241,8 @@ function bboxToPolygonGeoJson(bbox: [number, number, number, number] | null) {
 function filterFootprintFeatures(
   results: StacItem[],
   activeScene: StacItem | null,
-  mode: FootprintDisplayMode
+  mode: FootprintDisplayMode,
+  hoveredSceneId?: string | null
 ) {
   if (mode === 'none') return [];
   const items =
@@ -256,6 +257,7 @@ function filterFootprintFeatures(
     properties: {
       id: item.id,
       isActive: activeScene?.id === item.id,
+      isHovered: hoveredSceneId === item.id,
       isNight: item.properties['view:sun_elevation'] < 0,
       datetime: item.properties.datetime,
     },
@@ -337,6 +339,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   viewTarget,
   results,
   activeScene,
+  hoveredSceneId = null,
   calibration,
   rendered,
   preset,
@@ -371,7 +374,6 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   hdMode,
   onToggleHdMode,
   onOpenExport,
-  onOpenInfo,
   swipeEnabled,
   compareMode,
   compareOpacity,
@@ -383,6 +385,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   compareScene,
   compareRendered,
   compareLoading = false,
+  findingDaytime = false,
   comparePreset,
   pinnedMarkers,
   onAddMarker,
@@ -422,6 +425,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   // Refs for stable event callbacks inside MapLibre listeners
   const latestPropsRef = useRef({
     activeScene,
+    hoveredSceneId,
     calibration,
     rendered,
     preset,
@@ -445,6 +449,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   });
   latestPropsRef.current = {
     activeScene,
+    hoveredSceneId,
     calibration,
     rendered,
     preset,
@@ -668,12 +673,16 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           paint: {
             'fill-color': [
               'case',
+              ['boolean', ['get', 'isHovered'], false],
+              '#22d3ee',
               ['boolean', ['get', 'isActive'], false],
               '#f97316',
               '#38bdf8',
             ],
             'fill-opacity': [
               'case',
+              ['boolean', ['get', 'isHovered'], false],
+              0.12,
               ['boolean', ['get', 'isActive'], false],
               0.03,
               0.02,
@@ -689,18 +698,24 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           paint: {
             'line-color': [
               'case',
+              ['boolean', ['get', 'isHovered'], false],
+              '#22d3ee',
               ['boolean', ['get', 'isActive'], false],
               '#fb923c',
               '#38bdf8',
             ],
             'line-width': [
               'case',
+              ['boolean', ['get', 'isHovered'], false],
+              2.5,
               ['boolean', ['get', 'isActive'], false],
               1.75,
               1,
             ],
             'line-opacity': [
               'case',
+              ['boolean', ['get', 'isHovered'], false],
+              1,
               ['boolean', ['get', 'isActive'], false],
               0.85,
               0.35,
@@ -743,7 +758,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           features: filterFootprintFeatures(
             latestPropsRef.current.results,
             latestPropsRef.current.activeScene,
-            latestPropsRef.current.footprintMode
+            latestPropsRef.current.footprintMode,
+            latestPropsRef.current.hoveredSceneId
           ),
         });
       }
@@ -957,9 +973,9 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
     src.setData({
       type: 'FeatureCollection',
-      features: filterFootprintFeatures(results, activeScene, footprintMode),
+      features: filterFootprintFeatures(results, activeScene, footprintMode, hoveredSceneId),
     });
-  }, [results, activeScene, footprintMode]);
+  }, [results, activeScene, footprintMode, hoveredSceneId]);
 
   // Sync AOI Box GeoJSON
   useEffect(() => {
@@ -1296,11 +1312,13 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       ? 'DAY • Esri World Imagery'
       : juxtaposeMode === 'dual-night-spectral'
         ? `NIGHT • ${comparePresetMeta.shortLabel}`
-        : compareLoading
-          ? 'DAY • Streaming COGs…'
-          : compareScene
-            ? `DAY • ${compareScene.properties.datetime.slice(0, 10)}`
-            : 'DAY • USGS Pass';
+        : findingDaytime
+          ? 'DAY • Matching Nearest L8/9…'
+          : compareLoading
+            ? 'DAY • Streaming COGs…'
+            : compareScene
+              ? `DAY • ${compareScene.properties.datetime.slice(0, 10)}`
+              : 'DAY • Nearest L8/9 Pass';
 
   return (
     <div className="relative flex-1 h-full overflow-hidden bg-[#050811]">
@@ -1590,7 +1608,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           </div>
         )}
 
-        {/* Copernicus Controls.jsx Vertical Right-Edge Action Rail (AOI, POI, Histogram, Download, HD, Info) */}
+        {/* Copernicus Controls.jsx Vertical Right-Edge Action Rail (AOI, POI, Histogram, Download, HD) */}
         <div className="flex items-start gap-2">
           {histogramOpen && (
             <div className="w-72 bg-[#0b101d]/95 border border-slate-700/90 backdrop-blur-xl rounded-xl p-3 shadow-2xl space-y-2">
@@ -1707,16 +1725,6 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             >
               <Zap className="w-3 h-3" />
               <span>HD</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenInfo}
-              title="Nighttime Band & Calibration Guide"
-              aria-label="Scientific Guide"
-              className="p-2 rounded text-slate-400 hover:bg-slate-800 hover:text-white transition cursor-pointer"
-            >
-              <Info className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -1881,8 +1889,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                     {cursorReadout.tempC.toFixed(2)} °C
                   </span>
                   <span className="text-xs text-slate-300">
-                    {cursorReadout.tempK?.toFixed(2)} K •{' '}
-                    {((cursorReadout.tempC * 9) / 5 + 32).toFixed(1)} °F
+                    {cursorReadout.tempK?.toFixed(2)} K
                   </span>
                 </div>
               ) : cursorReadout.metricValue !== null ? (

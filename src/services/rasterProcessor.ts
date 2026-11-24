@@ -21,6 +21,20 @@ interface CubicAxisTable {
   nearest: Int32Array;
 }
 
+function sampleBandRange(band: Uint16Array): { p2: number; p98: number } {
+  const step = Math.max(1, Math.floor(band.length / 12000));
+  const samples: number[] = [];
+  for (let i = 0; i < band.length; i += step) {
+    const v = band[i];
+    if (v > 0) samples.push(v);
+  }
+  if (samples.length === 0) return { p2: 0, p98: 65535 };
+  samples.sort((a, b) => a - b);
+  const p2 = samples[Math.floor((samples.length - 1) * 0.02)];
+  const p98 = samples[Math.floor((samples.length - 1) * 0.98)];
+  return { p2, p98: Math.max(p2 + 1, p98) };
+}
+
 function buildCubicAxisTable(srcLen: number, outLen: number): CubicAxisTable {
   const idx = new Int32Array(outLen * 4);
   const weights = new Float32Array(outLen * 4);
@@ -598,6 +612,25 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
     unit = 'DN';
     thresholdValueForStats = null;
 
+    // Balance per-channel dark object & span to remove Rayleigh blue/purple atmospheric haze
+    const rr = sampleBandRange(rBand);
+    const rg = sampleBandRange(gBand);
+    const rb = sampleBandRange(bBand);
+    const p2Mean = (rr.p2 + rg.p2 + rb.p2) / 3;
+    const meanSpan = Math.max(
+      1,
+      (rr.p98 - rr.p2 + (rg.p98 - rg.p2) + (rb.p98 - rb.p2)) / 3
+    );
+    const channelScale = (span: number) =>
+      Math.max(0.75, Math.min(1.35, span / meanSpan)) * safeSpan;
+
+    const minR = minVal + (rr.p2 - p2Mean);
+    const minG = minVal + (rg.p2 - p2Mean);
+    const minB = minVal + (rb.p2 - p2Mean);
+    const spanR = Math.max(1, channelScale(rr.p98 - rr.p2));
+    const spanG = Math.max(1, channelScale(rg.p98 - rg.p2));
+    const spanB = Math.max(1, channelScale(rb.p98 - rb.p2));
+
     for (let i = 0; i < totalPixels; i++) {
       const dnR = rBand[i];
       const dnG = gBand[i];
@@ -607,9 +640,9 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
 
       valuesGrid[i] = (dnR + dnG + dnB) / 3;
       const pIdx = i * 4;
-      rgba[pIdx] = Math.round(Math.pow(clamp01((dnR - minVal) / safeSpan), invGamma) * 255);
-      rgba[pIdx + 1] = Math.round(Math.pow(clamp01((dnG - minVal) / safeSpan), invGamma) * 255);
-      rgba[pIdx + 2] = Math.round(Math.pow(clamp01((dnB - minVal) / safeSpan), invGamma) * 255);
+      rgba[pIdx] = Math.round(Math.pow(clamp01((dnR - minR) / spanR), invGamma) * 255);
+      rgba[pIdx + 1] = Math.round(Math.pow(clamp01((dnG - minG) / spanG), invGamma) * 255);
+      rgba[pIdx + 2] = Math.round(Math.pow(clamp01((dnB - minB) / spanB), invGamma) * 255);
       rgba[pIdx + 3] = 255;
     }
   } else if (preset === 'custom-math') {

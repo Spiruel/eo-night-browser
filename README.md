@@ -71,7 +71,7 @@ Because Sentinel-2 has zero usable nighttime imagery, **Landsat 8 & 9 OLI/TIRS**
   - **Compare:** Copernicus **Split** curtain & **Opacity** fade modes pairing active nighttime scenes with Esri Day Satellite, auto-matched USGS daytime Landsat passes, dual spectral views, or saved Pins.
   - **Pins:** Persistent (`localStorage`) bookmarked scenes & visualization states with inline rename, zoom, compare, and 1-click `Compare all`.
 - **Top-Right `Layers` + Right-Edge `Controls` Rail:**
-  - `Imagery On / Hidden`, `Hold to Peek` (or hold `Spacebar`), `Place Labels & Borders` z-ordering, Scene Outlines (`Active / All / Hidden`), 3-basemap selector (`Dark OSM`, `World Imagery`, `Topographic`), and right-edge `AOI Box`, `POI Thermal Pin`, `Histogram` card toggle, `Download/Export`, `HD` toggle, and `Info` guide.
+  - `Imagery On / Hidden`, `Hold to Peek` (or hold `Spacebar`), `Place Labels & Borders` z-ordering, Scene Outlines (`Active / All / Hidden`), 3-basemap selector (`Dark OSM`, `World Imagery`, `Topographic`), and right-edge `AOI Box`, `POI Thermal Pin`, `Histogram` card toggle, `Download/Export`, and `HD` toggle.
 - **Export Hub:**
   - 1600×1080 **Annotated PNG Snapshot**, **Calibrated Float32 GeoTIFF (°C)**, **16-Bit Raw DN GeoTIFF** (automatically cropped to AOI when active), direct presigned full-res USGS COG downloads (`B10`–`B2`, `MTL.json`), STAC GeoJSON metadata, and **Python (`rasterio` + `numpy`)** calibration script generator.
 

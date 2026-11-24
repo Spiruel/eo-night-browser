@@ -209,14 +209,22 @@ export interface PinnedMarker {
   metricUnit: string;
 }
 
+export type SearchSortBy = 'nearest' | 'newest' | 'oldest' | 'darkest' | 'clearest';
+
+export type CollectionTierFilter = 'all' | 'T1' | 'T2';
+
 export interface SearchFilters {
   orbitMode: OrbitMode;
   maxSunElevation: number;
+  maxCloudCover: number;
   startDate: string;
   endDate: string;
+  selectedMonths: number[];
   platforms: ('LANDSAT_8' | 'LANDSAT_9')[];
+  collectionCategory: CollectionTierFilter;
   wrsPath: string;
   wrsRow: string;
+  sortBy: SearchSortBy;
   limit: number;
 }
 

@@ -33,8 +33,10 @@ import {
   fetchSceneMtl,
   fetchScenesByIds,
   findMatchingDaytimeScenes,
+  normalizeBbox,
   normalizeLng,
   searchLandsatScenes,
+  type GeocodeResult,
 } from './services/stacService';
 import {
   computeStats,
@@ -44,7 +46,28 @@ import {
 import { Sidebar } from './components/Sidebar';
 import { MapWorkspace } from './components/MapWorkspace';
 import { ExportModal } from './components/ExportModal';
-import { InfoModal } from './components/InfoModal';
+
+const DEFAULT_SEARCH_FILTERS: SearchFilters = {
+  orbitMode: 'night-only',
+  maxSunElevation: 0,
+  maxCloudCover: 100,
+  startDate: '2013-01-01',
+  endDate: '2026-12-31',
+  selectedMonths: [],
+  platforms: ['LANDSAT_9', 'LANDSAT_8'],
+  collectionCategory: 'all',
+  wrsPath: '',
+  wrsRow: '',
+  sortBy: 'nearest',
+  limit: 30,
+};
+
+function bboxesOverlap(
+  a: [number, number, number, number],
+  b: [number, number, number, number]
+): boolean {
+  return a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+}
 
 const PINS_STORAGE_KEY = 'nightsight_saved_pins_v1';
 
@@ -137,21 +160,13 @@ export const App: React.FC = () => {
     INITIAL_HIGHLIGHT.bbox
   );
 
-  const [filters, setFilters] = useState<SearchFilters>({
-    orbitMode: 'night-only',
-    maxSunElevation: 0,
-    startDate: '2013-01-01',
-    endDate: '2026-12-31',
-    platforms: ['LANDSAT_9', 'LANDSAT_8'],
-    wrsPath: '',
-    wrsRow: '',
-    limit: 30,
-  });
+  const [filters, setFilters] = useState<SearchFilters>(DEFAULT_SEARCH_FILTERS);
 
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [totalMatched, setTotalMatched] = useState<number | null>(null);
   const [results, setResults] = useState<StacItem[]>([]);
+  const [hoveredSceneId, setHoveredSceneId] = useState<string | null>(null);
   const [mapMovedFromScene, setMapMovedFromScene] = useState(false);
 
   // Active scene & loaded raster buffers
@@ -219,7 +234,7 @@ export const App: React.FC = () => {
   const [swipePct, setSwipePct] = useState<number>(50);
   const [autoSweep, setAutoSweep] = useState(false);
   const [juxtaposeMode, setJuxtaposeMode] = useState<JuxtaposeMode>(
-    'esri-day-satellite'
+    'landsat-day-pass'
   );
   const [compareScene, setCompareScene] = useState<StacItem | null>(null);
   const [daytimeCandidates, setDaytimeCandidates] = useState<StacItem[]>([]);
@@ -250,10 +265,10 @@ export const App: React.FC = () => {
 
   // Modals
   const [exportOpen, setExportOpen] = useState(false);
-  const [infoOpen, setInfoOpen] = useState(false);
 
   const loadSeqRef = useRef(0);
   const compareLoadSeqRef = useRef(0);
+  const lastAutoMatchedNightIdRef = useRef<string | null>(null);
   const sceneCacheRef = useRef<Record<string, StacItem>>({});
 
   const cacheScenes = useCallback((items: StacItem[]) => {
@@ -669,6 +684,66 @@ export const App: React.FC = () => {
     [results, cacheScenes]
   );
 
+  const handleAutoFindDaytime = useCallback(
+    async (targetScene?: StacItem) => {
+      const baseScene = targetScene ?? activeScene;
+      if (!baseScene) return;
+      lastAutoMatchedNightIdRef.current = baseScene.id;
+      setJuxtaposeMode('landsat-day-pass');
+      setSwipeEnabled(true);
+      setFindingDaytime(true);
+      try {
+        const candidates = await findMatchingDaytimeScenes(
+          baseScene,
+          currentMapBboxRef.current
+        );
+        setDaytimeCandidates(candidates);
+        if (candidates.length > 0) {
+          const dayItem = candidates[0];
+          const baseMs = Date.parse(baseScene.properties.datetime);
+          const dayMs = Date.parse(dayItem.properties.datetime);
+          const dayDelta = Math.round((dayMs - baseMs) / 86_400_000);
+          const deltaStr = `${dayDelta >= 0 ? '+' : ''}${dayDelta}d`;
+          const cc = dayItem.properties['eo:cloud_cover'];
+          const ccStr = cc !== undefined ? `${cc.toFixed(0)}% cld` : 'Day';
+          setCompareScene(dayItem);
+          setComparePreset('true-color');
+          setCompareQueue((prev) => {
+            const base =
+              prev.length > 0
+                ? prev[0]
+                : {
+                    id: `cmp-${baseScene.id}-${preset}`,
+                    title: `${baseScene.properties.datetime.slice(0, 10)} (${VISUALIZATION_PRESETS[preset].shortLabel})`,
+                    subtitle: baseScene.id,
+                    kind: 'scene' as const,
+                    scene: baseScene,
+                    preset,
+                    colormap,
+                    thumbnailUrl: renderedThumbs[baseScene.id],
+                  };
+            return [
+              base,
+              {
+                id: `cmp-day-${dayItem.id}`,
+                title: `Daytime ${dayItem.properties.datetime.slice(0, 10)}`,
+                subtitle: `${dayItem.properties.datetime.slice(0, 10)} (${deltaStr}) • ${ccStr} • True Color`,
+                kind: 'scene',
+                scene: dayItem,
+                preset: 'true-color',
+              },
+            ];
+          });
+        } else {
+          setSearchError('No matching daytime optical scene found over this tile.');
+        }
+      } finally {
+        setFindingDaytime(false);
+      }
+    },
+    [activeScene, preset, colormap, renderedThumbs]
+  );
+
   // Sync the active split/opacity comparator whenever compareQueue is modified
   const syncComparatorWithQueue = useCallback(
     (queue: CompareQueueItem[]) => {
@@ -690,8 +765,16 @@ export const App: React.FC = () => {
         }
       }
 
-      if (!second || second.kind === 'esri-day') {
+      if (second?.kind === 'esri-day') {
         setJuxtaposeMode('esri-day-satellite');
+        setSwipeEnabled(true);
+        return;
+      }
+
+      if (!second) {
+        lastAutoMatchedNightIdRef.current = null;
+        setCompareScene(null);
+        setJuxtaposeMode('landsat-day-pass');
         setSwipeEnabled(true);
         return;
       }
@@ -711,7 +794,7 @@ export const App: React.FC = () => {
         setSwipeEnabled(true);
       }
     },
-    [activeScene?.id, preset, handleSelectScene]
+    [activeScene, preset, handleSelectScene, handleAutoFindDaytime]
   );
 
   const enqueueToCompare = useCallback(
@@ -929,51 +1012,38 @@ export const App: React.FC = () => {
     setMaxVal(hi);
   };
 
-  const handleAutoFindDaytime = async () => {
-    if (!activeScene) return;
-    setFindingDaytime(true);
-    try {
-      const candidates = await findMatchingDaytimeScenes(
-        activeScene,
-        currentMapBboxRef.current
-      );
-      setDaytimeCandidates(candidates);
-      if (candidates.length > 0) {
-        const dayItem = candidates[0];
-        setCompareScene(dayItem);
-        setComparePreset('true-color');
-        setJuxtaposeMode('landsat-day-pass');
-        setSwipeEnabled(true);
-        setCompareQueue((prev) => {
-          const base =
-            prev.length > 0
-              ? prev[0]
-              : {
-                  id: `cmp-${activeScene.id}-${preset}`,
-                  title: `${activeScene.properties.datetime.slice(0, 10)} (${VISUALIZATION_PRESETS[preset].shortLabel})`,
-                  subtitle: activeScene.id,
-                  kind: 'scene' as const,
-                  scene: activeScene,
-                  preset,
-                  thumbnailUrl: renderedThumbs[activeScene.id],
-                };
-          return [
-            base,
-            {
-              id: `cmp-day-${dayItem.id}`,
-              title: `Daytime ${dayItem.properties.datetime.slice(0, 10)}`,
-              subtitle: `True Color • ${dayItem.id}`,
-              kind: 'scene',
-              scene: dayItem,
-              preset: 'true-color',
-            },
-          ];
-        });
-      } else {
-        setSearchError('No matching daytime optical scene found over this tile.');
+  useEffect(() => {
+    if (
+      swipeEnabled &&
+      juxtaposeMode === 'landsat-day-pass' &&
+      activeScene &&
+      !findingDaytime &&
+      lastAutoMatchedNightIdRef.current !== activeScene.id
+    ) {
+      if (!compareScene || !bboxesOverlap(compareScene.bbox, activeScene.bbox)) {
+        setCompareScene(null);
+        void handleAutoFindDaytime(activeScene);
       }
-    } finally {
-      setFindingDaytime(false);
+    }
+  }, [
+    swipeEnabled,
+    juxtaposeMode,
+    activeScene,
+    compareScene,
+    findingDaytime,
+    handleAutoFindDaytime,
+  ]);
+
+  const handleToggleSwipe = () => {
+    if (swipeEnabled) {
+      setSwipeEnabled(false);
+      setAutoSweep(false);
+      return;
+    }
+    if (juxtaposeMode === 'landsat-day-pass' && !compareScene && activeScene) {
+      void handleAutoFindDaytime(activeScene);
+    } else {
+      setSwipeEnabled(true);
     }
   };
 
@@ -1178,6 +1248,33 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleJumpToLocation = (loc: GeocodeResult) => {
+    let zoom = 10.2;
+    if (loc.bbox) {
+      const span = Math.max(
+        Math.abs(loc.bbox[2] - loc.bbox[0]),
+        Math.abs(loc.bbox[3] - loc.bbox[1])
+      );
+      if (span > 0.01) {
+        zoom = Math.max(5.5, Math.min(12.5, Math.log2(160 / span)));
+      }
+      currentMapBboxRef.current = normalizeBbox(loc.bbox);
+    } else {
+      currentMapBboxRef.current = normalizeBbox([
+        loc.lng - 0.5,
+        loc.lat - 0.4,
+        loc.lng + 0.5,
+        loc.lat + 0.4,
+      ]);
+    }
+    setViewTarget((prev) => ({
+      center: [loc.lng, loc.lat],
+      zoom,
+      seq: prev.seq + 1,
+    }));
+    setMapMovedFromScene(true);
+  };
+
   return (
     <div className="w-screen h-screen flex bg-[#070b14] text-slate-100 overflow-hidden">
       <Sidebar
@@ -1209,15 +1306,25 @@ export const App: React.FC = () => {
         onSearchMapView={() => {
           setSearchSubTab('search');
           setDisplayingResults(true);
-          void runSearch(currentMapBboxRef.current, filters, true);
+          void runSearch(aoiBbox ?? currentMapBboxRef.current, filters, true);
         }}
         onSearchAllPassesMapView={() => {
           const nextFilters: SearchFilters = { ...filters, orbitMode: 'all' };
           setFilters(nextFilters);
           setSearchSubTab('search');
           setDisplayingResults(true);
-          void runSearch(currentMapBboxRef.current, nextFilters, true);
+          void runSearch(aoiBbox ?? currentMapBboxRef.current, nextFilters, true);
         }}
+        onLoadMoreResults={() => {
+          const nextFilters: SearchFilters = {
+            ...filters,
+            limit: Math.min(filters.limit + 30, 120),
+          };
+          setFilters(nextFilters);
+          void runSearch(aoiBbox ?? currentMapBboxRef.current, nextFilters, false);
+        }}
+        onResetFilters={() => setFilters(DEFAULT_SEARCH_FILTERS)}
+        onJumpToLocation={handleJumpToLocation}
         onSelectHighlight={(hl) => void handleSelectHighlight(hl)}
         onZoomToHighlight={handleZoomToHighlight}
         onAddHighlightToCompare={(hl) => void handleAddHighlightToCompare(hl)}
@@ -1228,6 +1335,7 @@ export const App: React.FC = () => {
         searchError={searchError}
         totalMatched={totalMatched}
         results={results}
+        onHoverScene={setHoveredSceneId}
         renderedThumbs={renderedThumbs}
         activeScene={activeScene}
         compareScene={compareScene}
@@ -1242,6 +1350,10 @@ export const App: React.FC = () => {
         onStepSceneDate={handleStepSceneDate}
         canStepPrev={canStepPrev}
         canStepNext={canStepNext}
+        timelinePosition={{
+          current: currentTimelineIdx + 1,
+          total: timelineScenes.length,
+        }}
         showEffects={showEffects}
         onToggleShowEffects={(show) =>
           setShowEffects((prev) => (show !== undefined ? show : !prev))
@@ -1275,7 +1387,7 @@ export const App: React.FC = () => {
         aoiBbox={aoiBbox}
         onClearAoi={() => setAoiBbox(null)}
         swipeEnabled={swipeEnabled}
-        onToggleSwipe={() => setSwipeEnabled((v) => !v)}
+        onToggleSwipe={handleToggleSwipe}
         compareMode={compareMode}
         onChangeCompareMode={setCompareMode}
         compareOpacity={compareOpacity}
@@ -1298,7 +1410,13 @@ export const App: React.FC = () => {
         onRemoveCompareItem={handleRemoveCompareItem}
         onClearCompareQueue={handleClearCompareQueue}
         onAddActiveSceneToCompare={() => {
-          if (activeScene) handleAddSceneToCompare(activeScene, false);
+          setActiveTab('compare');
+          if (!activeScene) return;
+          if (compareQueue.length === 0) {
+            void handleAutoFindDaytime(activeScene);
+          } else {
+            handleAddSceneToCompare(activeScene, true);
+          }
         }}
         onAddEsriDayToCompare={handleAddEsriDayToCompare}
         onAddAllPinsToCompare={handleAddAllPinsToCompare}
@@ -1328,6 +1446,7 @@ export const App: React.FC = () => {
           viewTarget={viewTarget}
           results={results}
           activeScene={activeScene}
+          hoveredSceneId={hoveredSceneId}
           calibration={calibration}
           rendered={rendered}
           preset={preset}
@@ -1387,7 +1506,6 @@ export const App: React.FC = () => {
           hdMode={hdMode}
           onToggleHdMode={() => setHdMode((v) => !v)}
           onOpenExport={() => setExportOpen(true)}
-          onOpenInfo={() => setInfoOpen(true)}
           swipeEnabled={swipeEnabled}
           compareMode={compareMode}
           compareOpacity={compareOpacity}
@@ -1399,6 +1517,7 @@ export const App: React.FC = () => {
           compareScene={compareScene}
           compareRendered={compareRendered}
           compareLoading={compareLoading}
+          findingDaytime={findingDaytime}
           comparePreset={comparePreset}
           pinnedMarkers={pinnedMarkers}
           onAddMarker={(m) => setPinnedMarkers((prev) => [...prev, m])}
@@ -1421,8 +1540,6 @@ export const App: React.FC = () => {
         calibration={calibration}
         aoiBbox={aoiBbox}
       />
-
-      <InfoModal open={infoOpen} onClose={() => setInfoOpen(false)} />
     </div>
   );
 };
