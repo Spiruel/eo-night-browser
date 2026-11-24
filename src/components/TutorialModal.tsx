@@ -388,6 +388,9 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
             <UI_ICONS.pin className="w-4 h-4" />
           </MiniTile>
           <MiniTile>
+            <UI_ICONS.measure className="w-4 h-4" />
+          </MiniTile>
+          <MiniTile>
             <UI_ICONS.histogram className="w-4 h-4" />
           </MiniTile>
         </div>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Check,
@@ -61,6 +61,13 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState(title);
+  const rowRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (active && rowRef.current) {
+      rowRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [active]);
 
   const presetMeta = VISUALIZATION_PRESETS[preset];
 
@@ -75,6 +82,7 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
 
   return (
     <div
+      ref={rowRef}
       onClick={onSelect}
       role="button"
       tabIndex={0}

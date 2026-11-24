@@ -2076,6 +2076,7 @@ export const App: React.FC = () => {
           current: currentTimelineIdx + 1,
           total: timelineScenes.length,
         }}
+        timelineScenes={timelineScenes}
         dateMode={dateMode}
         onChangeDateMode={setDateMode}
         mosaicFromDate={mosaicFromDate}

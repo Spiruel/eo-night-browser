@@ -19,7 +19,6 @@ import {
   Eye,
   EyeOff,
   Layers,
-  MapPin,
   Maximize2,
   Moon,
   PanelLeftClose,
@@ -68,7 +67,6 @@ import {
 } from '../constants/highlights';
 import { COLORMAP_LABELS, getColormapCssGradient } from '../utils/colormaps';
 import {
-  geocodePlace,
   getBrowseThumbnailProxyUrl,
   type GeocodeResult,
 } from '../services/stacService';
@@ -115,6 +113,7 @@ interface SidebarProps {
   canStepPrev: boolean;
   canStepNext: boolean;
   timelinePosition?: { current: number; total: number };
+  timelineScenes?: StacItem[];
   dateMode: DateMode;
   onChangeDateMode: (mode: DateMode) => void;
   mosaicFromDate: string;
@@ -250,7 +249,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSearchAllPassesMapView,
   onLoadMoreResults,
   onResetFilters,
-  onJumpToLocation,
   onSelectHighlight,
   onZoomToHighlight,
   onAddHighlightToCompare,
@@ -272,6 +270,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   canStepPrev,
   canStepNext,
   timelinePosition,
+  timelineScenes = [],
   dateMode,
   onChangeDateMode,
   mosaicFromDate,
@@ -351,38 +350,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const [pinSavedFlash, setPinSavedFlash] = useState(false);
   const [shareCopiedFlash, setShareCopiedFlash] = useState(false);
-  const [locationQuery, setLocationQuery] = useState('');
-  const [locationResults, setLocationResults] = useState<GeocodeResult[]>([]);
-  const [locationSearching, setLocationSearching] = useState(false);
-  const [locationError, setLocationError] = useState<string | null>(null);
   const [showMonthFilter, setShowMonthFilter] = useState(false);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [expandedSceneIds, setExpandedSceneIds] = useState<Record<string, boolean>>({});
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [calView, setCalView] = useState<{ year: number; month: number }>(() => {
+    const d = activeScene?.properties.datetime.slice(0, 10) ?? new Date().toISOString().slice(0, 10);
+    return { year: Number(d.slice(0, 4)), month: Number(d.slice(5, 7)) - 1 };
+  });
 
-  const runLocationSearch = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    const q = locationQuery.trim();
-    if (!q) {
-      setLocationResults([]);
-      setLocationError(null);
-      return;
+  // Map YYYY-MM-DD -> StacItem for Copernicus-style Acquisition Calendar dots
+  const scenesByDay = useMemo(() => {
+    const map = new Map<string, StacItem>();
+    for (const s of timelineScenes) {
+      const day = s.properties.datetime.slice(0, 10);
+      if (!map.has(day)) map.set(day, s);
     }
-    setLocationSearching(true);
-    setLocationError(null);
-    try {
-      const hits = await geocodePlace(q);
-      setLocationResults(hits);
-      if (hits.length === 0) {
-        setLocationError('No matching place or coordinates found.');
-      } else if (hits.length === 1 && q.match(/^\s*-?\d+(?:\.\d+)?\s*[,\s]\s*-?\d+(?:\.\d+)?\s*$/)) {
-        onJumpToLocation(hits[0]);
-        setLocationResults([]);
-      }
-    } catch (err) {
-      setLocationError(err instanceof Error ? err.message : 'Location lookup failed');
-    } finally {
-      setLocationSearching(false);
+    if (activeScene) {
+      const day = activeScene.properties.datetime.slice(0, 10);
+      map.set(day, activeScene);
     }
+    return map;
+  }, [timelineScenes, activeScene]);
+
+  const openAcquisitionCalendar = () => {
+    if (!calendarOpen && activeScene) {
+      const d = activeScene.properties.datetime.slice(0, 10);
+      setCalView({ year: Number(d.slice(0, 4)), month: Number(d.slice(5, 7)) - 1 });
+    }
+    setCalendarOpen((v) => !v);
   };
 
   const applyQuickDatePreset = (id: '30d' | '90d' | '1y' | '2022-23' | 'all') => {
@@ -645,7 +641,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     type="button"
                     onClick={() => onChangeDisplayingResults(false)}
-                    className="inline-flex items-center gap-1.5 px-2 py-1 rounded bg-[#18202b] hover:bg-[#202a38] border border-[#283240] text-[11px] font-medium text-[#e59a24] transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-2 py-1 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] border border-[#283240] text-[11px] font-medium text-[#e59a24] transition cursor-pointer"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Back to search</span>
@@ -655,7 +651,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onClick={onSearchMapView}
                     disabled={searching}
                     title="Re-query USGS STAC for current map viewport"
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#e59a24] hover:bg-[#f0a830] disabled:opacity-50 text-[11px] font-semibold text-white transition cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] disabled:opacity-50 text-[11px] font-semibold text-white transition cursor-pointer"
                   >
                     <Search className="w-3 h-3" />
                     <span>{searching ? 'Searching…' : 'Search Map'}</span>
@@ -671,7 +667,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 {/* Copernicus-style Active Filter Chips + Sort Selector */}
                 <div className="flex items-center justify-between gap-2 pb-1 text-[10px]">
                   <div className="flex flex-wrap items-center gap-1 min-w-0">
-                    <span className="px-1.5 py-0.5 rounded bg-[#18202b] border border-[#252f3d] text-[#e59a24] font-mono">
+                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#18202b] border border-[#252f3d] text-[#e59a24] font-mono">
                       {filters.orbitMode === 'night-only'
                         ? `<${filters.maxSunElevation}°`
                         : filters.orbitMode === 'day-only'
@@ -680,22 +676,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             ? 'Night+Twil'
                             : 'All Passes'}
                     </span>
-                    <span className="px-1.5 py-0.5 rounded bg-[#18202b] border border-[#252f3d] text-slate-300 font-mono truncate max-w-[125px]">
+                    <span className="px-1.5 py-0.5 rounded-[2px] bg-[#18202b] border border-[#252f3d] text-slate-300 font-mono truncate max-w-[125px]">
                       {filters.startDate.slice(0, 7)}..{filters.endDate.slice(0, 7)}
                     </span>
                     {filters.orbitMode !== 'night-only' &&
                       filters.maxCloudCover < 100 && (
-                        <span className="px-1.5 py-0.5 rounded bg-[#18202b] border border-[#252f3d] text-[#7ea8be] font-mono">
+                        <span className="px-1.5 py-0.5 rounded-[2px] bg-[#18202b] border border-[#252f3d] text-[#7ea8be] font-mono">
                           ☁≤{filters.maxCloudCover}%
                         </span>
                       )}
                     {filters.selectedMonths.length > 0 && (
-                      <span className="px-1.5 py-0.5 rounded bg-[#18202b] border border-[#252f3d] text-[#e59a24] font-mono">
+                      <span className="px-1.5 py-0.5 rounded-[2px] bg-[#18202b] border border-[#252f3d] text-[#e59a24] font-mono">
                         {filters.selectedMonths.length}mo
                       </span>
                     )}
                     {aoiBbox && (
-                      <span className="px-1.5 py-0.5 rounded bg-[#18202b] border border-[#e59a24]/50 text-[#e59a24] font-mono">
+                      <span className="px-1.5 py-0.5 rounded-[2px] bg-[#18202b] border border-[#e59a24]/50 text-[#e59a24] font-mono">
                         AOI
                       </span>
                     )}
@@ -710,7 +706,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         sortBy: e.target.value as SearchSortBy,
                       })
                     }
-                    className="shrink-0 bg-[#0a0d12] border border-[#283240] rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-200 focus:outline-none focus:border-[#e59a24] cursor-pointer"
+                    className="shrink-0 bg-[#0a0d12] border border-[#283240] rounded-[2px] px-1.5 py-0.5 text-[10px] font-medium text-slate-200 focus:outline-none focus:border-[#e59a24] cursor-pointer"
                   >
                     <option value="nearest">Sort: Nearest</option>
                     <option value="newest">Sort: Newest</option>
@@ -721,8 +717,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </div>
 
                 {searchError && (
-                  <div className="p-2.5 rounded-[2px] bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs flex items-start gap-2">
-                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+                  <div className="p-2.5 rounded-[2px] bg-[#2a1517] border border-[#d9534f]/50 text-[#f3b3b1] text-xs flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#d9534f]" />
                     <span>{searchError}</span>
                   </div>
                 )}
@@ -746,7 +742,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <button
                           type="button"
                           onClick={onSearchAllPassesMapView}
-                          className="w-full py-1.5 px-3 rounded bg-[#e59a24] hover:bg-[#f0a830] text-xs font-semibold text-[#0a0d12] transition cursor-pointer"
+                          className="w-full py-1.5 px-3 rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] text-xs font-semibold text-[#0a0d12] transition cursor-pointer"
                         >
                           Search All Passes (Day + Night) Here
                         </button>
@@ -802,7 +798,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                     className="w-full h-full object-cover opacity-80"
                                   />
                                   {isNight && (
-                                    <span className="absolute bottom-0.5 right-0.5 text-[8px] font-mono px-1 rounded bg-[#0c1016] text-[#e59a24] border border-amber-500/30">
+                                    <span className="absolute bottom-0.5 right-0.5 text-[8px] font-mono px-1 rounded-[2px] bg-[#0c1016] text-[#e59a24] border border-[#e59a24]/40">
                                       TIRS
                                     </span>
                                   )}
@@ -821,10 +817,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                   </span>
                                 </span>
                                 <div className="flex items-center gap-1 shrink-0">
-                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#1c2430] text-[#e59a24]">
+                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-[2px] bg-[#1c2430] text-[#e59a24]">
                                     {satShort}
                                   </span>
-                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#1c2430] text-slate-300">
+                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-[2px] bg-[#1c2430] text-slate-300">
                                     {item.properties['landsat:collection_category'] ??
                                       'T2'}
                                   </span>
@@ -837,7 +833,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                               <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                                 <span
-                                  className={`px-1.5 py-0.5 rounded font-mono flex items-center gap-1 ${
+                                  className={`px-1.5 py-0.5 rounded-[2px] font-mono flex items-center gap-1 ${
                                     isNight
                                       ? 'bg-[#18202b] text-[#e59a24] border border-[#2b3646]'
                                       : 'bg-[#18202b] text-[#7ea8be] border border-[#2b3646]'
@@ -900,10 +896,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             <button
                               type="button"
                               onClick={() => onSelectScene(item)}
-                              className={`flex-1 py-1 px-2 rounded text-[11px] font-semibold flex items-center justify-center gap-1 transition cursor-pointer ${
+                              className={`flex-1 py-1 px-2 rounded-[2px] text-[11px] font-semibold flex items-center justify-center gap-1 transition cursor-pointer ${
                                 isActive
-                                  ? 'bg-emerald-500 text-slate-950'
-                                  : 'bg-[#1c2430] hover:bg-emerald-600 hover:text-white text-slate-200'
+                                  ? 'bg-[#e59a24] text-[#0a0d12]'
+                                  : 'bg-[#1c2430] hover:bg-[#e59a24] hover:text-[#0a0d12] text-slate-200'
                               }`}
                             >
                               <Eye className="w-3 h-3" />
@@ -913,9 +909,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               type="button"
                               onClick={() => onAddSceneToCompare(item)}
                               title="Add to Compare"
-                              className={`py-1 px-2 rounded text-[11px] font-medium flex items-center gap-1 border transition cursor-pointer ${
+                              className={`py-1 px-2 rounded-[2px] text-[11px] font-medium flex items-center gap-1 border transition cursor-pointer ${
                                 isCompare
-                                  ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                                  ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24]'
                                   : 'bg-[#18202b] border-[#283240] hover:border-[#e59a24] text-slate-300'
                               }`}
                             >
@@ -931,10 +927,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 }))
                               }
                               title="Product metadata"
-                              className={`p-1.5 rounded border transition cursor-pointer ${
+                              className={`p-1.5 rounded-[2px] border transition cursor-pointer ${
                                 isExpanded
                                   ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24]'
-                                  : 'bg-[#18202b] border-[#283240] hover:border-slate-500 text-slate-300'
+                                  : 'bg-[#18202b] border-[#283240] hover:border-[#364457] text-slate-300'
                               }`}
                             >
                               {isExpanded ? (
@@ -947,7 +943,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               type="button"
                               onClick={() => onZoomToScene(item)}
                               title="Zoom to Scene"
-                              className="p-1.5 rounded bg-[#18202b] border border-[#283240] hover:border-slate-500 text-slate-300 transition cursor-pointer"
+                              className="p-1.5 rounded-[2px] bg-[#18202b] border border-[#283240] hover:border-[#364457] text-slate-300 transition cursor-pointer"
                             >
                               <Maximize2 className="w-3 h-3" />
                             </button>
@@ -1085,106 +1081,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 ) : (
                   /* Copernicus-aligned Landsat STAC Search Form */
                   <div className="space-y-3">
-                    {/* Location / Coordinates Jump Bar */}
-                    <div className="border-b border-[#252f3d] pb-3 space-y-2">
-                      <form onSubmit={runLocationSearch} className="flex items-center gap-1.5">
-                        <div className="relative flex-1 min-w-0">
-                          <MapPin className="w-3.5 h-3.5 text-[#e59a24] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                          <input
-                            type="text"
-                            value={locationQuery}
-                            onChange={(e) => {
-                              setLocationQuery(e.target.value);
-                              if (!e.target.value.trim()) {
-                                setLocationResults([]);
-                                setLocationError(null);
-                              }
-                            }}
-                            placeholder="Search place or lat, lon…"
-                            className="w-full bg-[#0a0d12] border border-[#283240] rounded pl-7 pr-6 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#e59a24]"
-                          />
-                          {locationQuery && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setLocationQuery('');
-                                setLocationResults([]);
-                                setLocationError(null);
-                              }}
-                              aria-label="Clear location search"
-                              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200 cursor-pointer"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                        <button
-                          type="submit"
-                          disabled={locationSearching}
-                          className="px-2.5 py-1.5 rounded bg-[#1c2430] hover:bg-[#252f3d] disabled:opacity-50 border border-[#283240] text-[11px] font-semibold text-[#e59a24] cursor-pointer"
-                        >
-                          {locationSearching ? '…' : 'Go'}
-                        </button>
-                      </form>
-
-                      {locationError && (
-                        <p className="text-[10.5px] text-rose-300">{locationError}</p>
-                      )}
-
-                      {locationResults.length > 0 && (
-                        <div className="max-h-36 overflow-y-auto rounded border border-[#252f3d] bg-[#0a0d12] divide-y divide-[#1c2430]">
-                          {locationResults.map((hit, idx) => (
-                            <button
-                              key={`${hit.lat}-${hit.lng}-${idx}`}
-                              type="button"
-                              onClick={() => {
-                                onJumpToLocation(hit);
-                                setLocationResults([]);
-                              }}
-                              className="w-full px-2 py-1.5 text-left text-[11px] text-slate-200 hover:bg-[#18202b] flex items-center justify-between gap-2 cursor-pointer"
-                            >
-                              <span className="truncate">{hit.displayName}</span>
-                              <span className="text-[9.5px] font-mono text-slate-500 shrink-0">
-                                {hit.lat.toFixed(2)}, {hit.lng.toFixed(2)}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Search Area Status (Drawn AOI vs Current Map View) */}
-                      <div className="flex items-center justify-between text-[10.5px] pt-0.5">
-                        <span className="text-slate-400 flex items-center gap-1">
-                          <Crop className="w-3 h-3 text-[#e59a24]" />
-                          <span>
-                            Area:{' '}
-                            <strong className={aoiBbox ? 'text-[#e59a24]' : 'text-slate-200'}>
-                              {aoiBbox ? 'Drawn AOI' : 'Current Map View'}
-                            </strong>
-                          </span>
+                    {/* Search Area Status (Drawn AOI vs Current Map View) */}
+                    <div className="border-b border-[#252f3d] pb-2.5 flex items-center justify-between text-[11px]">
+                      <span className="text-[#8c9aad] flex items-center gap-1.5">
+                        <Crop className="w-3.5 h-3.5 text-[#e59a24]" />
+                        <span>
+                          Area:{' '}
+                          <strong className={aoiBbox ? 'text-[#e59a24]' : 'text-[#eef2f6]'}>
+                            {aoiBbox ? 'Drawn AOI' : 'Current Map View'}
+                          </strong>
                         </span>
-                        {aoiBbox ? (
-                          <button
-                            type="button"
-                            onClick={onClearAoi}
-                            className="text-rose-300 hover:underline cursor-pointer"
-                          >
-                            Clear AOI
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={onToggleDrawAoi}
-                            className={`cursor-pointer ${
-                              drawingAoi
-                                ? 'text-[#e59a24] font-semibold'
-                                : 'text-[#e59a24] hover:underline'
-                            }`}
-                          >
-                            {drawingAoi ? 'Drag box on map…' : 'Draw AOI'}
-                          </button>
-                        )}
-                      </div>
+                      </span>
+                      {aoiBbox ? (
+                        <button
+                          type="button"
+                          onClick={onClearAoi}
+                          className="text-[#d9534f] hover:underline cursor-pointer"
+                        >
+                          Clear AOI
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={onToggleDrawAoi}
+                          className="text-[#e59a24] hover:underline cursor-pointer"
+                        >
+                          {drawingAoi ? 'Drag box on map…' : 'Draw AOI'}
+                        </button>
+                      )}
                     </div>
 
                     {/* Data Source & Orbit (Nighttime Justification) */}
@@ -1220,7 +1144,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                     platforms: next,
                                   });
                                 }}
-                                className="rounded border-slate-600 bg-[#0a0d12] accent-[#e59a24]"
+                                className="rounded-[2px] border-slate-600 bg-[#0a0d12] accent-[#e59a24]"
                               />
                               <span>
                                 {plat === 'LANDSAT_9'
@@ -1231,10 +1155,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           );
                         })}
                       </div>
-
-                      <p className="text-[10px] text-slate-400 leading-snug">
-                        Only open 30–100 m nighttime thermal &amp; SWIR archive (Sentinel-2 is day-only with no thermal bands).
-                      </p>
 
                       <div className="grid grid-cols-2 gap-1.5">
                         {(
@@ -1335,14 +1255,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         }
                         className="w-full accent-[#e59a24] cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
                       />
-
-                      <p className="text-[10px] text-slate-400 leading-snug">
-                        {filters.orbitMode === 'night-only'
-                          ? 'N/A for Night Only — USGS omits eo:cloud_cover on nocturnal L1GT scenes (Fmask requires daylight).'
-                          : filters.orbitMode === 'day-only'
-                            ? 'Filters daytime optical passes by scene cloud percentage.'
-                            : 'Applies to daytime passes; unannotated nocturnal scenes remain visible.'}
-                      </p>
                     </div>
 
                     {/* Time Range + Quick Presets + Monthly Filter */}
@@ -1365,7 +1277,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               key={p.id}
                               type="button"
                               onClick={() => applyQuickDatePreset(p.id)}
-                              className="px-1.5 py-0.5 rounded bg-[#18202b] hover:bg-[#202a38] border border-[#283240] text-[9.5px] font-mono text-slate-300 hover:text-[#f0a830] cursor-pointer"
+                              className="px-1.5 py-0.5 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] border border-[#283240] text-[9.5px] font-mono text-slate-300 hover:text-[#f0a830] cursor-pointer"
                             >
                               {p.label}
                             </button>
@@ -1387,7 +1299,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 startDate: e.target.value,
                               })
                             }
-                            className="w-full bg-[#0a0d12] border border-[#283240] rounded px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-[#e59a24]"
+                            className="w-full bg-[#0a0d12] border border-[#283240] rounded-[2px] px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-[#e59a24]"
                           />
                         </div>
                         <div>
@@ -1403,7 +1315,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 endDate: e.target.value,
                               })
                             }
-                            className="w-full bg-[#0a0d12] border border-[#283240] rounded px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-[#e59a24]"
+                            className="w-full bg-[#0a0d12] border border-[#283240] rounded-[2px] px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-[#e59a24]"
                           />
                         </div>
                       </div>
@@ -1420,7 +1332,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                   onChangeFilters({ ...filters, selectedMonths: [] });
                                 }
                               }}
-                              className="rounded border-slate-600 bg-[#0a0d12] accent-[#e59a24]"
+                              className="rounded-[2px] border-slate-600 bg-[#0a0d12] accent-[#e59a24]"
                             />
                             <span>Filter by months</span>
                           </label>
@@ -1455,7 +1367,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                       selectedMonths: next,
                                     });
                                   }}
-                                  className={`py-1 rounded text-[10px] font-mono border transition cursor-pointer ${
+                                  className={`py-1 rounded-[2px] text-[10px] font-mono border transition cursor-pointer ${
                                     active
                                       ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24]'
                                       : 'bg-[#0a0d12] border-[#252f3d] text-slate-400 hover:text-slate-200'
@@ -1511,7 +1423,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                       collectionCategory: t.id,
                                     })
                                   }
-                                  className={`py-1 px-1.5 rounded text-[10px] font-medium border transition cursor-pointer ${
+                                  className={`py-1 px-1.5 rounded-[2px] text-[10px] font-medium border transition cursor-pointer ${
                                     filters.collectionCategory === t.id
                                       ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24]'
                                       : 'bg-[#0a0d12] border-[#252f3d] text-slate-400 hover:text-slate-200'
@@ -1538,7 +1450,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                     wrsPath: e.target.value,
                                   })
                                 }
-                                className="w-full bg-[#0a0d12] border border-[#283240] rounded px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-[#e59a24]"
+                                className="w-full bg-[#0a0d12] border border-[#283240] rounded-[2px] px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-[#e59a24]"
                               />
                             </div>
                             <div>
@@ -1555,7 +1467,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                     wrsRow: e.target.value,
                                   })
                                 }
-                                className="w-full bg-[#0a0d12] border border-[#283240] rounded px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-[#e59a24]"
+                                className="w-full bg-[#0a0d12] border border-[#283240] rounded-[2px] px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-[#e59a24]"
                               />
                             </div>
                           </div>
@@ -1567,7 +1479,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             <button
                               type="button"
                               onClick={onResetFilters}
-                              className="text-[10.5px] text-rose-300 hover:underline cursor-pointer"
+                              className="text-[10.5px] text-[#d9534f] hover:underline cursor-pointer"
                             >
                               Reset all filters
                             </button>
@@ -1576,28 +1488,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       )}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={onSearchMapView}
-                      disabled={searching}
-                      className="w-full py-2.5 px-4 rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] disabled:opacity-50 text-[#0a0d12] font-semibold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/50 transition cursor-pointer"
-                    >
-                      <Search className="w-4 h-4" />
-                      <span>
-                        {searching
-                          ? 'Searching USGS STAC…'
-                          : aoiBbox
-                            ? 'Search Drawn AOI'
-                            : 'Search Current Map View'}
-                      </span>
-                    </button>
+                    <div className="sticky bottom-0 -mx-3 px-3 pt-2.5 pb-1 bg-[#11161d] border-t border-[#252f3d] space-y-2">
+                      <button
+                        type="button"
+                        onClick={onSearchMapView}
+                        disabled={searching}
+                        className="w-full py-2.5 px-4 rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] disabled:opacity-50 text-[#0a0d12] font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      >
+                        <Search className="w-3.5 h-3.5" />
+                        <span>
+                          {searching
+                            ? 'Searching USGS STAC…'
+                            : aoiBbox
+                              ? 'Search Drawn AOI'
+                              : 'Search Current Map View'}
+                        </span>
+                      </button>
 
-                    {searchError && (
-                      <div className="p-2.5 rounded-[2px] bg-rose-950/60 border border-rose-500/40 text-rose-200 text-xs flex items-start gap-2">
-                        <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
-                        <span>{searchError}</span>
-                      </div>
-                    )}
+                      {searchError && (
+                        <div className="p-2.5 rounded-[2px] bg-[#2a1517] border border-[#d9534f]/50 text-[#f3b3b1] text-xs flex items-start gap-2">
+                          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-[#d9534f]" />
+                          <span>{searchError}</span>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
               </>
@@ -1647,7 +1561,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <button
                         type="button"
                         onClick={() => onChangeDateMode('SINGLE')}
-                        className={`py-1 rounded transition cursor-pointer ${
+                        className={`py-1 rounded-[2px] transition cursor-pointer ${
                           dateMode === 'SINGLE'
                             ? 'bg-[#e59a24]/15 text-[#e59a24] border border-[#e59a24]/60'
                             : 'text-slate-400 hover:text-slate-200 border border-transparent'
@@ -1658,7 +1572,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <button
                         type="button"
                         onClick={() => onChangeDateMode('MOSAIC')}
-                        className={`py-1 rounded transition cursor-pointer ${
+                        className={`py-1 rounded-[2px] transition cursor-pointer ${
                           dateMode === 'MOSAIC'
                             ? 'bg-[#e59a24]/15 text-[#e59a24] border border-[#e59a24]/60'
                             : 'text-slate-400 hover:text-slate-200 border border-transparent'
@@ -1670,21 +1584,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </div>
 
                   {dateMode === 'SINGLE' ? (
+                    <>
                     <div className="flex items-center justify-between gap-1 bg-[#0c1016] border border-[#252f3d] rounded-[2px] p-1">
                       <button
                         type="button"
                         disabled={!canStepPrev}
                         onClick={() => onStepSceneDate(-1)}
                         title="Previous acquisition date"
-                        className="p-1.5 rounded hover:bg-[#202a38] disabled:opacity-35 text-slate-200 cursor-pointer"
+                        className="p-1.5 rounded-[2px] hover:bg-[#202a38] disabled:opacity-35 text-slate-200 cursor-pointer"
                       >
                         <ChevronLeft className="w-4 h-4" />
                       </button>
-                      <div className="text-center">
-                        <div className="text-xs font-mono font-semibold text-white">
+                      <button
+                        type="button"
+                        onClick={openAcquisitionCalendar}
+                        title="Open acquisition date calendar"
+                        className="flex-1 text-center py-0.5 rounded-[2px] hover:bg-[#18202b] transition-colors cursor-pointer"
+                      >
+                        <div className="text-xs font-mono font-semibold text-[#eef2f6]">
                           {activeScene.properties.datetime.slice(0, 10)}
                         </div>
-                        <div className="text-[10px] font-mono text-slate-400">
+                        <div className="text-[10px] font-mono text-[#8c9aad]">
                           {activeScene.properties.datetime.slice(11, 16)} UTC, WRS{' '}
                           {activeScene.properties['landsat:wrs_path']}/
                           {activeScene.properties['landsat:wrs_row']}
@@ -1692,17 +1612,107 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             ? `, ${timelinePosition.current}/${timelinePosition.total} passes`
                             : ''}
                         </div>
-                      </div>
+                      </button>
                       <button
                         type="button"
                         disabled={!canStepNext}
                         onClick={() => onStepSceneDate(1)}
                         title="Next acquisition date"
-                        className="p-1.5 rounded hover:bg-[#202a38] disabled:opacity-35 text-slate-200 cursor-pointer"
+                        className="p-1.5 rounded-[2px] hover:bg-[#202a38] disabled:opacity-35 text-[#d6dce6] cursor-pointer"
                       >
                         <ChevronRight className="w-4 h-4" />
                       </button>
                     </div>
+                    {calendarOpen && (() => {
+                      const activeDay = activeScene.properties.datetime.slice(0, 10);
+                      const firstOfMonth = new Date(Date.UTC(calView.year, calView.month, 1));
+                      const startWeekday = (firstOfMonth.getUTCDay() + 6) % 7; // Monday = 0
+                      const daysInMonth = new Date(Date.UTC(calView.year, calView.month + 1, 0)).getUTCDate();
+                      const cells: (number | null)[] = [
+                        ...Array.from({ length: startWeekday }, () => null),
+                        ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+                      ];
+                      const shiftMonth = (delta: number) => {
+                        const d = new Date(Date.UTC(calView.year, calView.month + delta, 1));
+                        setCalView({ year: d.getUTCFullYear(), month: d.getUTCMonth() });
+                      };
+                      const monthDates = Array.from(scenesByDay.keys()).filter((k) =>
+                        k.startsWith(
+                          `${calView.year}-${String(calView.month + 1).padStart(2, '0')}-`
+                        )
+                      );
+                      return (
+                        <div className="bg-[#0c1016] border border-[#283240] rounded-[2px] p-2.5 space-y-2">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <button
+                              type="button"
+                              onClick={() => shiftMonth(-1)}
+                              aria-label="Previous month"
+                              className="p-1 rounded-[2px] hover:bg-[#1f2937] text-[#d6dce6] cursor-pointer"
+                            >
+                              <ChevronLeft className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="font-semibold text-[#eef2f6]">
+                              {MONTH_LABELS[calView.month]} {calView.year}
+                              {monthDates.length > 0 && (
+                                <span className="ml-1.5 font-mono text-[10px] text-[#e59a24]">
+                                  ({monthDates.length})
+                                </span>
+                              )}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => shiftMonth(1)}
+                              aria-label="Next month"
+                              className="p-1 rounded-[2px] hover:bg-[#1f2937] text-[#d6dce6] cursor-pointer"
+                            >
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-7 gap-0.5 text-center text-[9.5px] font-mono text-[#667589]">
+                            {['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map((d) => (
+                              <span key={d} className="py-0.5">{d}</span>
+                            ))}
+                          </div>
+
+                          <div className="grid grid-cols-7 gap-0.5 text-center text-[11px] font-mono">
+                            {cells.map((dayNum, idx) => {
+                              if (dayNum === null) return <span key={`e-${idx}`} />;
+                              const iso = `${calView.year}-${String(calView.month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+                              const match = scenesByDay.get(iso);
+                              const isSelected = iso === activeDay;
+                              return (
+                                <button
+                                  key={iso}
+                                  type="button"
+                                  disabled={!match}
+                                  onClick={() => {
+                                    if (match) {
+                                      onSelectScene(match);
+                                      setCalendarOpen(false);
+                                    }
+                                  }}
+                                  className={`relative py-1 rounded-[2px] transition-colors ${
+                                    isSelected
+                                      ? 'bg-[#e59a24] text-[#0a0d12] font-bold cursor-pointer'
+                                      : match
+                                        ? 'bg-[#18202b] text-[#eef2f6] hover:bg-[#252f3d] cursor-pointer'
+                                        : 'text-[#4c5868] cursor-default'
+                                  }`}
+                                >
+                                  {dayNum}
+                                  {match && !isSelected && (
+                                    <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 bg-[#e59a24]" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })()}
+                    </>
                   ) : (
                     <div className="space-y-2 bg-[#0c1016] border border-[#e59a24]/40 rounded-[2px] p-2">
                       <div className="grid grid-cols-2 gap-1.5">
@@ -1715,7 +1725,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               e.target.value &&
                               onChangeMosaicDates(e.target.value, mosaicToDate)
                             }
-                            className="w-full bg-[#18202b] border border-[#283240] rounded px-1.5 py-1 text-[10.5px] font-mono text-slate-100 focus:outline-none focus:border-[#e59a24]"
+                            className="w-full bg-[#18202b] border border-[#283240] rounded-[2px] px-1.5 py-1 text-[10.5px] font-mono text-slate-100 focus:outline-none focus:border-[#e59a24]"
                           />
                         </label>
                         <label className="text-[10px] text-slate-400 space-y-0.5">
@@ -1727,7 +1737,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               e.target.value &&
                               onChangeMosaicDates(mosaicFromDate, e.target.value)
                             }
-                            className="w-full bg-[#18202b] border border-[#283240] rounded px-1.5 py-1 text-[10.5px] font-mono text-slate-100 focus:outline-none focus:border-[#e59a24]"
+                            className="w-full bg-[#18202b] border border-[#283240] rounded-[2px] px-1.5 py-1 text-[10.5px] font-mono text-slate-100 focus:outline-none focus:border-[#e59a24]"
                           />
                         </label>
                       </div>
@@ -1762,7 +1772,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 key={span}
                                 type="button"
                                 onClick={() => onChangeMosaicDates(fromStr, toStr)}
-                                className={`px-1.5 py-0.5 rounded font-mono border transition cursor-pointer ${
+                                className={`px-1.5 py-0.5 rounded-[2px] font-mono border transition cursor-pointer ${
                                   activeSpan
                                     ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24]'
                                     : 'bg-[#18202b] border-[#252f3d] text-slate-400 hover:text-slate-200'
@@ -1962,7 +1972,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <button
                           type="button"
                           onClick={onAutoStretch}
-                          className="flex items-center gap-1 px-2 py-1 rounded bg-[#18202b] hover:bg-[#202a38] border border-[#2b3646] text-[#e59a24] text-[10px] font-semibold transition cursor-pointer"
+                          className="flex items-center gap-1 px-2 py-1 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] border border-[#2b3646] text-[#e59a24] text-[10px] font-semibold transition cursor-pointer"
                         >
                           <Wand2 className="w-3 h-3" />
                           <span>Auto-Stretch</span>
@@ -2039,7 +2049,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               onChange={(e) =>
                                 onChangeGamma(Number(e.target.value))
                               }
-                              className="w-full accent-slate-300 cursor-pointer"
+                              className="w-full accent-[#e59a24] cursor-pointer"
                             />
                           </div>
                           <div>
@@ -2058,7 +2068,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               onChange={(e) =>
                                 onChangeOpacity(Number(e.target.value))
                               }
-                              className="w-full accent-slate-300 cursor-pointer"
+                              className="w-full accent-[#e59a24] cursor-pointer"
                             />
                           </div>
                         </div>
@@ -2074,7 +2084,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             <button
                               type="button"
                               onClick={() => onChangeUpsampling('bicubic')}
-                              className={`py-1.5 px-2 rounded text-[11px] font-medium border transition cursor-pointer ${
+                              className={`py-1.5 px-2 rounded-[2px] text-[11px] font-medium border transition cursor-pointer ${
                                 upsampling === 'bicubic'
                                   ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24]'
                                   : 'bg-[#0c1016] border-[#252f3d] text-slate-400 hover:text-slate-200'
@@ -2085,7 +2095,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             <button
                               type="button"
                               onClick={() => onChangeUpsampling('nearest')}
-                              className={`py-1.5 px-2 rounded text-[11px] font-medium border transition cursor-pointer ${
+                              className={`py-1.5 px-2 rounded-[2px] text-[11px] font-medium border transition cursor-pointer ${
                                 upsampling === 'nearest'
                                   ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24]'
                                   : 'bg-[#0c1016] border-[#252f3d] text-slate-400 hover:text-slate-200'
@@ -2113,7 +2123,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                   enabled: e.target.checked,
                                 })
                               }
-                              className="rounded accent-[#e59a24]"
+                              className="rounded-[2px] accent-[#e59a24]"
                             />
                             <span>Anomaly Threshold Mask</span>
                           </label>
@@ -2127,7 +2137,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               })
                             }
                             title="Mask Highlight Colour"
-                            className="w-6 h-5 rounded cursor-pointer bg-transparent border-0"
+                            className="w-6 h-5 rounded-[2px] cursor-pointer bg-transparent border-0"
                           />
                         </div>
 
@@ -2157,7 +2167,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               className="w-full accent-[#e59a24] cursor-pointer"
                             />
                             {stats && (
-                              <div className="text-[11px] bg-[#18202b] border border-[#2b3646] rounded px-2 py-1 text-[#e59a24] font-mono flex justify-between">
+                              <div className="text-[11px] bg-[#18202b] border border-[#2b3646] rounded-[2px] px-2 py-1 text-[#e59a24] font-mono flex justify-between">
                                 <span>Detected Anomaly:</span>
                                 <span>
                                   {stats.anomalyCount.toLocaleString()} px (~
@@ -2180,7 +2190,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             <button
                               type="button"
                               onClick={onClearAoi}
-                              className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] flex items-center gap-1 hover:bg-rose-500/30 cursor-pointer"
+                              className="px-1.5 py-0.5 rounded-[2px] bg-[#2a1517] text-[#d9534f] text-[10px] flex items-center gap-1 hover:bg-[#3a1b1e] cursor-pointer"
                             >
                               <X className="w-3 h-3" />
                               <span>Clear AOI</span>
@@ -2189,7 +2199,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           <button
                             type="button"
                             onClick={onToggleDrawAoi}
-                            className={`px-2 py-1 rounded text-[10px] font-semibold flex items-center gap-1 border transition cursor-pointer ${
+                            className={`px-2 py-1 rounded-[2px] text-[10px] font-semibold flex items-center gap-1 border transition cursor-pointer ${
                               drawingAoi
                                 ? 'bg-[#e59a24] text-[#0a0d12] border-[#e59a24]'
                                 : 'bg-[#1c2430] hover:bg-[#252f3d] text-slate-200 border-[#283240]'
@@ -2254,7 +2264,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                   {meta.bands.join(', ')}
                                 </div>
                               </div>
-                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#0a0d12] text-slate-300 shrink-0">
+                              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-[2px] bg-[#0a0d12] text-slate-300 shrink-0">
                                 {meta.unit}
                               </span>
                             </button>
@@ -2266,12 +2276,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 </p>
 
                                 {id === 'custom-math' && (
-                                  <div className="rounded bg-[#0c1016] border border-[#252f3d] p-2 space-y-2">
+                                  <div className="rounded-[2px] bg-[#0c1016] border border-[#252f3d] p-2 space-y-2">
                                     <div className="flex items-center justify-between">
                                       <span className="text-[10.5px] font-semibold text-[#e59a24]">
                                         Custom Script Mode
                                       </span>
-                                      <div className="flex rounded overflow-hidden border border-[#283240] text-[10px]">
+                                      <div className="flex rounded-[2px] overflow-hidden border border-[#283240] text-[10px]">
                                         <button
                                           type="button"
                                           onClick={() =>
@@ -2329,7 +2339,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                                     .value as BandKey,
                                                 })
                                               }
-                                              className="w-full bg-[#18202b] border border-[#283240] rounded px-1 py-1 text-slate-200"
+                                              className="w-full bg-[#18202b] border border-[#283240] rounded-[2px] px-1 py-1 text-slate-200"
                                             >
                                               {BAND_OPTIONS.map((bk) => (
                                                 <option key={bk} value={bk}>
@@ -2359,7 +2369,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                                   .value as BandKey,
                                               })
                                             }
-                                            className="w-full bg-[#18202b] border border-[#283240] rounded px-1.5 py-1 text-slate-200"
+                                            className="w-full bg-[#18202b] border border-[#283240] rounded-[2px] px-1.5 py-1 text-slate-200"
                                           >
                                             {BAND_OPTIONS.map((bk) => (
                                               <option key={bk} value={bk}>
@@ -2381,7 +2391,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                                   .value as BandKey,
                                               })
                                             }
-                                            className="w-full bg-[#18202b] border border-[#283240] rounded px-1.5 py-1 text-slate-200"
+                                            className="w-full bg-[#18202b] border border-[#283240] rounded-[2px] px-1.5 py-1 text-slate-200"
                                           >
                                             {BAND_OPTIONS.map((bk) => (
                                               <option key={bk} value={bk}>
@@ -2434,7 +2444,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     type="button"
                     onClick={() => onChangeCompareMode('split')}
-                    className={`px-2.5 py-1 rounded transition cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-[2px] transition cursor-pointer ${
                       compareMode === 'split'
                         ? 'bg-[#e59a24]/15 text-[#e59a24] border border-[#e59a24]/60'
                         : 'text-slate-400 hover:text-slate-200 border border-transparent'
@@ -2445,7 +2455,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     type="button"
                     onClick={() => onChangeCompareMode('opacity')}
-                    className={`px-2.5 py-1 rounded transition cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-[2px] transition cursor-pointer ${
                       compareMode === 'opacity'
                         ? 'bg-[#e59a24]/15 text-[#e59a24] border border-[#e59a24]/60'
                         : 'text-slate-400 hover:text-slate-200 border border-transparent'
@@ -2461,7 +2471,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   type="button"
                   onClick={onAddAllPinsToCompare}
                   disabled={savedPins.length === 0}
-                  className="px-2 py-1 rounded bg-[#18202b] hover:bg-[#202a38] disabled:opacity-40 border border-[#283240] text-slate-200 cursor-pointer"
+                  className="px-2 py-1 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] disabled:opacity-40 border border-[#283240] text-slate-200 cursor-pointer"
                 >
                   Add all pins ({savedPins.length})
                 </button>
@@ -2469,14 +2479,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   type="button"
                   onClick={onClearCompareQueue}
                   disabled={compareQueue.length === 0 && !swipeEnabled}
-                  className="px-2 py-1 rounded bg-[#18202b] hover:bg-rose-950/60 disabled:opacity-40 border border-[#283240] hover:border-rose-500/40 text-slate-300 hover:text-rose-200 cursor-pointer"
+                  className="px-2 py-1 rounded-[2px] bg-[#18202b] hover:bg-[#2a1517] disabled:opacity-40 border border-[#283240] hover:border-[#d9534f]/60 text-slate-300 hover:text-[#f3b3b1] cursor-pointer"
                 >
                   Remove all
                 </button>
                 <button
                   type="button"
                   onClick={onToggleSwipe}
-                  className={`ml-auto px-2.5 py-1 rounded font-semibold cursor-pointer border ${
+                  className={`ml-auto px-2.5 py-1 rounded-[2px] font-semibold cursor-pointer border ${
                     swipeEnabled
                       ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24]'
                       : 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12] hover:bg-[#f0a830]'
@@ -2504,7 +2514,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => onChangeJuxtaposeMode('landsat-day-pass')}
-                  className={`py-1.5 px-1.5 rounded border font-medium transition cursor-pointer ${
+                  className={`py-1.5 px-1.5 rounded-[2px] border font-medium transition cursor-pointer ${
                     juxtaposeMode === 'landsat-day-pass' && swipeEnabled
                       ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24]'
                       : 'bg-[#18202b] border-[#252f3d] text-slate-300 hover:border-[#283240]'
@@ -2515,7 +2525,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => onChangeJuxtaposeMode('dual-night-spectral')}
-                  className={`py-1.5 px-1.5 rounded border font-medium transition cursor-pointer ${
+                  className={`py-1.5 px-1.5 rounded-[2px] border font-medium transition cursor-pointer ${
                     juxtaposeMode === 'dual-night-spectral' && swipeEnabled
                       ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24]'
                       : 'bg-[#18202b] border-[#252f3d] text-slate-300 hover:border-[#283240]'
@@ -2526,7 +2536,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   onClick={onAddEsriDayToCompare}
-                  className={`py-1.5 px-1.5 rounded border font-medium transition cursor-pointer ${
+                  className={`py-1.5 px-1.5 rounded-[2px] border font-medium transition cursor-pointer ${
                     juxtaposeMode === 'esri-day-satellite' && swipeEnabled
                       ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24]'
                       : 'bg-[#18202b] border-[#252f3d] text-slate-300 hover:border-[#283240]'
@@ -2544,7 +2554,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       type="button"
                       onClick={() => onToggleAutoComposite(true)}
                       title="Automatically mosaic adjacent descending daytime WRS-2 tiles so the comparison covers the entire LHS nighttime swath"
-                      className={`py-1 px-2 rounded transition cursor-pointer ${
+                      className={`py-1 px-2 rounded-[2px] transition cursor-pointer ${
                         autoCompositeDaytime
                           ? 'bg-[#e59a24]/15 text-[#e59a24] border border-[#e59a24]/60'
                           : 'text-slate-400 hover:text-slate-200 border border-transparent'
@@ -2556,7 +2566,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       type="button"
                       onClick={() => onToggleAutoComposite(false)}
                       title="Use only a single daytime Landsat scene"
-                      className={`py-1 px-2 rounded transition cursor-pointer ${
+                      className={`py-1 px-2 rounded-[2px] transition cursor-pointer ${
                         !autoCompositeDaytime
                           ? 'bg-[#e59a24]/15 text-[#e59a24] border border-[#e59a24]/60'
                           : 'text-slate-400 hover:text-slate-200 border border-transparent'
@@ -2651,7 +2661,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             );
                             if (found) onSelectCompareScene(found);
                           }}
-                          className="flex-1 min-w-0 bg-[#0a0d12] border border-[#283240] rounded px-2 py-1 text-[11px] font-mono text-[#eef2f6]"
+                          className="flex-1 min-w-0 bg-[#0a0d12] border border-[#283240] rounded-[2px] px-2 py-1 text-[11px] font-mono text-[#eef2f6]"
                         >
                           {daytimeCandidates.map((c) => {
                             const cc = c.properties['eo:cloud_cover'];
@@ -2683,7 +2693,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           onClick={onAutoFindDaytime}
                           disabled={findingDaytime}
                           title="Re-match swath-covering daytime Landsat 8/9 mosaic"
-                          className="p-1.5 rounded bg-[#18202b] hover:bg-[#202a38] disabled:opacity-40 border border-[#283240] text-[#e59a24] cursor-pointer shrink-0"
+                          className="p-1.5 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] disabled:opacity-40 border border-[#283240] text-[#e59a24] cursor-pointer shrink-0"
                         >
                           <RotateCcw className="w-3 h-3" />
                         </button>
@@ -2693,7 +2703,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         type="button"
                         onClick={onAutoFindDaytime}
                         disabled={findingDaytime}
-                        className="flex-1 py-1 px-2 rounded bg-[#e59a24] hover:bg-[#f0a830] text-[#0a0d12] text-[11px] font-semibold cursor-pointer"
+                        className="flex-1 py-1 px-2 rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] text-[#0a0d12] text-[11px] font-semibold cursor-pointer"
                       >
                         {findingDaytime
                           ? 'Searching USGS STAC…'
@@ -2708,7 +2718,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         e.target.value as VisualizationPresetId
                       )
                     }
-                    className="w-full bg-[#0a0d12] border border-[#283240] rounded px-2 py-1 text-[11px] text-slate-100"
+                    className="w-full bg-[#0a0d12] border border-[#283240] rounded-[2px] px-2 py-1 text-[11px] text-slate-100"
                   >
                     <option value="true-color">True Colour (B4-B3-B2)</option>
                     <option value="thermal-b10">Day Thermal B10</option>
@@ -2729,7 +2739,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       e.target.value as VisualizationPresetId
                     )
                   }
-                  className="w-full bg-[#0a0d12] border border-[#283240] rounded px-2 py-1 text-[11px] text-[#eef2f6]"
+                  className="w-full bg-[#0a0d12] border border-[#283240] rounded-[2px] px-2 py-1 text-[11px] text-[#eef2f6]"
                 >
                   <option value="swir-b7-osint">SWIR B7 Hotspots (OSINT)</option>
                   <option value="swir-fire">SWIR Fire/Flare (B7-B6-B5)</option>
@@ -2771,7 +2781,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <button
                         type="button"
                         onClick={() => onChangeSwipePct(50)}
-                        className="px-2 py-1 rounded bg-[#18202b] hover:bg-[#202a38] border border-[#283240] text-[10px] font-mono text-slate-200 flex items-center gap-1 cursor-pointer"
+                        className="px-2 py-1 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] border border-[#283240] text-[10px] font-mono text-slate-200 flex items-center gap-1 cursor-pointer"
                       >
                         <RotateCcw className="w-3 h-3" />
                         <span>50 / 50</span>
@@ -2779,7 +2789,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <button
                         type="button"
                         onClick={onToggleAutoSweep}
-                        className={`px-2 py-1 rounded border text-[10px] font-medium flex items-center gap-1 cursor-pointer ${
+                        className={`px-2 py-1 rounded-[2px] border text-[10px] font-medium flex items-center gap-1 cursor-pointer ${
                           autoSweep
                             ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24]'
                             : 'bg-[#18202b] hover:bg-[#202a38] border-[#283240] text-slate-200'
@@ -2834,7 +2844,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     type="button"
                     onClick={onAddActiveSceneToCompare}
-                    className="px-3 py-1.5 rounded bg-[#1c2430] hover:bg-[#252f3d] text-xs font-medium text-[#e59a24] cursor-pointer"
+                    className="px-3 py-1.5 rounded-[2px] bg-[#1c2430] hover:bg-[#252f3d] text-xs font-medium text-[#e59a24] cursor-pointer"
                   >
                     + Add Active Scene
                   </button>
@@ -2847,7 +2857,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     key={item.id}
                     className="border-b border-[#252f3d] pb-3 flex items-center gap-2.5"
                   >
-                    <div className="w-11 h-11 rounded bg-[#0a0d12] border border-[#252f3d] shrink-0 overflow-hidden flex items-center justify-center">
+                    <div className="w-11 h-11 rounded-[2px] bg-[#0a0d12] border border-[#252f3d] shrink-0 overflow-hidden flex items-center justify-center">
                       {item.thumbnailUrl ? (
                         <img
                           src={item.thumbnailUrl}
@@ -2864,7 +2874,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        <span className="text-[9px] font-mono uppercase px-1 rounded bg-[#1c2430] text-[#e59a24]">
+                        <span className="text-[9px] font-mono uppercase px-1 rounded-[2px] bg-[#1c2430] text-[#e59a24]">
                           {idx === 0
                             ? compareMode === 'split'
                               ? 'Left'
@@ -2889,7 +2899,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         disabled={idx === 0}
                         onClick={() => onMoveCompareItem(item.id, -1)}
                         title="Move up"
-                        className="p-1 rounded hover:bg-[#202a38] disabled:opacity-30 text-slate-400 hover:text-slate-100 cursor-pointer"
+                        className="p-1 rounded-[2px] hover:bg-[#202a38] disabled:opacity-30 text-slate-400 hover:text-slate-100 cursor-pointer"
                       >
                         <ArrowUp className="w-3.5 h-3.5" />
                       </button>
@@ -2898,7 +2908,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         disabled={idx === compareQueue.length - 1}
                         onClick={() => onMoveCompareItem(item.id, 1)}
                         title="Move down"
-                        className="p-1 rounded hover:bg-[#202a38] disabled:opacity-30 text-slate-400 hover:text-slate-100 cursor-pointer"
+                        className="p-1 rounded-[2px] hover:bg-[#202a38] disabled:opacity-30 text-slate-400 hover:text-slate-100 cursor-pointer"
                       >
                         <ArrowDown className="w-3.5 h-3.5" />
                       </button>
@@ -2906,7 +2916,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         type="button"
                         onClick={() => onRemoveCompareItem(item.id)}
                         title="Remove from compare"
-                        className="p-1 rounded hover:bg-rose-950/60 text-slate-400 hover:text-rose-300 cursor-pointer"
+                        className="p-1 rounded-[2px] hover:bg-[#2a1517] text-slate-400 hover:text-[#d9534f] cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -2927,7 +2937,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 type="button"
                 disabled={!activeScene}
                 onClick={onSaveCurrentPin}
-                className="px-2.5 py-1 rounded bg-[#e59a24] hover:bg-[#f0a830] disabled:opacity-40 text-[#0a0d12] font-semibold flex items-center gap-1 cursor-pointer"
+                className="px-2.5 py-1 rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] disabled:opacity-40 text-[#0a0d12] font-semibold flex items-center gap-1 cursor-pointer"
               >
                 <BookmarkPlus className="w-3.5 h-3.5" />
                 <span>Pin Current</span>
@@ -2937,7 +2947,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   type="button"
                   disabled={savedPins.length === 0}
                   onClick={onAddAllPinsToCompare}
-                  className="px-2 py-1 rounded bg-[#18202b] hover:bg-[#202a38] disabled:opacity-40 border border-[#283240] text-slate-200 cursor-pointer"
+                  className="px-2 py-1 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] disabled:opacity-40 border border-[#283240] text-slate-200 cursor-pointer"
                 >
                   Compare all
                 </button>
@@ -2945,7 +2955,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   type="button"
                   disabled={savedPins.length === 0}
                   onClick={onClearPins}
-                  className="px-2 py-1 rounded bg-[#18202b] hover:bg-rose-950/60 disabled:opacity-40 border border-[#283240] hover:border-rose-500/40 text-slate-300 hover:text-rose-200 cursor-pointer"
+                  className="px-2 py-1 rounded-[2px] bg-[#18202b] hover:bg-[#2a1517] disabled:opacity-40 border border-[#283240] hover:border-[#d9534f]/60 text-slate-300 hover:text-[#f3b3b1] cursor-pointer"
                 >
                   Clear
                 </button>

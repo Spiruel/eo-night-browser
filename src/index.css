@@ -2,6 +2,7 @@
 @import "maplibre-gl/dist/maplibre-gl.css";
 
 :root {
+  color-scheme: dark;
   --ns-bg-deep: #0a0d12;
   --ns-bg-header: #0c1016;
   --ns-bg-panel: #11161d;
@@ -46,6 +47,14 @@
   select,
   textarea {
     font-family: inherit;
+  }
+
+  input[type="range"] {
+    accent-color: var(--ns-accent);
+  }
+
+  input[type="checkbox"] {
+    accent-color: var(--ns-accent);
   }
 }
 

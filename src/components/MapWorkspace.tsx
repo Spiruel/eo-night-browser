@@ -4,6 +4,7 @@ import { Trash2, EyeOff, X } from 'lucide-react';
 import { UI_ICONS } from '../constants/uiIcons';
 
 const MapPin = UI_ICONS.pin;
+const Ruler = UI_ICONS.measure;
 const GripVertical = UI_ICONS.curtainGrip;
 const Crop = UI_ICONS.aoi;
 const Maximize2 = UI_ICONS.fitScene;
@@ -118,6 +119,80 @@ interface MapWorkspaceProps {
   onAddCustomOverlay?: (overlay: CustomOverlayLayer) => void;
   onUpdateCustomOverlay?: (id: string, patch: Partial<CustomOverlayLayer>) => void;
   onRemoveCustomOverlay?: (id: string) => void;
+}
+
+function haversineKm(a: [number, number], b: [number, number]): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(b[1] - a[1]);
+  const dLng = toRad(b[0] - a[0]);
+  const lat1 = toRad(a[1]);
+  const lat2 = toRad(b[1]);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371.0088 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function computeMeasureStats(pts: [number, number][]): {
+  distanceKm: number;
+  areaKm2: number | null;
+} {
+  let distanceKm = 0;
+  for (let i = 1; i < pts.length; i++) {
+    distanceKm += haversineKm(pts[i - 1], pts[i]);
+  }
+  let areaKm2: number | null = null;
+  if (pts.length >= 3) {
+    const toRad = (deg: number) => (deg * Math.PI) / 180;
+    const R = 6371.0088;
+    let total = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p1 = pts[i];
+      const p2 = pts[(i + 1) % pts.length];
+      total +=
+        (toRad(p2[0]) - toRad(p1[0])) *
+        (2 + Math.sin(toRad(p1[1])) + Math.sin(toRad(p2[1])));
+    }
+    areaKm2 = Math.abs((total * R * R) / 2);
+  }
+  return { distanceKm, areaKm2 };
+}
+
+function buildMeasureGeoJson(
+  pts: [number, number][]
+): GeoJSON.FeatureCollection {
+  const features: GeoJSON.Feature[] = [];
+  if (pts.length >= 3) {
+    features.push({
+      type: 'Feature',
+      properties: { kind: 'polygon' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[...pts, pts[0]]],
+      },
+    });
+  }
+  if (pts.length >= 2) {
+    features.push({
+      type: 'Feature',
+      properties: { kind: 'line' },
+      geometry: {
+        type: 'LineString',
+        coordinates: pts,
+      },
+    });
+  }
+  for (const pt of pts) {
+    features.push({
+      type: 'Feature',
+      properties: { kind: 'vertex' },
+      geometry: {
+        type: 'Point',
+        coordinates: pt,
+      },
+    });
+  }
+  return { type: 'FeatureCollection', features };
 }
 
 function buildCustomOverlayTileUrl(overlay: CustomOverlayLayer): string {
@@ -567,6 +642,13 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   const placeBoxRef = useRef<HTMLDivElement>(null);
   const [layersOpen, setLayersOpen] = useState(false);
   const [peekingBasemap, setPeekingBasemap] = useState(false);
+  const [measureMode, setMeasureMode] = useState(false);
+  const [measurePoints, setMeasurePoints] = useState<[number, number][]>([]);
+  const [hoverCoords, setHoverCoords] = useState<{
+    lat: number;
+    lng: number;
+    zoom: number;
+  } | null>(null);
 
   const isSplitCompare = swipeEnabled && compareMode === 'split';
   const rhsLoading = Boolean(compareLoading || findingDaytime);
@@ -628,6 +710,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     drawingAoi,
     aoiBbox,
     pinMode,
+    measureMode,
+    measurePoints,
     results,
     onSelectScene,
     onFinishDrawAoi,
@@ -656,6 +740,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     drawingAoi,
     aoiBbox,
     pinMode,
+    measureMode,
+    measurePoints,
     results,
     onSelectScene,
     onFinishDrawAoi,
@@ -1010,6 +1096,51 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           data: { type: 'FeatureCollection', features: [] },
         });
       }
+      if (!map.getSource('measure-geom')) {
+        map.addSource('measure-geom', {
+          type: 'geojson',
+          data: buildMeasureGeoJson(latestPropsRef.current.measurePoints ?? []),
+        });
+      }
+      if (!map.getLayer('measure-fill')) {
+        map.addLayer({
+          id: 'measure-fill',
+          type: 'fill',
+          source: 'measure-geom',
+          filter: ['==', ['get', 'kind'], 'polygon'],
+          paint: {
+            'fill-color': '#e59a24',
+            'fill-opacity': 0.14,
+          },
+        });
+      }
+      if (!map.getLayer('measure-line')) {
+        map.addLayer({
+          id: 'measure-line',
+          type: 'line',
+          source: 'measure-geom',
+          filter: ['==', ['get', 'kind'], 'line'],
+          paint: {
+            'line-color': '#e59a24',
+            'line-width': 2,
+            'line-dasharray': [2, 1.5],
+          },
+        });
+      }
+      if (!map.getLayer('measure-points')) {
+        map.addLayer({
+          id: 'measure-points',
+          type: 'circle',
+          source: 'measure-geom',
+          filter: ['==', ['get', 'kind'], 'vertex'],
+          paint: {
+            'circle-radius': 4,
+            'circle-color': '#0c1016',
+            'circle-stroke-color': '#e59a24',
+            'circle-stroke-width': 2,
+          },
+        });
+      }
       if (!map.getLayer('aoi-box-fill')) {
         map.addLayer({
           id: 'aoi-box-fill',
@@ -1143,18 +1274,37 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     });
 
     map.on('mousemove', (e) => {
+      setHoverCoords({
+        lat: e.lngLat.lat,
+        lng: normalizeLng(e.lngLat.lng),
+        zoom: map.getZoom(),
+      });
       const readout = evaluatePixelAt(e.lngLat.lng, e.lngLat.lat);
       setCursorReadout(readout);
     });
 
     map.on('mouseout', () => {
+      setHoverCoords(null);
       setCursorReadout(null);
     });
 
     map.on('click', (e) => {
-      const { pinMode: isPin, drawingAoi: isAoi, results: list, activeScene: cur } =
-        latestPropsRef.current;
+      const {
+        pinMode: isPin,
+        measureMode: isMeasure,
+        drawingAoi: isAoi,
+        results: list,
+        activeScene: cur,
+      } = latestPropsRef.current;
       if (isAoi) return;
+
+      if (isMeasure) {
+        setMeasurePoints((prev) => [
+          ...prev,
+          [normalizeLng(e.lngLat.lng), e.lngLat.lat],
+        ]);
+        return;
+      }
 
       if (isPin) {
         const readout = evaluatePixelAt(e.lngLat.lng, e.lngLat.lat);
@@ -1296,6 +1446,15 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       duration: 950,
     });
   }, [viewTarget]);
+
+  // Sync Measure GeoJSON whenever vertices change
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapLoadedRef.current) return;
+    const src = map.getSource('measure-geom') as maplibregl.GeoJSONSource | undefined;
+    if (!src) return;
+    src.setData(buildMeasureGeoJson(measurePoints));
+  }, [measurePoints]);
 
   // Sync External WMS / WMTS / XYZ Overlays on Primary Map
   useEffect(() => {
@@ -1933,8 +2092,67 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       {/* Primary Map Container */}
       <div
         ref={containerRef}
-        className={`w-full h-full ${pinMode ? 'cursor-crosshair' : ''}`}
+        className={`w-full h-full ${pinMode || measureMode ? 'cursor-crosshair' : ''}`}
       />
+
+      {/* Active Distance / Area Measurement Bar */}
+      {(measureMode || measurePoints.length > 0) && (() => {
+        const { distanceKm, areaKm2 } = computeMeasureStats(measurePoints);
+        const distStr =
+          distanceKm >= 1
+            ? `${distanceKm.toFixed(2)} km`
+            : `${Math.round(distanceKm * 1000)} m`;
+        return (
+          <div className="absolute top-2.5 left-1/2 -translate-x-1/2 z-30 bg-[#11161d] border border-[#e59a24] rounded-[2px] px-3 h-[36px] shadow-[0_1px_6px_rgba(0,0,0,0.6)] flex items-center gap-2.5 text-[11.5px] max-w-[92vw]">
+            <Ruler className="w-3.5 h-3.5 text-[#e59a24] shrink-0" />
+            {measurePoints.length < 2 ? (
+              <span className="text-[#c5d0de] truncate">
+                {measurePoints.length === 0
+                  ? 'Click map to start measuring'
+                  : 'Click next point'}
+              </span>
+            ) : (
+              <span className="font-mono text-[#eef2f6] whitespace-nowrap">
+                {distStr}
+                {areaKm2 !== null && (
+                  <span className="text-[#9aa7b8] ml-2">
+                    Area {areaKm2 >= 1 ? `${areaKm2.toFixed(2)} km²` : `${(areaKm2 * 1e6).toFixed(0)} m²`}
+                  </span>
+                )}
+              </span>
+            )}
+            {measurePoints.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setMeasurePoints((prev) => prev.slice(0, -1))}
+                className="text-[11px] text-[#9aa7b8] hover:text-[#eef2f6] cursor-pointer"
+              >
+                Undo
+              </button>
+            )}
+            {measurePoints.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setMeasurePoints([])}
+                className="text-[11px] text-[#d9534f] hover:underline cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setMeasureMode(false);
+                setMeasurePoints([]);
+              }}
+              className="text-[#8c9aad] hover:text-[#eef2f6] cursor-pointer"
+              aria-label="Exit measure tool"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        );
+      })()}
 
       {/* Secondary Synchronized Map for Compare (Split or Opacity) */}
       {swipeEnabled && (
@@ -2617,7 +2835,10 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
             <button
               type="button"
-              onClick={() => setPinMode((v) => !v)}
+              onClick={() => {
+                setMeasureMode(false);
+                setPinMode((v) => !v);
+              }}
               disabled={!activeScene}
               title={
                 pinMode
@@ -2634,6 +2855,33 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               <MapPin className="w-4 h-4" />
               <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
                 {pinMode ? 'Exit Pin Mode' : 'Drop Temperature POI Pin'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPinMode(false);
+                setMeasureMode((v) => {
+                  if (v) setMeasurePoints([]);
+                  return !v;
+                });
+              }}
+              title={
+                measureMode
+                  ? 'Exit Distance / Area Measure'
+                  : 'Measure Distance / Area'
+              }
+              aria-label="Measure Tool"
+              className={`group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
+                measureMode || measurePoints.length > 0
+                  ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
+                  : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
+              }`}
+            >
+              <Ruler className="w-4 h-4" />
+              <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+                {measureMode ? 'Exit Measure Tool' : 'Measure Distance & Area'}
               </span>
             </button>
 
@@ -2808,8 +3056,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
       {/* Bottom-Right Decluttered HUD: Slim Colorbar + On-Demand Pixel Readout (no permanent empty card) */}
       <div className="absolute bottom-7 right-12 sm:bottom-3 sm:right-14 z-20 flex flex-col items-end gap-1.5 pointer-events-none pb-[env(safe-area-inset-bottom)]">
-        {/* Compact Pixel Readout — only visible when hovering/tapping a valid pixel */}
-        {cursorReadout && (
+        {/* Compact Pixel Readout (inside scene) or Continuous Map Cursor Coordinates (anywhere on globe) */}
+        {cursorReadout ? (
           <div className="pointer-events-auto bg-[#11161d]/95 border border-[#283240] rounded-[2px] px-2.5 py-1.5 shadow-[0_1px_4px_rgba(0,0,0,0.45)] w-[180px] sm:w-[252px] font-mono text-[11px]">
             <div className="flex items-center justify-between gap-2">
               {cursorReadout.tempC !== null ? (
@@ -2842,7 +3090,14 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               <span>DN {cursorReadout.rawDn}</span>
             </div>
           </div>
-        )}
+        ) : hoverCoords ? (
+          <div className="hidden sm:flex pointer-events-none bg-[#11161d]/90 border border-[#283240] rounded-[2px] px-2.5 py-1 shadow-[0_1px_4px_rgba(0,0,0,0.45)] w-[252px] items-center justify-between font-mono text-[10.5px] text-[#9aa7b8]">
+            <span>
+              {hoverCoords.lat.toFixed(4)}°, {hoverCoords.lng.toFixed(4)}°
+            </span>
+            <span className="text-[#667589]">Z{hoverCoords.zoom.toFixed(1)}</span>
+          </div>
+        ) : null}
 
         {rendered &&
           (presetMeta.isSingleBand || preset === 'swir-thermal-fusion' || preset === 'custom-math') && (
