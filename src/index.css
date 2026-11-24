@@ -67,22 +67,39 @@
 
 /* MapLibre controls: crisp Copernicus-style square instrument tiles */
 .maplibregl-ctrl-attrib {
-  background-color: rgba(12, 16, 22, 0.88) !important;
+  background-color: rgba(12, 16, 22, 0.9) !important;
   color: #8c9aad !important;
   font-size: 10.5px !important;
   border-radius: 2px !important;
-  padding: 2px 6px !important;
   border: 1px solid #252f3d !important;
+  padding: 2px 8px !important;
+  line-height: 18px !important;
+}
+.maplibregl-ctrl-attrib.maplibregl-compact {
+  min-height: 24px !important;
+  padding: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+}
+.maplibregl-ctrl-attrib.maplibregl-compact-show {
+  padding: 2px 8px 2px 2px !important;
+}
+.maplibregl-ctrl-attrib.maplibregl-compact .maplibregl-ctrl-attrib-button {
+  position: static !important;
+  flex-shrink: 0 !important;
+  width: 24px !important;
+  height: 24px !important;
+  background-color: transparent !important;
+  filter: invert(0.85);
+}
+.maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-inner {
+  padding-left: 4px !important;
 }
 .maplibregl-ctrl-attrib a {
   color: #b7c4d4 !important;
 }
 .maplibregl-ctrl-attrib a:hover {
   color: #e59a24 !important;
-}
-.maplibregl-ctrl-attrib-button {
-  background-color: transparent !important;
-  filter: invert(0.85);
 }
 
 .maplibregl-ctrl-scale {

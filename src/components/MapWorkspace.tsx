@@ -20,6 +20,8 @@ import type {
   CompareMode,
   CompareRenderedTile,
   CursorReadout,
+  CustomOverlayLayer,
+  CustomOverlayType,
   DaytimeCompositeInfo,
   EsriBasemapId,
   FootprintDisplayMode,
@@ -112,6 +114,79 @@ interface MapWorkspaceProps {
   onAddMarker: (marker: PinnedMarker) => void;
   onRemoveMarker: (id: string) => void;
   onClearMarkers: () => void;
+  // External WMS / WMTS / XYZ Overlays (Copernicus Browser parity)
+  customOverlays?: CustomOverlayLayer[];
+  onAddCustomOverlay?: (overlay: CustomOverlayLayer) => void;
+  onUpdateCustomOverlay?: (id: string, patch: Partial<CustomOverlayLayer>) => void;
+  onRemoveCustomOverlay?: (id: string) => void;
+}
+
+function buildCustomOverlayTileUrl(overlay: CustomOverlayLayer): string {
+  const raw = overlay.url.trim();
+  if (overlay.type === 'wmts' || raw.includes('{bbox-epsg-3857}')) {
+    return raw;
+  }
+  const sep = raw.includes('?') ? '&' : '?';
+  const version = overlay.version ?? '1.3.0';
+  const crsParam = version === '1.1.1' ? 'SRS=EPSG:3857' : 'CRS=EPSG:3857';
+  const layersParam = encodeURIComponent((overlay.layers ?? '').trim());
+  return `${raw}${sep}SERVICE=WMS&REQUEST=GetMap&VERSION=${version}&${crsParam}&BBOX={bbox-epsg-3857}&WIDTH=256&HEIGHT=256&LAYERS=${layersParam}&STYLES=&FORMAT=image/png&TRANSPARENT=true`;
+}
+
+function syncCustomWmsOverlaysOnMap(
+  map: maplibregl.Map,
+  overlays: CustomOverlayLayer[],
+  prevIdsRef: React.MutableRefObject<string[]>
+) {
+  const nextIds = new Set(overlays.map((o) => `custom-overlay-${o.id}`));
+  for (const prevId of prevIdsRef.current) {
+    if (!nextIds.has(prevId)) {
+      if (map.getLayer(prevId)) map.removeLayer(prevId);
+      if (map.getSource(prevId)) map.removeSource(prevId);
+    }
+  }
+
+  const beforeId = map.getLayer('footprints-fill') ? 'footprints-fill' : undefined;
+  const activeIds: string[] = [];
+
+  for (const ov of overlays) {
+    const id = `custom-overlay-${ov.id}`;
+    activeIds.push(id);
+    const tileUrl = buildCustomOverlayTileUrl(ov);
+
+    if (!map.getSource(id)) {
+      try {
+        map.addSource(id, {
+          type: 'raster',
+          tiles: [tileUrl],
+          tileSize: 256,
+        });
+      } catch {
+        continue;
+      }
+    }
+    if (!map.getLayer(id)) {
+      try {
+        map.addLayer(
+          {
+            id,
+            type: 'raster',
+            source: id,
+            paint: {
+              'raster-opacity': ov.visible ? ov.opacity : 0,
+            },
+          },
+          beforeId
+        );
+      } catch {
+        continue;
+      }
+    } else {
+      map.setPaintProperty(id, 'raster-opacity', ov.visible ? ov.opacity : 0);
+    }
+  }
+
+  prevIdsRef.current = activeIds;
 }
 
 const BASEMAP_SWATCHES: Record<EsriBasemapId, string> = {
@@ -422,6 +497,10 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   onAddMarker,
   onRemoveMarker,
   onClearMarkers,
+  customOverlays = [],
+  onAddCustomOverlay,
+  onUpdateCustomOverlay,
+  onRemoveCustomOverlay,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -485,6 +564,16 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     }
   }, [isLoading, loadingProgress]);
   const [placeOpen, setPlaceOpen] = useState(false);
+  const [wmsOpen, setWmsOpen] = useState(false);
+  const [wmsType, setWmsType] = useState<CustomOverlayType>('wms');
+  const [wmsName, setWmsName] = useState('');
+  const [wmsUrl, setWmsUrl] = useState('');
+  const [wmsLayers, setWmsLayers] = useState('');
+  const [wmsVersion, setWmsVersion] = useState<'1.3.0' | '1.1.1'>('1.3.0');
+  const [wmsCapsLayers, setWmsCapsLayers] = useState<string[]>([]);
+  const [wmsCapsLoading, setWmsCapsLoading] = useState(false);
+  const [wmsError, setWmsError] = useState<string | null>(null);
+  const customOverlayIdsRef = useRef<string[]>([]);
   const [placeQuery, setPlaceQuery] = useState('');
   const [placeResults, setPlaceResults] = useState<GeocodeResult[]>([]);
   const [placeSearching, setPlaceSearching] = useState(false);
@@ -530,6 +619,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     onAddMarker,
     onMapBoundsChanged,
     onMapCameraChange,
+    customOverlays,
   });
   latestPropsRef.current = {
     activeScene,
@@ -557,6 +647,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     onAddMarker,
     onMapBoundsChanged,
     onMapCameraChange,
+    customOverlays,
   };
 
   const markerInstancesRef = useRef<maplibregl.Marker[]>([]);
@@ -943,7 +1034,13 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       }
 
       lastActiveSceneIdRef.current = null;
+      customOverlayIdsRef.current = [];
       applyPrimaryRaster(map);
+      syncCustomWmsOverlaysOnMap(
+        map,
+        latestPropsRef.current.customOverlays ?? [],
+        customOverlayIdsRef
+      );
       syncOverlayLabels(
         map,
         latestPropsRef.current.showLabelsOverlay,
@@ -1184,6 +1281,84 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       duration: 950,
     });
   }, [viewTarget]);
+
+  // Sync External WMS / WMTS / XYZ Overlays on Primary Map
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapLoadedRef.current) return;
+    syncCustomWmsOverlaysOnMap(map, customOverlays, customOverlayIdsRef);
+  }, [customOverlays, basemap]);
+
+  const handleFetchWmsCapabilities = async () => {
+    const raw = wmsUrl.trim();
+    if (!raw) return;
+    setWmsCapsLoading(true);
+    setWmsError(null);
+    setWmsCapsLayers([]);
+    try {
+      const base = raw.split('?')[0];
+      const capUrl = `${base}?SERVICE=WMS&REQUEST=GetCapabilities`;
+      const res = await fetch(capUrl);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const xmlText = await res.text();
+      const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
+      const names = Array.from(doc.querySelectorAll('Layer > Name'))
+        .map((n) => n.textContent?.trim() ?? '')
+        .filter(Boolean);
+      const unique = Array.from(new Set(names)).slice(0, 60);
+      if (unique.length === 0) {
+        setWmsError('No queryable WMS layers found in GetCapabilities XML.');
+      } else {
+        setWmsCapsLayers(unique);
+        if (!wmsLayers.trim()) setWmsLayers(unique[0]);
+      }
+    } catch {
+      setWmsError('Could not fetch GetCapabilities (CORS or network). Enter layer name manually.');
+    } finally {
+      setWmsCapsLoading(false);
+    }
+  };
+
+  const handleAddWmsSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanUrl = wmsUrl.trim();
+    if (!cleanUrl) {
+      setWmsError('Enter a WMS endpoint or WMTS/XYZ tile URL.');
+      return;
+    }
+    if (wmsType === 'wms' && !wmsLayers.trim() && !cleanUrl.includes('{bbox-epsg-3857}')) {
+      setWmsError('Enter a WMS layer name (e.g. from GetCapabilities).');
+      return;
+    }
+    let derivedName = wmsName.trim();
+    if (!derivedName) {
+      if (wmsLayers.trim()) {
+        derivedName = wmsLayers.trim().split(',')[0];
+      } else {
+        try {
+          derivedName = new URL(cleanUrl.replace(/\{[^}]+\}/g, '0')).hostname;
+        } catch {
+          derivedName = 'Custom Overlay';
+        }
+      }
+    }
+    onAddCustomOverlay?.({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: derivedName,
+      type: wmsType,
+      url: cleanUrl,
+      layers: wmsType === 'wms' ? wmsLayers.trim() : undefined,
+      version: wmsType === 'wms' ? wmsVersion : undefined,
+      visible: true,
+      opacity: 0.85,
+    });
+    setWmsName('');
+    setWmsUrl('');
+    setWmsLayers('');
+    setWmsCapsLayers([]);
+    setWmsError(null);
+    setWmsOpen(false);
+  };
 
   // Sync STAC Footprints GeoJSON according to footprintMode
   useEffect(() => {
@@ -1652,12 +1827,12 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   const comparePresetMeta = VISUALIZATION_PRESETS[comparePreset];
 
   const rightCurtainLabel = (() => {
-    if (juxtaposeMode === 'esri-day-satellite') return 'DAY • Esri World Imagery';
+    if (juxtaposeMode === 'esri-day-satellite') return 'DAY — Esri World Imagery';
     if (juxtaposeMode === 'dual-night-spectral') {
-      return `NIGHT • ${comparePresetMeta.shortLabel}`;
+      return `NIGHT — ${comparePresetMeta.shortLabel}`;
     }
-    if (findingDaytime) return 'DAY • Matching Nearest L8/9…';
-    if (compareLoading) return 'DAY • Streaming COGs…';
+    if (findingDaytime) return 'DAY — Matching Nearest L8/9…';
+    if (compareLoading) return 'DAY — Streaming COGs…';
     if (
       compareCompositeInfo &&
       compareCompositeInfo.tiles.length > 1 &&
@@ -1674,11 +1849,11 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           : d0.slice(0, 5) === d1.slice(0, 5)
             ? `${d0}..${d1.slice(5)}`
             : `${d0}..${d1}`;
-      return `DAY • ${compareRenderedTiles.length}-Tile Mosaic (${span})`;
+      return `DAY — ${compareRenderedTiles.length}-Tile Mosaic (${span})`;
     }
     return compareScene
-      ? `DAY • ${compareScene.properties.datetime.slice(0, 10)}`
-      : 'DAY • Nearest L8/9 Pass';
+      ? `DAY — ${compareScene.properties.datetime.slice(0, 10)}`
+      : 'DAY — Nearest L8/9 Pass';
   })();
 
   return (
@@ -1910,14 +2085,17 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               setPlaceOpen(false);
             }}
             aria-label="Layers"
-            title="Map Layers, Labels & Basemap"
-            className={`h-[36px] w-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer shrink-0 ${
+            title="Map Layers, Basemap & WMS/WMTS"
+            className={`group relative h-[36px] w-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer shrink-0 ${
               layersOpen
                 ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
                 : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
             }`}
           >
             <Layers className="w-4 h-4" />
+            <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute top-[calc(100%+6px)] right-0 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+              Map Layers &amp; Basemap
+            </span>
           </button>
 
           {/* Top-Right Corner Square i Tutorial Button */}
@@ -1925,10 +2103,13 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             type="button"
             onClick={onOpenTutorial}
             aria-label="Tutorial & Guide"
-            title="How to use NightSight (Guide)"
-            className="h-[36px] w-[36px] flex items-center justify-center rounded-[2px] bg-[#11161d] border border-[#283240] hover:bg-[#1f2937] hover:border-[#364457] text-[#d6dce6] hover:text-[#eef2f6] shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer shrink-0"
+            title="Tutorial & Guide"
+            className="group relative h-[36px] w-[36px] flex items-center justify-center rounded-[2px] bg-[#11161d] border border-[#283240] hover:bg-[#1f2937] hover:border-[#364457] text-[#d6dce6] hover:text-[#eef2f6] shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer shrink-0"
           >
             <Info className="w-4 h-4" />
+            <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute top-[calc(100%+6px)] right-0 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+              Tutorial &amp; Guide
+            </span>
           </button>
         </div>
 
@@ -2126,6 +2307,200 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                 })}
               </div>
             </div>
+
+            {/* External Overlays: WMS / WMTS / XYZ (Copernicus Browser parity) */}
+            <div className="p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#8c9aad]">
+                  WMS / WMTS Overlays
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWmsOpen((v) => !v);
+                    setWmsError(null);
+                  }}
+                  className="text-[11px] font-medium text-[#e59a24] hover:text-[#f0a830] cursor-pointer"
+                >
+                  {wmsOpen ? 'Cancel' : '+ Add Layer'}
+                </button>
+              </div>
+
+              {wmsOpen && (
+                <form
+                  onSubmit={handleAddWmsSubmit}
+                  className="space-y-2 p-2.5 bg-[#0c1016] border border-[#252f3d] rounded-[2px]"
+                >
+                  <div className="grid grid-cols-2 border border-[#252f3d] bg-[#11161d] text-[11px] font-medium">
+                    <button
+                      type="button"
+                      onClick={() => setWmsType('wms')}
+                      className={`py-1 transition-colors cursor-pointer ${
+                        wmsType === 'wms'
+                          ? 'bg-[#e59a24]/15 text-[#e59a24] border-b border-[#e59a24]'
+                          : 'text-[#8c9aad] hover:text-[#eef2f6]'
+                      }`}
+                    >
+                      WMS
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWmsType('wmts')}
+                      className={`py-1 transition-colors cursor-pointer ${
+                        wmsType === 'wmts'
+                          ? 'bg-[#e59a24]/15 text-[#e59a24] border-b border-[#e59a24]'
+                          : 'text-[#8c9aad] hover:text-[#eef2f6]'
+                      }`}
+                    >
+                      WMTS / XYZ
+                    </button>
+                  </div>
+
+                  <input
+                    type="text"
+                    value={wmsName}
+                    onChange={(e) => setWmsName(e.target.value)}
+                    placeholder="Layer label (optional)"
+                    className="w-full bg-[#11161d] border border-[#283240] rounded-[2px] px-2 py-1 text-[11px] text-[#eef2f6] placeholder:text-[#667589] focus:outline-none focus:border-[#e59a24]"
+                  />
+
+                  <div className="flex gap-1">
+                    <input
+                      type="text"
+                      value={wmsUrl}
+                      onChange={(e) => setWmsUrl(e.target.value)}
+                      placeholder={
+                        wmsType === 'wms'
+                          ? 'https://…/wms'
+                          : 'https://…/{z}/{x}/{y}.png'
+                      }
+                      className="flex-1 min-w-0 bg-[#11161d] border border-[#283240] rounded-[2px] px-2 py-1 text-[11px] font-mono text-[#eef2f6] placeholder:text-[#667589] focus:outline-none focus:border-[#e59a24]"
+                    />
+                    {wmsType === 'wms' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleFetchWmsCapabilities()}
+                        disabled={wmsCapsLoading || !wmsUrl.trim()}
+                        title="Query WMS GetCapabilities for layer names"
+                        className="px-2 py-1 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] border border-[#2b3646] text-[10.5px] font-medium text-[#d6dce6] disabled:opacity-40 cursor-pointer shrink-0"
+                      >
+                        {wmsCapsLoading ? '…' : 'Fetch'}
+                      </button>
+                    )}
+                  </div>
+
+                  {wmsType === 'wms' && (
+                    <div className="space-y-1.5">
+                      {wmsCapsLayers.length > 0 ? (
+                        <select
+                          value={wmsLayers}
+                          onChange={(e) => setWmsLayers(e.target.value)}
+                          className="w-full bg-[#11161d] border border-[#283240] rounded-[2px] px-2 py-1 text-[11px] font-mono text-[#eef2f6] focus:outline-none focus:border-[#e59a24]"
+                        >
+                          {wmsCapsLayers.map((name) => (
+                            <option key={name} value={name}>
+                              {name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          value={wmsLayers}
+                          onChange={(e) => setWmsLayers(e.target.value)}
+                          placeholder="WMS LAYERS name (e.g. MODIS_Terra_Thermal)"
+                          className="w-full bg-[#11161d] border border-[#283240] rounded-[2px] px-2 py-1 text-[11px] font-mono text-[#eef2f6] placeholder:text-[#667589] focus:outline-none focus:border-[#e59a24]"
+                        />
+                      )}
+                      <div className="flex items-center justify-between text-[10.5px] text-[#8c9aad]">
+                        <span>WMS Version</span>
+                        <select
+                          value={wmsVersion}
+                          onChange={(e) => setWmsVersion(e.target.value as '1.3.0' | '1.1.1')}
+                          className="bg-[#11161d] border border-[#283240] rounded-[2px] px-1.5 py-0.5 text-[10.5px] font-mono text-[#eef2f6]"
+                        >
+                          <option value="1.3.0">1.3.0 (CRS)</option>
+                          <option value="1.1.1">1.1.1 (SRS)</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
+
+                  {wmsError && (
+                    <p className="text-[10.5px] text-[#d9534f] leading-snug">{wmsError}</p>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="w-full py-1.5 rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] text-[11.5px] font-semibold text-[#0a0d12] cursor-pointer"
+                  >
+                    Add Overlay to Map
+                  </button>
+                </form>
+              )}
+
+              {customOverlays.length === 0 && !wmsOpen ? (
+                <p className="text-[11px] text-[#667589]">
+                  Add external OGC WMS or WMTS/XYZ tile services.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {customOverlays.map((ov) => (
+                    <div
+                      key={ov.id}
+                      className="p-2 bg-[#0c1016] border border-[#252f3d] rounded-[2px] space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="flex items-center gap-1.5 min-w-0 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={ov.visible}
+                            onChange={(e) =>
+                              onUpdateCustomOverlay?.(ov.id, { visible: e.target.checked })
+                            }
+                            className="accent-[#e59a24] cursor-pointer shrink-0"
+                          />
+                          <span className="text-[11.5px] font-medium text-[#eef2f6] truncate">
+                            {ov.name}
+                          </span>
+                        </label>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[9.5px] font-mono uppercase text-[#8c9aad]">
+                            {ov.type}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onRemoveCustomOverlay?.(ov.id)}
+                            aria-label={`Remove ${ov.name}`}
+                            className="text-[#667589] hover:text-[#d9534f] cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 pl-5">
+                        <span className="text-[10px] text-[#8c9aad]">Opacity</span>
+                        <input
+                          type="range"
+                          min={0.05}
+                          max={1}
+                          step={0.05}
+                          value={ov.opacity}
+                          disabled={!ov.visible}
+                          onChange={(e) =>
+                            onUpdateCustomOverlay?.(ov.id, { opacity: Number(e.target.value) })
+                          }
+                          className="flex-1 accent-[#e59a24] cursor-pointer disabled:opacity-40"
+                        />
+                        <span className="text-[10px] font-mono text-[#9aa7b8] w-7 text-right">
+                          {Math.round(ov.opacity * 100)}%
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -2174,13 +2549,16 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                     : 'Draw Area of Interest (AOI)'
               }
               aria-label="AOI Tool"
-              className={`w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
+              className={`group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
                 drawingAoi || aoiBbox
                   ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
                   : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
               }`}
             >
               <Crop className="w-4 h-4" />
+              <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+                {aoiBbox ? 'Clear Area of Interest' : drawingAoi ? 'Cancel AOI Drawing' : 'Draw Area of Interest (AOI)'}
+              </span>
             </button>
 
             <button
@@ -2193,13 +2571,16 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                   : 'Drop Temperature POI Pin on Map'
               }
               aria-label="POI Thermal Pin Tool"
-              className={`w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer disabled:opacity-35 ${
+              className={`group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer disabled:opacity-35 ${
                 pinMode
                   ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
                   : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
               }`}
             >
               <MapPin className="w-4 h-4" />
+              <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+                {pinMode ? 'Exit Pin Mode' : 'Drop Temperature POI Pin'}
+              </span>
             </button>
 
             <button
@@ -2211,7 +2592,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                   : 'Show Landsat Nighttime Layer'
               }
               aria-label={showImageryLayer ? 'Hide Imagery Layer' : 'Show Imagery Layer'}
-              className={`w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
+              className={`group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
                 showImageryLayer
                   ? 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
                   : 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
@@ -2222,6 +2603,9 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               ) : (
                 <EyeOff className="w-4 h-4" />
               )}
+              <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+                {showImageryLayer ? 'Hide Imagery Layer (Space: Peek)' : 'Show Imagery Layer'}
+              </span>
             </button>
 
             <button
@@ -2230,9 +2614,12 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               disabled={!activeScene}
               title="Fit active scene to viewport"
               aria-label="Fit Scene"
-              className="w-[36px] h-[36px] flex items-center justify-center rounded-[2px] bg-[#11161d] border border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6] disabled:opacity-35 shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer"
+              className="group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] bg-[#11161d] border border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6] disabled:opacity-35 shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer"
             >
               <Maximize2 className="w-4 h-4" />
+              <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+                Fit Active Scene
+              </span>
             </button>
 
             <button
@@ -2240,13 +2627,16 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               onClick={onToggleHistogram}
               title="Toggle Distribution Histogram"
               aria-label="Histogram Tool"
-              className={`w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
+              className={`group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
                 histogramOpen
                   ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
                   : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
               }`}
             >
               <BarChart2 className="w-4 h-4" />
+              <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+                Distribution Histogram
+              </span>
             </button>
 
             <button
@@ -2255,9 +2645,12 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               disabled={!rendered}
               title="Download / Export Imagery & Script"
               aria-label="Download Imagery"
-              className="w-[36px] h-[36px] flex items-center justify-center rounded-[2px] bg-[#11161d] border border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6] disabled:opacity-35 shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer"
+              className="group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] bg-[#11161d] border border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6] disabled:opacity-35 shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer"
             >
               <Download className="w-4 h-4" />
+              <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+                Download / Export
+              </span>
             </button>
 
             <button
@@ -2269,13 +2662,16 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                   : 'Standard Fast Streaming (click for HD resolution)'
               }
               aria-label="Toggle HD Resolution"
-              className={`w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border text-[11px] font-mono font-semibold shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
+              className={`group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border text-[11px] font-mono font-semibold shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
                 hdMode
                   ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
                   : 'bg-[#11161d] border-[#283240] text-[#9aa7b8] hover:bg-[#1f2937] hover:text-[#eef2f6]'
               }`}
             >
               HD
+              <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] font-sans text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+                {hdMode ? 'HD Resolution Active' : 'Switch to HD Resolution'}
+              </span>
             </button>
           </div>
         </div>

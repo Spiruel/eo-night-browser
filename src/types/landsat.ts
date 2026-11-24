@@ -291,3 +291,16 @@ export interface CompareQueueItem {
   zoom?: number;
   thumbnailUrl?: string;
 }
+
+export type CustomOverlayType = 'wms' | 'wmts';
+
+export interface CustomOverlayLayer {
+  id: string;
+  name: string;
+  type: CustomOverlayType;
+  url: string;
+  layers?: string;
+  version?: '1.3.0' | '1.1.1';
+  visible: boolean;
+  opacity: number;
+}

@@ -21,7 +21,7 @@ export const ESRI_BASEMAPS: Record<EsriBasemapId, EsriBasemapConfig> = {
       'Pitch-black OpenStreetMap vector roads, rivers, and place labels optimised for transparent SWIR fire/strike overlays',
     baseTileUrl: '',
     vectorStyleUrl: 'https://tiles.openfreemap.org/styles/dark',
-    attribution: '© OpenStreetMap contributors • OpenFreeMap',
+    attribution: '© OpenStreetMap contributors, OpenFreeMap',
     maxZoom: 19,
   },
   'world-imagery': {

@@ -185,11 +185,13 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
                       </button>
                     )}
                   </div>
-                  <div className="text-[11px] text-[#8c9aad] truncate mt-0.5">
-                    {subtitle ? `${subtitle} · ` : ''}
-                    <span className="text-[#d6dce6]">
-                      {presetMeta?.shortLabel ?? presetMeta?.label ?? preset}
-                    </span>
+                  {subtitle && (
+                    <div className="text-[11px] text-[#8c9aad] truncate mt-0.5">
+                      {subtitle}
+                    </div>
+                  )}
+                  <div className="text-[10.5px] text-[#c5d0de] truncate">
+                    {presetMeta?.shortLabel ?? presetMeta?.label ?? preset}
                   </div>
                 </div>
               )}

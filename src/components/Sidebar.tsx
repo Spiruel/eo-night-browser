@@ -190,6 +190,9 @@ interface SidebarProps {
   onRenamePin: (id: string, title: string) => void;
   onClearPins: () => void;
   onCopyShareLink: () => Promise<boolean> | void;
+  onOpenAbout?: () => void;
+  onOpenFeedback?: () => void;
+  onGoHome?: () => void;
 }
 
 const MONTH_LABELS = [
@@ -342,6 +345,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onRenamePin,
   onClearPins,
   onCopyShareLink,
+  onOpenAbout,
+  onOpenFeedback,
+  onGoHome,
 }) => {
   const [pinSavedFlash, setPinSavedFlash] = useState(false);
   const [shareCopiedFlash, setShareCopiedFlash] = useState(false);
@@ -523,14 +529,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
     >
       {/* Architectural Left-Sidebar Brand Header */}
       <div className="px-3.5 h-[52px] bg-[#0c1016] border-b border-[#252f3d] flex items-center justify-between gap-2 shrink-0">
-        <div className="min-w-0">
-          <div className="text-[14px] font-bold tracking-[0.1em] text-[#eef2f6] leading-none">
+        <button
+          type="button"
+          onClick={onGoHome}
+          title="Return to Home"
+          className="min-w-0 text-left group cursor-pointer focus:outline-none"
+        >
+          <div className="text-[14px] font-bold tracking-[0.1em] text-[#eef2f6] group-hover:text-[#e59a24] transition-colors leading-none">
             NIGHTSIGHT
           </div>
           <div className="text-[10.5px] text-[#8c9aad] truncate mt-1 leading-none">
             Landsat Nighttime Scene Browser
           </div>
-        </div>
+        </button>
 
         <div className="flex items-center gap-2 shrink-0">
           {loadingStatus && (
@@ -1674,11 +1685,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           {activeScene.properties.datetime.slice(0, 10)}
                         </div>
                         <div className="text-[10px] font-mono text-slate-400">
-                          {activeScene.properties.datetime.slice(11, 16)} UTC • WRS{' '}
+                          {activeScene.properties.datetime.slice(11, 16)} UTC, WRS{' '}
                           {activeScene.properties['landsat:wrs_path']}/
                           {activeScene.properties['landsat:wrs_row']}
                           {timelinePosition && timelinePosition.total > 1
-                            ? ` • ${timelinePosition.current}/${timelinePosition.total} passes`
+                            ? `, ${timelinePosition.current}/${timelinePosition.total} passes`
                             : ''}
                         </div>
                       </div>
@@ -1777,7 +1788,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 {tile.scene.properties['landsat:wrs_row']}
                               </span>
                               <span className="text-slate-400 shrink-0">
-                                {tile.scene.properties.datetime.slice(0, 10)} •{' '}
+                                {tile.scene.properties.datetime.slice(0, 10)},{' '}
                                 {tile.scene.properties.platform === 'LANDSAT_9' ? 'L9' : 'L8'}
                               </span>
                             </div>
@@ -2240,7 +2251,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                   {meta.label}
                                 </div>
                                 <div className="text-[10px] font-mono text-slate-400">
-                                  {meta.bands.join(' • ')}
+                                  {meta.bands.join(', ')}
                                 </div>
                               </div>
                               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#0a0d12] text-slate-300 shrink-0">
@@ -2616,10 +2627,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                   <span className="text-[#e59a24]">
                                     #{idx + 1}
                                   </span>{' '}
-                                  {wrs} • {dt} ({deltaStr})
+                                  {wrs}, {dt} ({deltaStr})
                                 </span>
                                 <span className="shrink-0 text-slate-400">
-                                  {ccStr} • {sat} • {epsg}
+                                  {ccStr}, {sat}, {epsg}
                                 </span>
                               </div>
                             );
@@ -2662,7 +2673,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             return (
                               <option key={c.id} value={c.id}>
                                 {c.properties.datetime.slice(0, 10)}
-                                {deltaStr} • {wrs} • {ccStr} • {sat}
+                                {deltaStr}, {wrs}, {ccStr}, {sat}
                               </option>
                             );
                           })}
@@ -2990,10 +3001,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
-      {/* Institutional Grounded Footer (Copernicus Browser pattern) */}
-      <div className="px-3.5 py-2 bg-[#0c1016] border-t border-[#252f3d] flex items-center justify-between text-[10.5px] text-[#667589] shrink-0">
-        <span className="font-mono">USGS Landsat C2 L1 · STAC / COG</span>
-        <span className="font-mono text-[#8c9aad]">v2.0</span>
+      {/* Institutional Grounded Footer (Copernicus Browser pattern: attribution + About / Feedback) */}
+      <div className="px-3.5 py-2 bg-[#0c1016] border-t border-[#252f3d] flex items-center justify-between text-[11px] text-[#667589] shrink-0">
+        <span className="font-mono text-[10.5px]">USGS Landsat C2 L1</span>
+        <div className="flex items-center gap-3">
+          {onOpenAbout && (
+            <button
+              type="button"
+              onClick={onOpenAbout}
+              className="text-[#8c9aad] hover:text-[#eef2f6] transition-colors cursor-pointer"
+            >
+              About
+            </button>
+          )}
+          {onOpenFeedback && (
+            <button
+              type="button"
+              onClick={onOpenFeedback}
+              className="text-[#8c9aad] hover:text-[#e59a24] transition-colors cursor-pointer"
+            >
+              Feedback
+            </button>
+          )}
+        </div>
       </div>
     </aside>
   );

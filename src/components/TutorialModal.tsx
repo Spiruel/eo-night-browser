@@ -1,119 +1,139 @@
 import React, { useEffect, useState } from 'react';
-import {
-  ArrowLeftRight,
-  ChevronLeft,
-  ChevronRight,
-  Compass,
-  Crosshair,
-  Info,
-  Layers,
-  Share2,
-  Sparkles,
-  X,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 interface TutorialModalProps {
   open: boolean;
   onClose: () => void;
+  onDontShowAgain: () => void;
+  onRemindLater: () => void;
+  onOpenFeedback?: () => void;
 }
 
-interface TutorialStep {
+interface TutorialSlide {
+  id: string;
   title: string;
-  subtitle: string;
-  icon: React.ElementType;
-  summary: string;
-  bullets: string[];
-  tip: string;
+  paragraphs: string[];
+  linkLabel?: string;
+  action?: 'feedback';
 }
 
-const TUTORIAL_STEPS: TutorialStep[] = [
+const TUTORIAL_SLIDES: TutorialSlide[] = [
   {
-    title: 'Map Navigation & Go to Place',
-    subtitle: 'Move anywhere across the Landsat archive',
-    icon: Compass,
-    summary:
-      'Explore nighttime acquisitions globally using the top-right Go to Place search bar and bottom-right + / − zoom buttons.',
-    bullets: [
-      'Type any city, volcano, airport, or "lat, lon" pair into Go to Place (top-right) to jump straight there.',
-      'Use Search current view in the sidebar (or the prompt after panning) to query Landsat Collection 2 Level-1 nighttime scenes.',
-      'Hold Spacebar on desktop (or use the eye toggle on the right tool rail) to momentarily reveal the basemap underneath the thermal or SWIR imagery.',
+    id: 'about',
+    title: 'Welcome to NightSight',
+    paragraphs: [
+      'NightSight is a zero-login nighttime Earth Observation browser for the USGS Landsat 8 and Landsat 9 Collection 2 Level-1 archive. It streams calibrated thermal infrared (TIRS 10.9 µm / 12.0 µm) and shortwave infrared (SWIR 2.2 µm) Cloud-Optimised GeoTIFFs directly in the browser.',
+      'All scenes are reprojected from native UTM into Web Mercator for sub-pixel alignment against daytime optical imagery and base maps. Use the arrows below to walk through each tool, or open this guide anytime from the top-right info button.',
     ],
-    tip: 'On phones, tap the top-left menu button to open the drawer and tap any pixel directly on the map to read values.',
+    linkLabel: 'Send Feedback or Report an Issue',
+    action: 'feedback',
   },
   {
-    title: 'Highlights & STAC Search',
-    subtitle: 'Zero-login access to USGS Collection 2 Level-1',
-    icon: Sparkles,
-    summary:
-      'Browse curated nighttime thermal/SWIR events or run custom spatiotemporal searches across Landsat 8 and Landsat 9 passes.',
-    bullets: [
-      'Select a Highlight under Search → Highlights (wildfires, conflict strikes, volcanic eruptions, urban heat, gas flares) to load it cleanly.',
-      'Switch to Search → STAC Search to filter by date range, orbit mode (night-only, twilight, daytime), cloud cover, or WRS-2 Path/Row.',
-      'Every scene streams calibrated Cloud-Optimised GeoTIFF overviews directly through USGS STAC without requiring an M2M account.',
+    id: 'visualise',
+    title: 'Visualise',
+    paragraphs: [
+      'The Visualise tab controls how the active Landsat pass is rendered on the map. Switch between Date: Single to step through individual nighttime acquisitions one pass at a time, or Date: Mosaic to composite up to four overlapping passes across a From / To date range.',
+      'Open Effects & Calibration to switch scientific colourmaps, adjust minimum and maximum brightness temperature (°C) or DN stretch bounds, tune gamma and opacity, toggle Catmull-Rom bicubic vs nearest-neighbour resampling, or apply an anomaly temperature threshold mask.',
     ],
-    tip: 'Click Fit Scene on the right-edge tool rail at any time to frame the entire active Landsat swath.',
   },
   {
-    title: 'Visualise: Date: Single vs Date: Mosaic',
-    subtitle: 'Step single passes or composite multi-pass windows',
-    icon: Layers,
-    summary:
-      'Like Copernicus Browser, Visualise lets you inspect an exact acquisition or stitch multiple overlapping passes together.',
-    bullets: [
-      'Date: Single steps one acquisition at a time (< YYYY-MM-DD >) using calibrated Planck Brightness Temperature (B10/B11), SWIR B7 Hotspots, or Fusion.',
-      'Date: Mosaic switches to a From / To date window and composites up to 4 overlapping Landsat passes across neighbouring tracks.',
-      'Open Effects & Calibration to adjust colourmaps, min/max stretch (°C / DN), gamma, and highlight temperature threshold masks.',
+    id: 'layers',
+    title: 'Layers',
+    paragraphs: [
+      'Choose from calibrated spectral presets in the Visualise layer list: Thermal B10 and B11 Brightness Temperature (Planck-calibrated from MTL.json constants), Split-Window (B10 − B11), SWIR B7 Hotspots (a transparent high-temperature fire and flare overlay), SWIR + Thermal Fusion, and True Colour optical.',
+      'Select Custom Band Math / RGB Script to assign any combination of Landsat bands to RGB channels or compute normalised difference indices (A − B) / (A + B) on the fly.',
     ],
-    tip: 'Use SWIR B7 Hotspots (Transparent Overlay) over Dark OSM to pinpoint active fires and strikes right onto street grids.',
   },
   {
-    title: 'Split-Screen Compare & Daytime Mosaics',
-    subtitle: 'Match ascending night swaths against daytime optical',
-    icon: ArrowLeftRight,
-    summary:
-      'Compare nighttime thermal/SWIR anomalies side-by-side (or opacity-blended) against daytime Landsat optical imagery or Esri World Imagery.',
-    bullets: [
-      'Click Compare on the active scene to automatically match and composite descending daytime Landsat 8/9 passes covering >=95% of the night swath.',
-      'Switch Comparison Source anytime between Nearest Day L8/9, Dual Spectral (same night scene, two spectral layers), and Esri Day Sat.',
-      'Drag the vertical amber curtain left/right (works via touch or mouse) or click Auto-Sweep.',
+    id: 'highlights',
+    title: 'Highlights',
+    paragraphs: [
+      'Open Search → Highlights to explore curated nighttime events across wildfires, conflict zones, active volcanoes, urban heat islands, and coastal gas flares. Filter the list by Theme at the top of the panel.',
+      'Each highlight loads with its own calibrated spectral preset, basemap, opacity, and optional split-screen comparison. Click any row to load it, click its coordinates to re-centre, or click the compare icon to queue it.',
     ],
-    tip: 'Toggle between Auto-Composite and Single Scene in the Compare panel if you only want one specific daytime date.',
   },
   {
-    title: 'Live Pixel Inspector, POIs & AOI',
-    subtitle: 'Radiometric measurements in °C, Kelvin & radiance',
-    icon: Crosshair,
-    summary:
-      'Inspect physically calibrated USGS Collection 2 radiometry directly in the browser.',
-    bullets: [
-      'Hover (desktop) or tap (mobile) anywhere on a loaded scene to inspect Brightness Temp (°C / K), TOA Radiance (Lλ), and Raw DN.',
-      'Use the right-edge tool rail to drop persistent Temperature POI Pins or drag an Area of Interest (AOI) rectangle.',
-      'Open Distribution Histogram to inspect regional pixel distributions, and toggle HD on the rail for higher-resolution COG overviews.',
+    id: 'compare',
+    title: 'Compare',
+    paragraphs: [
+      'Compare lets you inspect a nighttime pass against daytime imagery using either a draggable Split curtain or an Opacity blend slider. Choose between Nearest Day L8/9, Dual Spectral (two nighttime presets on the same pass), or Esri Day Sat.',
+      'Because ascending nighttime and descending daytime Landsat tracks cross at an angle, Auto-Composite automatically stitches adjacent daytime WRS-2 tiles from the nearest dates to cover the full nighttime swath.',
     ],
-    tip: 'Save bookmarked views to Pins in the sidebar to queue multiple events or compare dates side-by-side.',
   },
   {
-    title: 'Shareable URLs & Export',
-    subtitle: 'Live permalink sync and scientific downloads',
-    icon: Share2,
-    summary:
-      'Every camera move, scene selection, layer change, dateMode, and time window stays synchronised in the browser URL.',
-    bullets: [
-      'Copy the browser URL—or click Share—to preserve lat, lng, zoom, themeId, layerId, dateMode, fromTime, toTime, panel, and sceneId.',
-      'Click Download (right tool rail) to export 1600×1080 Annotated PNG snapshots or calibrated Float32 GeoTIFFs (cropped to your AOI if set).',
-      'Download native full-resolution USGS COGs (s3://usgs-landsat) or copy the ready-to-run Python / STAC reproduction script.',
+    id: 'pins',
+    title: 'Pins',
+    paragraphs: [
+      'Use Pin in the Visualise toolbar (or Pin Current in the Pins tab) to bookmark the current scene, spectral layer, stretch range, and camera position in your browser.',
+      'Saved pins can be renamed, re-opened in one click, or sent directly to the Compare queue with Compare all.',
     ],
-    tip: 'Opening any shared NightSight link restores the exact viewport, date mode, layer, and panel automatically.',
+  },
+  {
+    id: 'wms-wmts',
+    title: 'WMS / WMTS Overlays',
+    paragraphs: [
+      'Just like Copernicus Browser, you can overlay external OGC WMS, WMTS, or XYZ tile services directly onto the map. Open the top-right Layers popover and expand External Overlays (WMS / WMTS).',
+      'Paste a WMS endpoint URL (with a layer name, or click Fetch Layers to query GetCapabilities) or an XYZ / WMTS tile template containing {z}/{x}/{y}. Each added overlay can be toggled on or off and adjusted with its own opacity slider.',
+    ],
+  },
+  {
+    id: 'search',
+    title: 'Search',
+    paragraphs: [
+      'Click Search this area in the top-left of the map (or open Search → STAC Search) to query the live USGS Landsat STAC catalog for your current viewport or drawn Area of Interest.',
+      'Filter by satellite (Landsat 8 / 9), orbit mode (Night Only, Night + Twilight, Daytime, or All Passes), maximum sun elevation, cloud cover, date window, calendar months, collection tier, or WRS-2 Path and Row.',
+    ],
+  },
+  {
+    id: 'basemap-overlays',
+    title: 'Basemap & Overlays',
+    paragraphs: [
+      'Open the top-right Layers button to switch between Esri World Imagery, Dark OSM, and Terrain basemaps, toggle place labels above or below satellite imagery, and control whether scene outlines show Active, All, or Hidden.',
+      'Press and hold Spacebar on desktop (or use Hold: Peek inside the Layers popover) to momentarily reveal the basemap underneath the active thermal or SWIR layer.',
+    ],
+  },
+  {
+    id: 'aoi',
+    title: 'Area of Interest (AOI)',
+    paragraphs: [
+      'Click the crop icon on the right-edge tool rail to drag a rectangular Area of Interest directly on the map.',
+      'While an AOI is active, the distribution histogram computes statistics solely within your box, STAC searches restrict results to that region, and GeoTIFF exports automatically crop to the AOI extent.',
+    ],
+  },
+  {
+    id: 'download',
+    title: 'Download & Share',
+    paragraphs: [
+      'Click the download icon on the right-edge tool rail to export 1600×1080 annotated PNG snapshots, calibrated 32-bit Float GeoTIFFs in native UTM projection, lossless 16-bit raw DN GeoTIFFs, STAC GeoJSON metadata, full-resolution USGS COGs, or a reproducible Python script.',
+      'Every camera move, scene, preset, date mode, and panel state is synced live to the browser URL so you can copy and share exact views immediately.',
+    ],
   },
 ];
 
-export const TutorialModal: React.FC<TutorialModalProps> = ({ open, onClose }) => {
+export const TutorialModal: React.FC<TutorialModalProps> = ({
+  open,
+  onClose,
+  onDontShowAgain,
+  onRemindLater,
+  onOpenFeedback,
+}) => {
   const [stepIdx, setStepIdx] = useState(0);
+
+  useEffect(() => {
+    if (!open) return;
+    setStepIdx(0);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
+      if (e.key === 'ArrowRight') {
+        setStepIdx((i) => Math.min(TUTORIAL_SLIDES.length - 1, i + 1));
+      }
+      if (e.key === 'ArrowLeft') {
+        setStepIdx((i) => Math.max(0, i - 1));
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -121,14 +141,13 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({ open, onClose }) =
 
   if (!open) return null;
 
-  const step = TUTORIAL_STEPS[stepIdx];
-  const Icon = step.icon;
+  const slide = TUTORIAL_SLIDES[stepIdx];
   const isFirst = stepIdx === 0;
-  const isLast = stepIdx === TUTORIAL_STEPS.length - 1;
+  const isLast = stepIdx === TUTORIAL_SLIDES.length - 1;
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-2 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-3 sm:p-4"
       onClick={onClose}
     >
       <div
@@ -136,114 +155,97 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({ open, onClose }) =
         aria-modal="true"
         aria-label="NightSight Tutorial"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl bg-[#11161d] border border-[#2b3646] rounded-[2px] shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
+        className="w-full max-w-[580px] bg-[#11161d] border border-[#2b3646] rounded-[2px] shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
       >
-        {/* Header */}
-        <div className="px-4 sm:px-5 py-3 bg-[#0c1016] border-b border-[#252f3d] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Info className="w-4 h-4 text-[#e59a24] shrink-0" />
-            <div className="min-w-0">
-              <h2 className="text-[13.5px] font-semibold text-[#eef2f6] truncate">
-                NightSight Guide
-              </h2>
-              <p className="text-[11px] font-mono text-[#8c9aad]">
-                {stepIdx + 1} / {TUTORIAL_STEPS.length} · Landsat Nighttime Scene Browser
-              </p>
-            </div>
-          </div>
+        {/* Top Close Row */}
+        <div className="px-5 pt-4 pb-2 flex items-start justify-between gap-3">
+          <h2 className="text-[19px] font-semibold text-[#eef2f6] leading-snug">
+            {slide.title}
+          </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close tutorial"
-            className="p-1.5 rounded-[2px] text-[#8c9aad] hover:text-[#eef2f6] hover:bg-[#1f2937] cursor-pointer shrink-0"
+            className="p-1 rounded-[2px] text-[#8c9aad] hover:text-[#eef2f6] hover:bg-[#1f2937] cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Step Tabs */}
-        <div className="px-4 sm:px-5 bg-[#0e131a] border-b border-[#252f3d] flex items-center gap-0.5 overflow-x-auto">
-          {TUTORIAL_STEPS.map((s, idx) => (
-            <button
-              key={s.title}
-              type="button"
-              onClick={() => setStepIdx(idx)}
-              className={`px-2.5 py-2 text-[11px] font-medium whitespace-nowrap border-b-2 transition cursor-pointer ${
-                idx === stepIdx
-                  ? 'border-[#e59a24] text-[#eef2f6]'
-                  : 'border-transparent text-[#8c9aad] hover:text-[#d6dce6]'
-              }`}
-            >
-              {idx + 1}. {s.title.split(':')[0].split('&')[0].trim()}
-            </button>
+        {/* Slide Body — clean Copernicus-style prose, no decorative bullet lists */}
+        <div className="px-5 py-3 overflow-y-auto space-y-3 text-[13.5px] leading-relaxed text-[#c5d0de]">
+          {slide.paragraphs.map((para, idx) => (
+            <p key={idx}>{para}</p>
           ))}
-        </div>
-
-        {/* Step Body */}
-        <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
-          <div className="flex items-start gap-3">
-            <div className="p-2 rounded-[2px] bg-[#18202b] border border-[#2b3646] text-[#e59a24] shrink-0">
-              <Icon className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-[15px] font-semibold text-[#eef2f6] leading-snug">{step.title}</h3>
-              <p className="text-xs text-[#8c9aad] mt-0.5">{step.subtitle}</p>
-            </div>
-          </div>
-
-          <p className="text-[13px] text-[#d6dce6] leading-relaxed">{step.summary}</p>
-
-          <ul className="divide-y divide-[#1c2430] border-y border-[#252f3d]">
-            {step.bullets.map((line) => (
-              <li
-                key={line}
-                className="flex items-start gap-2.5 py-2.5 text-[12.5px] text-[#b8c4d4] leading-relaxed"
+          {slide.action === 'feedback' && onOpenFeedback && (
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenFeedback();
+                }}
+                className="text-[12.5px] font-medium text-[#e59a24] hover:text-[#f0a830] underline underline-offset-2 cursor-pointer"
               >
-                <span className="mt-1.5 w-1.5 h-1.5 bg-[#e59a24] shrink-0" />
-                <span>{line}</span>
-              </li>
-            ))}
-          </ul>
-
-          <div className="pl-3 py-1.5 border-l-2 border-[#e59a24] bg-[#0e131a] text-[12px] text-[#c5d0de]">
-            <strong className="text-[#e59a24] font-semibold">Tip:</strong> {step.tip}
-          </div>
+                {slide.linkLabel}
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Footer */}
-        <div className="px-4 sm:px-5 py-3 bg-[#0c1016] border-t border-[#252f3d] flex items-center justify-between gap-2">
-          <button
-            type="button"
-            disabled={isFirst}
-            onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
-            className="px-3 py-1.5 rounded-[2px] border border-[#2b3646] bg-[#18202b] hover:bg-[#202a38] disabled:opacity-35 text-xs font-medium text-[#eef2f6] flex items-center gap-1 cursor-pointer"
-          >
-            <ChevronLeft className="w-3.5 h-3.5" />
-            <span>Previous</span>
-          </button>
-
-          <span className="text-[11px] font-mono text-[#8c9aad]">
-            {stepIdx + 1} / {TUTORIAL_STEPS.length}
-          </span>
-
-          {isLast ? (
+        {/* Copernicus-Style Footer: Don't show again | Remind me later  +  1 / 11  < > */}
+        <div className="px-5 py-3.5 mt-2 border-t border-[#252f3d] bg-[#0c1016] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={onClose}
-              className="px-4 py-1.5 rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] text-xs font-semibold text-[#0a0d12] cursor-pointer"
+              onClick={onDontShowAgain}
+              className="px-3 py-1.5 rounded-[2px] border border-[#2b3646] bg-[#18202b] hover:bg-[#202a38] text-[12px] font-medium text-[#eef2f6] cursor-pointer"
             >
-              Done
+              Don&apos;t show again
             </button>
-          ) : (
             <button
               type="button"
-              onClick={() => setStepIdx((i) => Math.min(TUTORIAL_STEPS.length - 1, i + 1))}
-              className="px-3.5 py-1.5 rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] text-xs font-semibold text-[#0a0d12] flex items-center gap-1 cursor-pointer"
+              onClick={onRemindLater}
+              className="px-3 py-1.5 rounded-[2px] border border-[#252f3d] bg-transparent hover:bg-[#18202b] text-[12px] font-medium text-[#9aa7b8] hover:text-[#eef2f6] cursor-pointer"
             >
-              <span>Next</span>
-              <ChevronRight className="w-3.5 h-3.5" />
+              Remind me later
             </button>
-          )}
+          </div>
+
+          <div className="flex items-center gap-2 ml-auto">
+            <span className="text-[12px] font-mono text-[#8c9aad] mr-1">
+              {stepIdx + 1} / {TUTORIAL_SLIDES.length}
+            </span>
+            <button
+              type="button"
+              disabled={isFirst}
+              onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
+              aria-label="Previous slide"
+              className="w-8 h-8 flex items-center justify-center rounded-[2px] border border-[#2b3646] bg-[#18202b] hover:bg-[#202a38] disabled:opacity-35 text-[#eef2f6] cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            {isLast ? (
+              <button
+                type="button"
+                onClick={onDontShowAgain}
+                className="h-8 px-3 flex items-center justify-center rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] text-[12px] font-semibold text-[#0a0d12] cursor-pointer"
+              >
+                Finish
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  setStepIdx((i) => Math.min(TUTORIAL_SLIDES.length - 1, i + 1))
+                }
+                aria-label="Next slide"
+                className="w-8 h-8 flex items-center justify-center rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] text-[#0a0d12] cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

@@ -6,6 +6,7 @@ import type {
   CompareQueueItem,
   CompareRenderedTile,
   CustomMathConfig,
+  CustomOverlayLayer,
   DateMode,
   DaytimeCompositeInfo,
   EsriBasemapId,
@@ -53,6 +54,7 @@ import { Sidebar } from './components/Sidebar';
 import { MapWorkspace } from './components/MapWorkspace';
 import { ExportModal } from './components/ExportModal';
 import { TutorialModal } from './components/TutorialModal';
+import { FeedbackModal } from './components/FeedbackModal';
 
 const DEFAULT_SEARCH_FILTERS: SearchFilters = {
   orbitMode: 'night-only',
@@ -139,6 +141,31 @@ const VALID_COLORMAPS: ColormapName[] = [
 
 const VALID_BASEMAPS: EsriBasemapId[] = ['dark-osm', 'world-imagery', 'terrain'];
 const LAST_BOOT_HIGHLIGHT_KEY = 'nightsight-last-boot-highlight';
+const TUTORIAL_COOKIE_NAME = 'nightsight_tutorial_dismissed';
+const CUSTOM_OVERLAYS_KEY = 'nightsight-custom-overlays-v1';
+
+function hasTutorialDismissedCookie(): boolean {
+  if (typeof document === 'undefined') return true;
+  return document.cookie
+    .split(';')
+    .some((part) => part.trim().startsWith(`${TUTORIAL_COOKIE_NAME}=1`));
+}
+
+function setTutorialDismissedCookie(): void {
+  if (typeof document === 'undefined') return;
+  document.cookie = `${TUTORIAL_COOKIE_NAME}=1; max-age=31536000; path=/; SameSite=Lax`;
+}
+
+function loadCustomOverlays(): CustomOverlayLayer[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_OVERLAYS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as CustomOverlayLayer[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 function pickRandomFreshHighlight(): HighlightPin {
   if (HIGHLIGHT_PINS.length <= 1) return HIGHLIGHT_PINS[0];
@@ -306,7 +333,21 @@ export const App: React.FC = () => {
   const [showEffects, setShowEffects] = useState(INITIAL_SHOW_EFFECTS);
   const [basemap, setBasemap] = useState<EsriBasemapId>(INITIAL_BASEMAP);
   const [hdMode, setHdMode] = useState(false);
-  const [tutorialOpen, setTutorialOpen] = useState(false);
+  const [tutorialOpen, setTutorialOpen] = useState<boolean>(
+    () => !hasTutorialDismissedCookie()
+  );
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [customOverlays, setCustomOverlays] = useState<CustomOverlayLayer[]>(
+    loadCustomOverlays
+  );
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CUSTOM_OVERLAYS_KEY, JSON.stringify(customOverlays));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [customOverlays]);
 
   const [viewTarget, setViewTarget] = useState<{
     center: [number, number];
@@ -1256,8 +1297,8 @@ export const App: React.FC = () => {
               tiles.length > 1
                 ? {
                     id: `cmp-day-mosaic-${tiles.map((t) => t.id).join('-')}`,
-                    title: `Daytime Mosaic (${tiles.length} tiles • ${res.composite.compositeCoveragePct}%)`,
-                    subtitle: `${dateRange} (${deltaSpan}) • WRS ${wrsList}`,
+                    title: `Daytime Mosaic (${tiles.length} tiles, ${res.composite.compositeCoveragePct}%)`,
+                    subtitle: `${dateRange} (${deltaSpan}), WRS ${wrsList}`,
                     kind: 'scene',
                     scene: leadTile,
                     preset: effectiveComparePreset,
@@ -1265,7 +1306,7 @@ export const App: React.FC = () => {
                 : {
                     id: `cmp-day-${leadTile.id}`,
                     title: `Daytime ${leadTile.properties.datetime.slice(0, 10)}`,
-                    subtitle: `${leadTile.properties.datetime.slice(0, 10)} (${deltaSpan}) • ${ccStr} • ${VISUALIZATION_PRESETS[effectiveComparePreset].shortLabel}`,
+                    subtitle: `${leadTile.properties.datetime.slice(0, 10)} (${deltaSpan}), ${ccStr}, ${VISUALIZATION_PRESETS[effectiveComparePreset].shortLabel}`,
                     kind: 'scene',
                     scene: leadTile,
                     preset: effectiveComparePreset,
@@ -1470,7 +1511,7 @@ export const App: React.FC = () => {
       enqueueToCompare({
         id: `cmp-hl-${hl.id}-${hl.preset}`,
         title: hl.title,
-        subtitle: `${hl.dateStr} • ${VISUALIZATION_PRESETS[hl.preset].shortLabel}`,
+        subtitle: `${hl.dateStr}, ${VISUALIZATION_PRESETS[hl.preset].shortLabel}`,
         kind: 'scene',
         scene,
         preset: hl.preset,
@@ -1679,8 +1720,8 @@ export const App: React.FC = () => {
           tilesForQueue.length > 1 && compareCompositeInfo
             ? {
                 id: `cmp-day-mosaic-${tilesForQueue.map((t) => t.id).join('-')}`,
-                title: `Daytime Mosaic (${tilesForQueue.length} tiles • ${compareCompositeInfo.compositeCoveragePct}%)`,
-                subtitle: `${dateRange} • True Colour`,
+                title: `Daytime Mosaic (${tilesForQueue.length} tiles, ${compareCompositeInfo.compositeCoveragePct}%)`,
+                subtitle: `${dateRange}, True Colour`,
                 kind: 'scene',
                 scene: leadTile,
                 preset: 'true-color',
@@ -1688,7 +1729,7 @@ export const App: React.FC = () => {
             : {
                 id: `cmp-day-${leadTile.id}`,
                 title: `Daytime ${leadTile.properties.datetime.slice(0, 10)}`,
-                subtitle: `${leadTile.properties.datetime.slice(0, 10)} • True Colour`,
+                subtitle: `${leadTile.properties.datetime.slice(0, 10)}, True Colour`,
                 kind: 'scene',
                 scene: leadTile,
                 preset: 'true-color',
@@ -1764,7 +1805,7 @@ export const App: React.FC = () => {
         {
           id: `cmp-day-${item.id}`,
           title: `Daytime ${item.properties.datetime.slice(0, 10)}`,
-          subtitle: `${item.properties.datetime.slice(0, 10)}${deltaStr ? ` (${deltaStr})` : ''} • ${ccStr} • ${VISUALIZATION_PRESETS[comparePreset].shortLabel}`,
+          subtitle: `${item.properties.datetime.slice(0, 10)}${deltaStr ? ` (${deltaStr})` : ''}, ${ccStr}, ${VISUALIZATION_PRESETS[comparePreset].shortLabel}`,
           kind: 'scene',
           scene: item,
           preset: comparePreset,
@@ -1849,7 +1890,7 @@ export const App: React.FC = () => {
     enqueueToCompare({
       id: `cmp-pin-${pin.id}`,
       title: pin.title,
-      subtitle: `${pin.dateStr} • ${VISUALIZATION_PRESETS[pin.preset].shortLabel}`,
+      subtitle: `${pin.dateStr}, ${VISUALIZATION_PRESETS[pin.preset].shortLabel}`,
       kind: 'scene',
       scene: pin.scene,
       preset: pin.preset,
@@ -1863,7 +1904,7 @@ export const App: React.FC = () => {
     const next: CompareQueueItem[] = savedPins.map((pin) => ({
       id: `cmp-pin-${pin.id}`,
       title: pin.title,
-      subtitle: `${pin.dateStr} • ${VISUALIZATION_PRESETS[pin.preset].shortLabel}`,
+      subtitle: `${pin.dateStr}, ${VISUALIZATION_PRESETS[pin.preset].shortLabel}`,
       kind: 'scene',
       scene: pin.scene,
       preset: pin.preset,
@@ -2130,6 +2171,22 @@ export const App: React.FC = () => {
         }
         onClearPins={() => setSavedPins([])}
         onCopyShareLink={handleCopyShareLink}
+        onOpenAbout={() => setTutorialOpen(true)}
+        onOpenFeedback={() => setFeedbackOpen(true)}
+        onGoHome={() => {
+          setActiveTab('search');
+          setSearchSubTab('highlights');
+          setDisplayingResults(false);
+          setSelectedThemeId('all-nighttime');
+          setShowEffects(false);
+          setDrawingAoi(false);
+          setHistogramOpen(false);
+          const fresh = pickRandomFreshHighlight();
+          void handleSelectHighlight(fresh).then(() => {
+            setActiveTab('search');
+            setSearchSubTab('highlights');
+          });
+        }}
       />
 
       <div className="relative flex-1 h-full overflow-hidden">
@@ -2235,6 +2292,18 @@ export const App: React.FC = () => {
             setPinnedMarkers((prev) => prev.filter((item) => item.id !== id))
           }
           onClearMarkers={() => setPinnedMarkers([])}
+          customOverlays={customOverlays}
+          onAddCustomOverlay={(ov) =>
+            setCustomOverlays((prev) => [...prev, ov])
+          }
+          onUpdateCustomOverlay={(id, patch) =>
+            setCustomOverlays((prev) =>
+              prev.map((o) => (o.id === id ? { ...o, ...patch } : o))
+            )
+          }
+          onRemoveCustomOverlay={(id) =>
+            setCustomOverlays((prev) => prev.filter((o) => o.id !== id))
+          }
         />
       </div>
 
@@ -2254,6 +2323,19 @@ export const App: React.FC = () => {
       <TutorialModal
         open={tutorialOpen}
         onClose={() => setTutorialOpen(false)}
+        onDontShowAgain={() => {
+          setTutorialDismissedCookie();
+          setTutorialOpen(false);
+        }}
+        onRemindLater={() => setTutorialOpen(false)}
+        onOpenFeedback={() => setFeedbackOpen(true)}
+      />
+
+      <FeedbackModal
+        open={feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
+        activeSceneId={activeScene?.id}
+        activePreset={preset}
       />
     </div>
   );

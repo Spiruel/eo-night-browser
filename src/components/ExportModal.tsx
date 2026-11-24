@@ -298,7 +298,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                           {meta ? meta.name : 'MTL.json Calibration File'}
                         </div>
                         <div className="text-[10.5px] text-[#8c9aad] font-mono">
-                          {meta ? `${meta.wavelength} · ${meta.gsd}` : 'K1/K2 & Rescaling Constants'}
+                          {meta ? `${meta.wavelength} (${meta.gsd})` : 'K1/K2 & Rescaling Constants'}
                         </div>
                       </div>
                       <Download className="w-4 h-4 text-[#e59a24] shrink-0" />

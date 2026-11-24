@@ -124,7 +124,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     comparePartnerSceneId: 'LC09_L1TP_200029_20260807_20260807_02_T1',
     comparePartnerPreset: 'true-color',
     telemetry:
-      'Peak B10: 103.5 °C (376.6 K) • SWIR B7: 65,535 DN (Saturated) • 6,853 px >6,000 DN',
+      'Peak B10: 103.5 °C (376.6 K), SWIR B7: 65,535 DN (Saturated), 6,853 px >6,000 DN',
     description:
       'Landsat 9 ascending nighttime pass capturing the active nocturnal firefront near Le Porge and Salaunes in the Landes de Gascogne forest, with saturated 2.2 µm SWIR cores and >100 °C brightness temperatures.',
   },
@@ -148,7 +148,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     bbox: [30.12, 50.62, 33.49, 52.76],
     thumbnailUrl: './highlight-thumbs/ukraine-chernihiv-2022.jpg',
     telemetry:
-      'SWIR B7 max: 16,095 DN • 408 hot px >5,060 DN • 36 intense cores >8,000 DN',
+      'SWIR B7 max: 16,095 DN, 408 hot px >5,060 DN, 36 intense cores >8,000 DN',
     description:
       'Landsat 8 ascending nighttime pass (19:23 UTC / 21:23 local, sun −30.6°) over besieged Chernihiv and surrounding Desna River valleys, isolating glowing crimson-to-white SWIR Band 7 combat/fire hotspots directly atop Dark OSM roads and waterways.',
   },
@@ -172,7 +172,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     bbox: [31.06, 44.96, 34.03, 47.09],
     thumbnailUrl: './highlight-thumbs/ukraine-nova-kakhovka-2022.jpg',
     telemetry:
-      'Peak B10: 43.3 °C (35,896 DN) • SWIR B7: 34,420 DN • 34 fire px >6,500 DN',
+      'Peak B10: 43.3 °C (35,896 DN), SWIR B7: 34,420 DN, 34 fire px >6,500 DN',
     description:
       'Landsat 8 ascending nighttime pass (19:28 UTC / 22:28 local, sun −14.2°) capturing intense 2.2 µm SWIR and 10.9 µm thermal anomalies at Nova Kakhovka [33.378, 46.761] and surrounding Kherson frontline positions.',
   },
@@ -196,7 +196,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     bbox: [29.5, 44.97, 32.47, 47.09],
     thumbnailUrl: './highlight-thumbs/ukraine-boyko-towers-2022.jpg',
     telemetry:
-      'SWIR B7: 10,553 DN • B10: 25.8 °C at [30.927, 45.375] in open Black Sea',
+      'SWIR B7: 10,553 DN, B10: 25.8 °C at [30.927, 45.375] in open Black Sea',
     description:
       'Landsat 8 nighttime pass over the Chornomornaftohaz offshore drilling platforms (“Boyko Towers”) east of Snake Island, resolving persistent nocturnal gas well fire signatures against cold open-sea waters.',
   },
@@ -220,7 +220,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     bbox: [35.1, 46.38, 38.16, 48.51],
     thumbnailUrl: './highlight-thumbs/ukraine-donetsk-frontline-2023.jpg',
     telemetry:
-      'Peak B10: 50.6 °C (39,553 DN) • SWIR B7: 32,705 DN • 45 hot px >6,500 DN',
+      'Peak B10: 50.6 °C (39,553 DN), SWIR B7: 32,705 DN, 45 hot px >6,500 DN',
     description:
       'Landsat 8 nighttime pass (sun −23.8°) capturing intense high-temperature SWIR combustion clusters and >50 °C brightness temperature anomalies across the southern Donetsk frontline and industrial corridor.',
   },
@@ -247,7 +247,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     bbox: [33.56, 46.38, 36.62, 48.51],
     thumbnailUrl: './highlight-thumbs/ukraine-zaporizhzhia-kakhovka-2023.jpg',
     telemetry:
-      'ZNPP Cooling Pond Thermal Isolation • Scene max B10: 31.8 °C • SWIR B7: 18,406 DN',
+      'ZNPP Cooling Pond Thermal Isolation, Scene max B10: 31.8 °C, SWIR B7: 18,406 DN',
     description:
       'Nighttime TIRS Band 10 observation two months after the June 2023 Kakhovka Dam breach, contrasting the thermally warm isolated Zaporizhzhia Nuclear Power Plant cooling pond at Enerhodar against the rapidly cooling exposed reservoir bed.',
   },
@@ -271,7 +271,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     bbox: [-155.4, 19.3, -155.1, 19.5],
     thumbnailUrl: './highlight-thumbs/kilauea-volcano.jpg',
     telemetry:
-      'L9 Nighttime Ascending • Halemaʻumaʻu & East Rift Thermal Anomalies',
+      'L9 Nighttime Ascending, Halemaʻumaʻu & East Rift Thermal Anomalies',
     description:
       'Nighttime Landsat 9 TIRS observation over Kīlauea volcano highlighting persistent summit thermal anomalies and volcanic elevation temperature gradients.',
   },
@@ -298,7 +298,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     bbox: [14.8, 37.6, 15.1, 37.9],
     thumbnailUrl: './highlight-thumbs/mount-etna.jpg',
     telemetry:
-      'L9 Nighttime Ascending • Summit Crater SWIR + B10 Fusion',
+      'L9 Nighttime Ascending, Summit Crater SWIR + B10 Fusion',
     description:
       'Combined SWIR radiant heat and TIRS 10.9 µm thermal pass over Mount Etna and surrounding eastern Sicilian coastal towns.',
   },
@@ -322,7 +322,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     bbox: [-22.6, 63.8, -22.2, 64.0],
     thumbnailUrl: './highlight-thumbs/reykjanes-grindavik.jpg',
     telemetry:
-      'L9 Nighttime Ascending • Lava Field Cooling & Geothermal Contrast',
+      'L9 Nighttime Ascending, Lava Field Cooling & Geothermal Contrast',
     description:
       'High-latitude nighttime thermal scene capturing cooling basalt lava flows and geothermal stations against sub-freezing volcanic terrain.',
   },
@@ -349,7 +349,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     bbox: [-115.3, 36.0, -115.0, 36.3],
     thumbnailUrl: './highlight-thumbs/las-vegas-valley.jpg',
     telemetry:
-      'L9 Nighttime Ascending • Desert Basin vs. Built-Up Concrete Contrast',
+      'L9 Nighttime Ascending, Desert Basin vs. Built-Up Concrete Contrast',
     description:
       'Stark nocturnal surface urban heat island over the Las Vegas metropolitan basin bounded by cool arid Mojave desert ranges.',
   },
@@ -373,7 +373,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     bbox: [-118.5, 33.7, -118.1, 34.1],
     thumbnailUrl: './highlight-thumbs/los-angeles-basin.jpg',
     telemetry:
-      'L9 Nighttime Ascending • Arterial Corridor & Port Industrial Thermal',
+      'L9 Nighttime Ascending, Arterial Corridor & Port Industrial Thermal',
     description:
       'Dense nighttime thermal signature across the Los Angeles Basin, Port of Long Beach industrial complexes, and inland valleys.',
   },
@@ -400,7 +400,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     bbox: [49.90, 26.50, 50.35, 26.85],
     thumbnailUrl: './highlight-thumbs/ras-tanura-refinery.jpg',
     telemetry:
-      'SWIR B7 max: 16,849 DN • 16 flare px >6,000 DN • Clear coastal B10: 19.3–27.0 °C',
+      'SWIR B7 max: 16,849 DN, 16 flare px >6,000 DN, Clear coastal B10: 19.3–27.0 °C',
     description:
       'Cloud-free Landsat 8 ascending nighttime pass (18:32 UTC / 21:32 local, sun −62.8°) over Saudi Aramco’s Ras Tanura Refinery and Persian Gulf export terminal, resolving intense 2.2 µm SWIR flare stacks at [50.111, 26.684] atop warm coastal waters and cooler desert sands.',
   },
@@ -423,7 +423,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     zoom: 9.2,
     bbox: [47.2, 30.1, 47.9, 30.7],
     thumbnailUrl: './highlight-thumbs/basra-oil-flares.jpg',
-    telemetry: 'L9 Nighttime Ascending • Extreme SWIR Flare Clusters',
+    telemetry: 'L9 Nighttime Ascending, Extreme SWIR Flare Clusters',
     description:
       'Intense point-source gas flaring signatures across Rumaila and Zubair oilfields resolved simultaneously in SWIR 2.2 µm and Thermal B10.',
   },
@@ -447,7 +447,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     bbox: [0.8, 50.8, 1.5, 51.2],
     thumbnailUrl: './highlight-thumbs/dungeness-channel.jpg',
     telemetry:
-      'L8 Nighttime Ascending • Coastal Thermal Plume & Strait Contrast',
+      'L8 Nighttime Ascending, Coastal Thermal Plume & Strait Contrast',
     description:
       'Winter nighttime thermal scene over Dungeness shingle headland and the English Channel showing warm maritime waters versus frozen countryside.',
   },
