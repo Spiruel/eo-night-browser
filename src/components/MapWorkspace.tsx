@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import maplibregl, { type ImageSource, type StyleSpecification } from 'maplibre-gl';
 import {
-  Crosshair,
   MapPin,
   Trash2,
   GripVertical,
@@ -15,7 +14,6 @@ import {
   Tag,
   BarChart2,
   Download,
-  Zap,
   Info,
 } from 'lucide-react';
 import type {
@@ -1643,7 +1641,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   })();
 
   return (
-    <div className="relative flex-1 h-full overflow-hidden bg-[#050811]">
+    <div className="relative flex-1 h-full overflow-hidden bg-[#0a0d12]">
       {/* Borderless Top-of-Map Copernicus Loading Progress Bar */}
       <div
         role="progressbar"
@@ -1653,7 +1651,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           isLoading ? 'opacity-100' : 'opacity-0'
         }`}
       >
-        <div className="h-full w-1/2 bg-gradient-to-r from-transparent via-emerald-400 to-cyan-300 shadow-[0_0_10px_rgba(52,211,153,0.9)] animate-map-progress" />
+        <div className="h-full w-1/2 bg-gradient-to-r from-transparent via-[#e59a24] to-[#f4be5e] animate-map-progress" />
       </div>
 
       {/* Primary Map Container */}
@@ -1676,14 +1674,14 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             <div ref={compareContainerRef} className="w-full h-full pointer-events-auto" />
           </div>
 
-          {/* Wide Draggable Curtain Handle + Attached On-Curtain Pills (Split Mode) */}
+          {/* Crisp Architectural Curtain Handle + Flat Labels (Split Mode) */}
           {compareMode === 'split' ? (
             <>
               <div className="md:hidden absolute top-14 left-2.5 right-14 z-20 pointer-events-none flex items-center justify-between gap-1.5">
-                <div className="px-2 py-1 rounded-md bg-[#0b101d]/92 border border-amber-500/40 text-[9.5px] font-semibold text-amber-200 truncate shadow-lg backdrop-blur">
+                <div className="px-2 py-1 rounded-[2px] bg-[#11161d] border border-[#2b3646] text-[10px] font-medium text-[#eef2f6] truncate shadow-[0_1px_4px_rgba(0,0,0,0.45)]">
                   ◀ {presetMeta.shortLabel}
                 </div>
-                <div className="px-2 py-1 rounded-md bg-[#0b101d]/92 border border-sky-400/50 text-[9.5px] font-semibold text-sky-200 truncate shadow-lg backdrop-blur">
+                <div className="px-2 py-1 rounded-[2px] bg-[#11161d] border border-[#2b3646] text-[10px] font-medium text-[#d6dce6] truncate shadow-[0_1px_4px_rgba(0,0,0,0.45)]">
                   {rightCurtainLabel} ▶
                 </div>
               </div>
@@ -1696,28 +1694,28 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                   setDraggingSwipe(true);
                 }}
               >
-                <div className="w-0.5 h-full bg-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.85)]" />
+                <div className="w-[2px] h-full bg-[#e59a24]" />
 
-                <div className="hidden sm:block absolute top-14 right-[calc(50%+10px)] pointer-events-none px-2 py-1 rounded-md bg-[#0b101d]/92 border border-amber-500/40 text-[10px] font-semibold text-amber-200 whitespace-nowrap max-w-[235px] truncate shadow-lg backdrop-blur">
+                <div className="hidden sm:block absolute top-14 right-[calc(50%+10px)] pointer-events-none px-2 py-1 rounded-[2px] bg-[#11161d] border border-[#2b3646] text-[10.5px] font-medium text-[#eef2f6] whitespace-nowrap max-w-[235px] truncate shadow-[0_1px_4px_rgba(0,0,0,0.45)]">
                   ◀ {presetMeta.shortLabel}
                 </div>
 
-                <div className="hidden sm:block absolute top-14 left-[calc(50%+10px)] pointer-events-none px-2 py-1 rounded-md bg-[#0b101d]/92 border border-sky-400/50 text-[10px] font-semibold text-sky-200 whitespace-nowrap max-w-[235px] truncate shadow-lg backdrop-blur">
+                <div className="hidden sm:block absolute top-14 left-[calc(50%+10px)] pointer-events-none px-2 py-1 rounded-[2px] bg-[#11161d] border border-[#2b3646] text-[10.5px] font-medium text-[#d6dce6] whitespace-nowrap max-w-[235px] truncate shadow-[0_1px_4px_rgba(0,0,0,0.45)]">
                   {rightCurtainLabel} ▶
                 </div>
 
-                <div className="absolute top-1/2 -translate-y-1/2 w-10 h-12 md:w-8 md:h-10 rounded-full bg-slate-900/95 border-2 border-emerald-400 flex items-center justify-center shadow-xl text-emerald-300 group-hover:scale-105 transition">
+                <div className="absolute top-1/2 -translate-y-1/2 w-8 h-10 md:w-7 md:h-9 rounded-[2px] bg-[#11161d] border border-[#e59a24] flex items-center justify-center shadow-[0_1px_6px_rgba(0,0,0,0.6)] text-[#e59a24] group-hover:bg-[#18202b] transition-colors">
                   <GripVertical className="w-4 h-4" />
                 </div>
               </div>
             </>
           ) : (
-            <div className="absolute top-14 left-1/2 -translate-x-1/2 z-25 pointer-events-none px-3 py-1 rounded-full bg-[#0b101d]/92 border border-emerald-500/40 text-[10.5px] font-semibold text-slate-200 shadow-lg backdrop-blur flex items-center gap-2 max-w-[92vw] truncate">
-              <span className="text-amber-300 truncate">{presetMeta.shortLabel}</span>
-              <span className="text-slate-500 shrink-0">↔</span>
-              <span className="text-sky-300 truncate">{rightCurtainLabel}</span>
-              <span className="font-mono text-emerald-300 shrink-0">
-                ({Math.round(compareOpacity * 100)}%)
+            <div className="absolute top-14 left-1/2 -translate-x-1/2 z-25 pointer-events-none px-3 py-1 rounded-[2px] bg-[#11161d] border border-[#2b3646] text-[11px] font-medium text-[#eef2f6] shadow-[0_1px_4px_rgba(0,0,0,0.45)] flex items-center gap-2 max-w-[92vw] truncate">
+              <span className="truncate">{presetMeta.shortLabel}</span>
+              <span className="text-[#667589] shrink-0">↔</span>
+              <span className="text-[#c5d0de] truncate">{rightCurtainLabel}</span>
+              <span className="font-mono text-[#e59a24] shrink-0">
+                {Math.round(compareOpacity * 100)}%
               </span>
             </div>
           )}
@@ -1727,16 +1725,16 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       {/* AOI Drag Drawing Overlay */}
       {drawingAoi && (
         <div
-          className="absolute inset-0 z-30 cursor-crosshair bg-cyan-950/10 touch-none"
+          className="absolute inset-0 z-30 cursor-crosshair bg-[#e59a24]/5 touch-none"
           onPointerDown={handleAoiPointerDown}
           onPointerMove={handleAoiPointerMove}
           onPointerUp={handleAoiPointerUp}
           onPointerCancel={handleAoiPointerUp}
         >
-          <div className="absolute top-14 sm:top-4 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-full bg-amber-500 text-slate-950 text-xs font-semibold shadow-lg flex items-center gap-2 max-w-[92vw] pointer-events-none">
+          <div className="absolute top-14 sm:top-4 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-[2px] bg-[#e59a24] text-[#0a0d12] text-xs font-semibold shadow-lg flex items-center gap-2 max-w-[92vw] pointer-events-none">
             <span className="sm:hidden truncate">Drag to draw AOI</span>
             <span className="hidden sm:inline">
-              Click &amp; drag a rectangle to isolate AOI statistics and GeoTIFF crop
+              Drag a rectangle to define Area of Interest (AOI)
             </span>
             <button
               type="button"
@@ -1746,14 +1744,14 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                 setTempDrawRect(null);
                 onCancelDrawAoi?.();
               }}
-              className="pointer-events-auto px-2 py-0.5 rounded-full bg-slate-950/90 text-amber-300 text-[11px] font-bold hover:bg-slate-900 cursor-pointer shrink-0"
+              className="pointer-events-auto px-2 py-0.5 rounded-[2px] bg-[#0a0d12] text-[#e59a24] text-[11px] font-semibold hover:bg-[#18202b] cursor-pointer shrink-0"
             >
               Cancel
             </button>
           </div>
           {tempDrawRect && (
             <div
-              className="absolute border-2 border-cyan-300 bg-cyan-400/15 pointer-events-none"
+              className="absolute border-2 border-[#e59a24] bg-[#e59a24]/15 pointer-events-none"
               style={{
                 left: Math.min(tempDrawRect.x0, tempDrawRect.x1),
                 top: Math.min(tempDrawRect.y0, tempDrawRect.y1),
@@ -1765,19 +1763,19 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Top-Right Copernicus-Style Go to Place + Layers + Tutorial Info + Right-Edge Rail */}
+      {/* Top-Right Copernicus-Style Bar: [Go to Place] [Layers] [i] + Discrete Vertical Square Tool Rail */}
       <div
         ref={layersPopoverRef}
         className="absolute top-2.5 right-2.5 z-25 flex flex-col items-end gap-2"
       >
         <div className="flex items-center gap-1.5">
-          {/* Desktop Go to Place Search Bar (Copernicus Browser location-search-box) */}
+          {/* Desktop Go to Place Search Box (Copernicus Browser style) */}
           <div ref={placeBoxRef} className="hidden sm:block relative">
             <form
               onSubmit={handlePlaceSubmit}
-              className="flex items-center gap-1.5 bg-[#0b101d]/92 border border-slate-700/90 focus-within:border-emerald-400/80 backdrop-blur-md rounded-lg px-2.5 h-[34px] shadow-xl transition"
+              className="flex items-center gap-2 bg-[#11161d] border border-[#283240] focus-within:border-[#e59a24] rounded-[2px] px-2.5 h-[36px] shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors"
             >
-              <Search className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <Search className="w-3.5 h-3.5 text-[#8c9aad] shrink-0" />
               <input
                 type="text"
                 value={placeQuery}
@@ -1790,7 +1788,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                 }}
                 placeholder="Go to Place"
                 aria-label="Go to Place"
-                className="w-32 lg:w-40 focus:w-48 transition-all bg-transparent text-[11px] text-slate-100 placeholder:text-slate-400 focus:outline-none"
+                className="w-36 lg:w-44 focus:w-52 transition-all bg-transparent text-[12px] text-[#eef2f6] placeholder:text-[#667589] focus:outline-none"
               />
               {placeQuery && (
                 <button
@@ -1801,20 +1799,20 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                     setPlaceError(null);
                   }}
                   aria-label="Clear Go to Place"
-                  className="text-slate-500 hover:text-slate-200 cursor-pointer"
+                  className="text-[#667589] hover:text-[#eef2f6] cursor-pointer"
                 >
-                  <X className="w-3 h-3" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               )}
               {placeSearching && (
-                <span className="text-[10px] font-mono text-emerald-300">…</span>
+                <span className="text-[10.5px] font-mono text-[#e59a24]">…</span>
               )}
             </form>
 
             {(placeResults.length > 0 || placeError) && (
-              <div className="absolute right-0 mt-1.5 w-64 max-h-56 overflow-y-auto bg-[#0b101d]/96 border border-slate-700/90 backdrop-blur-xl rounded-lg shadow-2xl divide-y divide-slate-800/80 z-30">
+              <div className="absolute right-0 mt-1 w-64 max-h-56 overflow-y-auto bg-[#11161d] border border-[#2b3646] rounded-[2px] shadow-xl divide-y divide-[#1c2430] z-30">
                 {placeError && (
-                  <div className="px-3 py-2 text-[11px] text-rose-300">{placeError}</div>
+                  <div className="px-3 py-2 text-[11.5px] text-[#d9534f]">{placeError}</div>
                 )}
                 {placeResults.map((hit, idx) => (
                   <button
@@ -1825,12 +1823,12 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                       setPlaceQuery(hit.displayName.split(',')[0]);
                       setPlaceResults([]);
                     }}
-                    className="w-full text-left px-3 py-2 hover:bg-slate-800/80 transition cursor-pointer"
+                    className="w-full text-left px-3 py-2 hover:bg-[#1c2430] transition-colors cursor-pointer"
                   >
-                    <div className="text-[11px] font-medium text-slate-100 truncate">
+                    <div className="text-[12px] font-medium text-[#eef2f6] truncate">
                       {hit.displayName}
                     </div>
-                    <div className="text-[9.5px] font-mono text-slate-400">
+                    <div className="text-[10px] font-mono text-[#8c9aad]">
                       {hit.lat.toFixed(3)}°, {hit.lng.toFixed(3)}°
                     </div>
                   </button>
@@ -1839,96 +1837,49 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1 bg-[#0b101d]/92 border border-slate-700/90 backdrop-blur-md rounded-lg p-1 shadow-xl">
-            <button
-              type="button"
-              onClick={() => {
-                setPlaceOpen((v) => !v);
-                setLayersOpen(false);
-              }}
-              aria-label="Go to Place"
-              title="Go to Place"
-              className={`sm:hidden flex items-center justify-center p-1 rounded text-[11px] font-medium transition cursor-pointer ${
-                placeOpen
-                  ? 'bg-emerald-500/20 text-emerald-300'
-                  : 'text-emerald-400 hover:bg-slate-800'
-              }`}
-            >
-              <Search className="w-3.5 h-3.5" />
-            </button>
+          {/* Mobile Go to Place Square Button */}
+          <button
+            type="button"
+            onClick={() => {
+              setPlaceOpen((v) => !v);
+              setLayersOpen(false);
+            }}
+            aria-label="Go to Place"
+            title="Go to Place"
+            className={`sm:hidden h-[36px] w-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer shrink-0 ${
+              placeOpen
+                ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
+                : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937]'
+            }`}
+          >
+            <Search className="w-4 h-4" />
+          </button>
 
-            <div className="sm:hidden w-px h-4 bg-slate-700/80" />
+          {/* Copernicus Square Layers Button */}
+          <button
+            type="button"
+            onClick={() => {
+              setLayersOpen((v) => !v);
+              setPlaceOpen(false);
+            }}
+            aria-label="Layers"
+            title="Map Layers, Labels & Basemap"
+            className={`h-[36px] w-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer shrink-0 ${
+              layersOpen
+                ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
+                : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
+            }`}
+          >
+            <Layers className="w-4 h-4" />
+          </button>
 
-            <button
-              type="button"
-              onClick={onToggleImageryLayer}
-              title={
-                showImageryLayer
-                  ? 'Hide Landsat Nighttime Layer (reveal Esri Basemap)'
-                  : 'Show Landsat Nighttime Layer'
-              }
-              className={`flex items-center gap-1.5 px-1.5 sm:px-2 py-1 rounded text-[11px] font-medium transition cursor-pointer ${
-                showImageryLayer
-                  ? 'text-cyan-200 hover:bg-slate-800'
-                  : 'bg-amber-500/20 text-amber-200 border border-amber-500/40'
-              }`}
-            >
-              {showImageryLayer ? (
-                <Eye className="w-3.5 h-3.5 text-cyan-400" />
-              ) : (
-                <EyeOff className="w-3.5 h-3.5 text-amber-400" />
-              )}
-              <span className="hidden sm:inline">{showImageryLayer ? 'Imagery On' : 'Hidden'}</span>
-            </button>
-
-            <div className="hidden sm:block w-px h-4 bg-slate-700/80" />
-
-            <button
-              type="button"
-              onMouseDown={() => setPeekingBasemap(true)}
-              onMouseUp={() => setPeekingBasemap(false)}
-              onMouseLeave={() => setPeekingBasemap(false)}
-              onTouchStart={() => setPeekingBasemap(true)}
-              onTouchEnd={() => setPeekingBasemap(false)}
-              onTouchCancel={() => setPeekingBasemap(false)}
-              title="Press and hold (or hold Spacebar) to peek at the Esri Basemap underneath"
-              className={`hidden sm:inline-flex px-2 py-1 rounded text-[11px] font-medium transition cursor-pointer touch-none select-none ${
-                peekingBasemap
-                  ? 'bg-cyan-500 text-slate-950 font-semibold'
-                  : 'text-slate-300 hover:bg-slate-800'
-              }`}
-            >
-              Hold to Peek
-            </button>
-
-            <div className="w-px h-4 bg-slate-700/80" />
-
-            <button
-              type="button"
-              onClick={() => {
-                setLayersOpen((v) => !v);
-                setPlaceOpen(false);
-              }}
-              aria-label="Layers"
-              title="Open Layers, Labels, Outlines & Basemap Selector"
-              className={`flex items-center gap-1.5 px-1.5 sm:px-2.5 py-1 rounded text-[11px] font-semibold transition cursor-pointer ${
-                layersOpen
-                  ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40'
-                  : 'text-slate-100 hover:bg-slate-800'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5 text-cyan-400" />
-              <span className="hidden sm:inline">Layers</span>
-            </button>
-          </div>
-
-          {/* Top-Right Corner i Tutorial Button */}
+          {/* Top-Right Corner Square i Tutorial Button */}
           <button
             type="button"
             onClick={onOpenTutorial}
             aria-label="Tutorial & Guide"
-            title="How to use NightSight (Tutorial)"
-            className="h-[34px] w-[34px] flex items-center justify-center rounded-lg bg-[#0b101d]/92 border border-slate-700/90 hover:border-cyan-400/70 hover:bg-slate-800 text-cyan-300 shadow-xl backdrop-blur-md transition cursor-pointer shrink-0"
+            title="How to use NightSight (Guide)"
+            className="h-[36px] w-[36px] flex items-center justify-center rounded-[2px] bg-[#11161d] border border-[#283240] hover:bg-[#1f2937] hover:border-[#364457] text-[#d6dce6] hover:text-[#eef2f6] shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer shrink-0"
           >
             <Info className="w-4 h-4" />
           </button>
@@ -1936,30 +1887,30 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
         {/* Mobile Go to Place Expandable Popover */}
         {placeOpen && (
-          <div className="sm:hidden w-[min(calc(100vw-1.25rem),20rem)] bg-[#0b101d]/96 border border-slate-700/90 backdrop-blur-xl rounded-xl p-2.5 shadow-2xl space-y-2 text-xs">
+          <div className="sm:hidden w-[min(calc(100vw-1.25rem),20rem)] bg-[#11161d] border border-[#2b3646] rounded-[2px] p-2.5 shadow-xl space-y-2 text-xs">
             <form onSubmit={handlePlaceSubmit} className="flex items-center gap-1.5">
               <div className="relative flex-1 min-w-0">
-                <Search className="w-3.5 h-3.5 text-emerald-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 text-[#8c9aad] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={placeQuery}
                   onChange={(e) => setPlaceQuery(e.target.value)}
                   placeholder="Go to Place or lat, lon…"
                   autoFocus
-                  className="w-full bg-slate-950 border border-slate-700 rounded pl-7 pr-2 py-1.5 text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-400"
+                  className="w-full bg-[#0a0d12] border border-[#283240] rounded-[2px] pl-7 pr-2 py-1.5 text-[#eef2f6] placeholder:text-[#667589] focus:outline-none focus:border-[#e59a24]"
                 />
               </div>
               <button
                 type="submit"
                 disabled={placeSearching}
-                className="px-2.5 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer shrink-0"
+                className="px-3 py-1.5 rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] disabled:opacity-50 text-xs font-semibold text-[#0a0d12] cursor-pointer shrink-0"
               >
                 {placeSearching ? '…' : 'Go'}
               </button>
             </form>
-            {placeError && <p className="text-[11px] text-rose-300">{placeError}</p>}
+            {placeError && <p className="text-[11px] text-[#d9534f]">{placeError}</p>}
             {placeResults.length > 0 && (
-              <div className="max-h-40 overflow-y-auto rounded border border-slate-800 bg-slate-950 divide-y divide-slate-800/80">
+              <div className="max-h-40 overflow-y-auto rounded-[2px] border border-[#252f3d] bg-[#0c1016] divide-y divide-[#1c2430]">
                 {placeResults.map((hit, idx) => (
                   <button
                     key={`${hit.lat}-${hit.lng}-mob-${idx}`}
@@ -1970,9 +1921,9 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                       setPlaceResults([]);
                       setPlaceOpen(false);
                     }}
-                    className="w-full text-left px-2.5 py-1.5 hover:bg-slate-800 transition cursor-pointer"
+                    className="w-full text-left px-2.5 py-1.5 hover:bg-[#1c2430] transition-colors cursor-pointer"
                   >
-                    <div className="text-[11px] font-medium text-slate-100 truncate">
+                    <div className="text-[11.5px] font-medium text-[#eef2f6] truncate">
                       {hit.displayName}
                     </div>
                   </button>
@@ -1984,37 +1935,51 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
         {/* Copernicus-Style Expandable Layers Popover */}
         {layersOpen && (
-          <div className="w-[min(calc(100vw-1.25rem),20rem)] max-h-[calc(100dvh-5.5rem)] overflow-y-auto bg-[#0b101d]/96 border border-slate-700/90 backdrop-blur-xl rounded-xl p-3.5 shadow-2xl space-y-3.5 text-xs">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-cyan-400" />
+          <div className="w-[min(calc(100vw-1.25rem),20rem)] max-h-[calc(100dvh-5.5rem)] overflow-y-auto bg-[#11161d] border border-[#2b3646] rounded-[2px] shadow-2xl divide-y divide-[#252f3d] text-xs">
+            <div className="px-3.5 py-2.5 bg-[#0c1016] flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#d6dce6] flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-[#e59a24]" />
                 Map Layers &amp; Basemap
               </span>
-              <span className="text-[10px] font-mono text-slate-400 bg-slate-900 px-1.5 py-0.5 rounded border border-slate-800">
-                Space: Peek
-              </span>
+              <button
+                type="button"
+                onMouseDown={() => setPeekingBasemap(true)}
+                onMouseUp={() => setPeekingBasemap(false)}
+                onMouseLeave={() => setPeekingBasemap(false)}
+                onTouchStart={() => setPeekingBasemap(true)}
+                onTouchEnd={() => setPeekingBasemap(false)}
+                onTouchCancel={() => setPeekingBasemap(false)}
+                title="Press and hold (or hold Spacebar) to peek at basemap"
+                className={`px-2 py-0.5 rounded-[2px] border text-[10.5px] font-mono transition-colors cursor-pointer select-none ${
+                  peekingBasemap
+                    ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12] font-semibold'
+                    : 'bg-[#18202b] border-[#283240] text-[#9aa7b8] hover:text-[#eef2f6]'
+                }`}
+              >
+                Hold: Peek
+              </button>
             </div>
 
-            {/* Active Overlays */}
-            <div className="space-y-2.5">
+            {/* Active Overlays (flattened rows) */}
+            <div className="p-3.5 space-y-3">
               {/* Landsat Nighttime Layer */}
-              <div className="rounded-lg bg-slate-900/75 border border-slate-800 p-2.5 space-y-2">
+              <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label className="flex items-center gap-2 font-semibold text-slate-100 cursor-pointer">
+                  <label className="flex items-center gap-2 font-medium text-[#eef2f6] cursor-pointer">
                     <input
                       type="checkbox"
                       checked={showImageryLayer}
                       onChange={onToggleImageryLayer}
-                      className="rounded accent-cyan-400 cursor-pointer"
+                      className="accent-[#e59a24] cursor-pointer"
                     />
                     <span>Landsat Nighttime Layer</span>
                   </label>
-                  <span className="font-mono text-[10px] text-cyan-300">
+                  <span className="font-mono text-[10.5px] text-[#e59a24]">
                     {showImageryLayer ? `${Math.round(opacity * 100)}%` : 'OFF'}
                   </span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] text-slate-400">Opacity</span>
+                <div className="flex items-center gap-2 pl-5">
+                  <span className="text-[10.5px] text-[#8c9aad]">Opacity</span>
                   <input
                     type="range"
                     min={0.05}
@@ -2023,46 +1988,44 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                     value={opacity}
                     disabled={!showImageryLayer}
                     onChange={(e) => onChangeOpacity(Number(e.target.value))}
-                    className="flex-1 accent-cyan-400 cursor-pointer disabled:opacity-40"
+                    className="flex-1 accent-[#e59a24] cursor-pointer disabled:opacity-40"
                   />
                 </div>
               </div>
 
               {/* Place Labels & Borders */}
-              <div className="rounded-lg bg-slate-900/75 border border-slate-800 p-2.5 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="flex items-center gap-2 font-semibold text-slate-100 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={showLabelsOverlay}
-                      onChange={onToggleLabelsOverlay}
-                      className="rounded accent-cyan-400 cursor-pointer"
-                    />
-                    <Tag className="w-3.5 h-3.5 text-sky-400" />
-                    <span>Place Labels &amp; Borders</span>
-                  </label>
-                </div>
+              <div className="pt-2.5 border-t border-[#1c2430] space-y-1.5">
+                <label className="flex items-center gap-2 font-medium text-[#eef2f6] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showLabelsOverlay}
+                    onChange={onToggleLabelsOverlay}
+                    className="accent-[#e59a24] cursor-pointer"
+                  />
+                  <Tag className="w-3.5 h-3.5 text-[#8c9aad]" />
+                  <span>Place Labels &amp; Borders</span>
+                </label>
                 {ESRI_BASEMAPS[basemap].referenceTileUrl || ESRI_BASEMAPS[basemap].vectorStyleUrl ? (
-                  <label className="flex items-center justify-between pl-5 text-[11px] text-slate-400 cursor-pointer">
+                  <label className="flex items-center justify-between pl-5 text-[11px] text-[#9aa7b8] cursor-pointer">
                     <span>Render labels above imagery</span>
                     <input
                       type="checkbox"
                       checked={labelsAboveImagery}
                       disabled={!showLabelsOverlay}
                       onChange={onToggleLabelsAboveImagery}
-                      className="rounded accent-cyan-400 cursor-pointer disabled:opacity-40"
+                      className="accent-[#e59a24] cursor-pointer disabled:opacity-40"
                     />
                   </label>
                 ) : (
-                  <p className="pl-5 text-[10px] text-slate-500">
+                  <p className="pl-5 text-[10.5px] text-[#667589]">
                     Labels built into {ESRI_BASEMAPS[basemap].shortName} base tiles
                   </p>
                 )}
               </div>
 
               {/* Scene Footprints */}
-              <div className="rounded-lg bg-slate-900/75 border border-slate-800 p-2.5 space-y-1.5">
-                <div className="text-[11px] font-semibold text-slate-200">Scene Outlines</div>
+              <div className="pt-2.5 border-t border-[#1c2430] space-y-1.5">
+                <div className="text-[11px] font-medium text-[#9aa7b8]">Scene Outlines</div>
                 <div className="grid grid-cols-3 gap-1">
                   {(
                     [
@@ -2075,10 +2038,10 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                       key={opt.id}
                       type="button"
                       onClick={() => onChangeFootprintMode(opt.id)}
-                      className={`py-1 px-1.5 rounded text-[10px] font-medium border transition cursor-pointer ${
+                      className={`py-1 px-1.5 rounded-[2px] text-[11px] font-medium border transition-colors cursor-pointer ${
                         footprintMode === opt.id
-                          ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
-                          : 'bg-slate-950/80 border-slate-800 text-slate-400 hover:text-slate-200'
+                          ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24]'
+                          : 'bg-[#0c1016] border-[#252f3d] text-[#9aa7b8] hover:text-[#eef2f6]'
                       }`}
                     >
                       {opt.label}
@@ -2089,9 +2052,9 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             </div>
 
             {/* Basemap 3-Column Selector */}
-            <div className="space-y-1.5 pt-0.5">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Basemap (Dark OSM &amp; Esri)
+            <div className="p-3.5 space-y-2">
+              <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[#8c9aad]">
+                Basemap
               </div>
               <div className="grid grid-cols-3 gap-1.5">
                 {Object.values(ESRI_BASEMAPS).map((bm) => {
@@ -2101,14 +2064,14 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                       key={bm.id}
                       type="button"
                       onClick={() => onSelectBasemap(bm.id)}
-                      className={`flex flex-col items-start gap-1.5 p-2 rounded-lg border text-left transition cursor-pointer ${
+                      className={`flex flex-col items-start gap-1.5 p-2 rounded-[2px] border text-left transition-colors cursor-pointer ${
                         selected
-                          ? 'bg-cyan-500/15 border-cyan-400/70 text-white'
-                          : 'bg-slate-900/70 border-slate-800 hover:border-slate-700 text-slate-300'
+                          ? 'bg-[#18202b] border-[#e59a24] text-[#eef2f6]'
+                          : 'bg-[#0c1016] border-[#252f3d] hover:border-[#364457] text-[#9aa7b8]'
                       }`}
                     >
                       <span
-                        className={`w-full h-3.5 rounded-sm bg-gradient-to-br border border-white/20 ${
+                        className={`w-full h-3 rounded-[1px] bg-gradient-to-br border border-white/15 ${
                           BASEMAP_SWATCHES[bm.id]
                         }`}
                       />
@@ -2121,19 +2084,19 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           </div>
         )}
 
-        {/* Copernicus Controls.jsx Vertical Right-Edge Action Rail (AOI, POI, Histogram, Download, HD) */}
+        {/* Copernicus Discrete Vertical Square Tool Rail (AOI, POI, Imagery, Fit, Histogram, Download, HD) */}
         <div className="flex items-start gap-2">
           {histogramOpen && (
-            <div className="w-[min(calc(100vw-4.5rem),18rem)] max-h-[calc(100dvh-9rem)] overflow-y-auto bg-[#0b101d]/95 border border-slate-700/90 backdrop-blur-xl rounded-xl p-3 shadow-2xl space-y-2">
-              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-200 border-b border-slate-800 pb-1.5">
+            <div className="w-[min(calc(100vw-4.5rem),18.5rem)] max-h-[calc(100dvh-9rem)] overflow-y-auto bg-[#11161d] border border-[#2b3646] rounded-[2px] p-3 shadow-2xl space-y-2.5">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#d6dce6] border-b border-[#252f3d] pb-2">
                 <span className="flex items-center gap-1.5">
-                  <BarChart2 className="w-3.5 h-3.5 text-emerald-400" />
+                  <BarChart2 className="w-3.5 h-3.5 text-[#e59a24]" />
                   {aoiBbox ? 'AOI Histogram' : 'Scene Histogram'}
                 </span>
                 <button
                   type="button"
                   onClick={onToggleHistogram}
-                  className="text-slate-400 hover:text-white cursor-pointer"
+                  className="text-[#8c9aad] hover:text-[#eef2f6] cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -2147,14 +2110,14 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                   thresholdTempC={thresholdTempC}
                 />
               ) : (
-                <p className="text-[11px] text-slate-400 py-3 text-center">
+                <p className="text-[11.5px] text-[#8c9aad] py-3 text-center">
                   Load a scene to inspect pixel distribution.
                 </p>
               )}
             </div>
           )}
 
-          <div className="flex flex-col gap-1 bg-[#0b101d]/92 border border-slate-700/90 backdrop-blur-md rounded-lg p-1 shadow-xl">
+          <div className="flex flex-col gap-1.5">
             <button
               type="button"
               onClick={() => (aoiBbox ? onClearAoi() : onToggleDrawAoi())}
@@ -2166,10 +2129,10 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                     : 'Draw Area of Interest (AOI)'
               }
               aria-label="AOI Tool"
-              className={`p-2 rounded transition cursor-pointer ${
+              className={`w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
                 drawingAoi || aoiBbox
-                  ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/40'
-                  : 'text-slate-300 hover:bg-slate-800 hover:text-white border border-transparent'
+                  ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
+                  : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
               }`}
             >
               <Crop className="w-4 h-4" />
@@ -2185,10 +2148,10 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                   : 'Drop Temperature POI Pin on Map'
               }
               aria-label="POI Thermal Pin Tool"
-              className={`p-2 rounded transition cursor-pointer disabled:opacity-35 ${
+              className={`w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer disabled:opacity-35 ${
                 pinMode
-                  ? 'bg-amber-500 text-slate-950 font-semibold'
-                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                  ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
+                  : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
               }`}
             >
               <MapPin className="w-4 h-4" />
@@ -2196,13 +2159,46 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
             <button
               type="button"
+              onClick={onToggleImageryLayer}
+              title={
+                showImageryLayer
+                  ? 'Hide Landsat Nighttime Layer (Hold Space to peek)'
+                  : 'Show Landsat Nighttime Layer'
+              }
+              aria-label={showImageryLayer ? 'Hide Imagery Layer' : 'Show Imagery Layer'}
+              className={`w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
+                showImageryLayer
+                  ? 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
+                  : 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
+              }`}
+            >
+              {showImageryLayer ? (
+                <Eye className="w-4 h-4" />
+              ) : (
+                <EyeOff className="w-4 h-4" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={triggerZoomToScene}
+              disabled={!activeScene}
+              title="Fit active scene to viewport"
+              aria-label="Fit Scene"
+              className="w-[36px] h-[36px] flex items-center justify-center rounded-[2px] bg-[#11161d] border border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6] disabled:opacity-35 shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer"
+            >
+              <Maximize2 className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
               onClick={onToggleHistogram}
               title="Toggle Distribution Histogram"
               aria-label="Histogram Tool"
-              className={`p-2 rounded transition cursor-pointer ${
+              className={`w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
                 histogramOpen
-                  ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/40'
-                  : 'text-slate-300 hover:bg-slate-800 hover:text-white border border-transparent'
+                  ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
+                  : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
               }`}
             >
               <BarChart2 className="w-4 h-4" />
@@ -2214,12 +2210,10 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               disabled={!rendered}
               title="Download / Export Imagery & Script"
               aria-label="Download Imagery"
-              className="p-2 rounded text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-35 transition cursor-pointer"
+              className="w-[36px] h-[36px] flex items-center justify-center rounded-[2px] bg-[#11161d] border border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6] disabled:opacity-35 shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer"
             >
               <Download className="w-4 h-4" />
             </button>
-
-            <div className="h-px bg-slate-800 my-0.5" />
 
             <button
               type="button"
@@ -2230,106 +2224,75 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                   : 'Standard Fast Streaming (click for HD resolution)'
               }
               aria-label="Toggle HD Resolution"
-              className={`px-1.5 py-1.5 rounded text-[10px] font-mono font-bold transition cursor-pointer flex items-center justify-center gap-0.5 ${
+              className={`w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border text-[11px] font-mono font-semibold shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
                 hdMode
-                  ? 'bg-amber-500/25 text-amber-300 border border-amber-500/40'
-                  : 'text-slate-400 hover:bg-slate-800 hover:text-slate-100 border border-transparent'
+                  ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
+                  : 'bg-[#11161d] border-[#283240] text-[#9aa7b8] hover:bg-[#1f2937] hover:text-[#eef2f6]'
               }`}
             >
-              <Zap className="w-3 h-3" />
-              <span>HD</span>
+              HD
             </button>
           </div>
         </div>
       </div>
 
-      {/* Peeking Status Pill */}
+      {/* Peeking Status Bar */}
       {peekingBasemap && (
-        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full bg-amber-500 text-slate-950 text-xs font-bold shadow-xl pointer-events-none">
-          Peeking at {ESRI_BASEMAPS[basemap].name} (release to restore imagery)
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-[2px] bg-[#e59a24] text-[#0a0d12] text-xs font-semibold shadow-lg pointer-events-none">
+          Peeking at {ESRI_BASEMAPS[basemap].name}
         </div>
       )}
 
-      {/* Top-Left Compact Map Action Bar */}
-      <div
-        className={`absolute top-2.5 z-20 flex items-center gap-1 sm:gap-1.5 bg-[#0b101d]/92 border backdrop-blur-md rounded-full px-1.5 sm:px-2.5 py-1 shadow-xl transition-all ${
-          mapMovedFromScene
-            ? 'border-emerald-400/80 shadow-[0_0_16px_rgba(16,185,129,0.45)]'
-            : 'border-slate-700/80'
-        } ${isMobile ? 'left-[72px]' : sidebarCollapsed ? 'left-14' : 'left-3'}`}
-      >
-        <button
-          type="button"
-          onClick={triggerSearchHere}
-          disabled={searching}
-          className={`flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-full text-[11px] font-medium transition cursor-pointer disabled:opacity-60 ${
-            mapMovedFromScene && !searching
-              ? 'bg-emerald-600/90 hover:bg-emerald-500 text-white font-semibold'
-              : 'text-emerald-200 hover:bg-emerald-500/20'
+      {/* Contextual "Search this area" Prompt — only appears when user pans away from loaded scene */}
+      {mapMovedFromScene && (
+        <div
+          className={`absolute top-2.5 z-20 transition-all ${
+            isMobile ? 'left-[52px]' : sidebarCollapsed ? 'left-14' : 'left-3'
           }`}
         >
-          <Search
-            className={`w-3.5 h-3.5 ${
-              mapMovedFromScene && !searching ? 'text-white' : 'text-emerald-400'
-            }`}
-          />
-          <span className="sm:hidden">{searching ? '…' : 'Search'}</span>
-          <span className="hidden sm:inline">
-            {searching
-              ? 'Searching STAC…'
-              : mapMovedFromScene
-                ? 'Search This Area'
-                : 'Search Here'}
-          </span>
-        </button>
-
-        {activeScene && (
-          <>
-            <div className="w-px h-4 bg-slate-700" />
-            <button
-              type="button"
-              onClick={triggerZoomToScene}
-              className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded-full text-[11px] font-medium text-slate-200 hover:bg-slate-800 transition cursor-pointer"
-            >
-              <Maximize2 className="w-3 h-3 text-slate-400" />
-              <span className="sm:hidden">Fit</span>
-              <span className="hidden sm:inline">Fit Scene</span>
-            </button>
-          </>
-        )}
-      </div>
+          <button
+            type="button"
+            onClick={triggerSearchHere}
+            disabled={searching}
+            className="h-[36px] px-3 rounded-[2px] bg-[#11161d] hover:bg-[#18202b] border border-[#e59a24] text-[12px] font-medium text-[#eef2f6] shadow-[0_1px_4px_rgba(0,0,0,0.5)] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <Search className="w-3.5 h-3.5 text-[#e59a24]" />
+            <span>{searching ? 'Searching STAC…' : 'Search this area'}</span>
+          </button>
+        </div>
+      )}
 
       {/* Pinned Thermal POIs Summary List */}
       {pinnedMarkers.length > 0 && (
         <div
-          className={`absolute top-14 z-20 w-48 sm:w-52 bg-[#0b101d]/92 border border-slate-700/80 backdrop-blur rounded-lg p-2 shadow-xl space-y-1.5 transition-all ${
+          className={`absolute top-14 z-20 w-48 sm:w-52 bg-[#11161d] border border-[#283240] rounded-[2px] p-2 shadow-xl space-y-1.5 transition-all ${
             isMobile ? 'left-2.5' : sidebarCollapsed ? 'left-14' : 'left-3'
           }`}
         >
-          <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400 font-semibold">
+          <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-[#8c9aad] font-semibold">
             <span>Pinned Points ({pinnedMarkers.length})</span>
             <button
               type="button"
               onClick={onClearMarkers}
-              className="text-rose-400 hover:text-rose-300 flex items-center gap-0.5 cursor-pointer"
+              className="text-[#d9534f] hover:underline flex items-center gap-0.5 cursor-pointer"
             >
               <Trash2 className="w-3 h-3" />
               <span>Clear</span>
             </button>
           </div>
-          <div className="max-h-40 overflow-y-auto space-y-1">
+          <div className="max-h-40 overflow-y-auto divide-y divide-[#1c2430] border-t border-[#1c2430]">
             {pinnedMarkers.map((pm, idx) => (
               <div
                 key={pm.id}
-                className="flex items-center justify-between text-[11px] bg-slate-900/90 rounded px-2 py-1 border border-slate-800"
+                className="flex items-center justify-between text-[11px] py-1"
               >
-                <span className="font-mono text-slate-200">
-                  <span className="text-cyan-400 font-bold">#{idx + 1}</span> {pm.label}
+                <span className="font-mono text-[#eef2f6]">
+                  <span className="text-[#e59a24] font-semibold">#{idx + 1}</span> {pm.label}
                 </span>
                 <button
                   type="button"
                   onClick={() => onRemoveMarker(pm.id)}
-                  className="text-slate-500 hover:text-rose-400 cursor-pointer"
+                  className="text-[#667589] hover:text-[#d9534f] cursor-pointer"
                 >
                   ×
                 </button>
@@ -2339,19 +2302,55 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Bottom-Right Floating Colorbar Legend + Live Pixel Inspector (left of bottom-right zoom buttons) */}
-      <div className="absolute bottom-7 right-12 sm:bottom-4 sm:right-14 z-20 flex flex-col items-end gap-1.5 sm:gap-2 pointer-events-none pb-[env(safe-area-inset-bottom)]">
+      {/* Bottom-Right Decluttered HUD: Slim Colorbar + On-Demand Pixel Readout (no permanent empty card) */}
+      <div className="absolute bottom-7 right-12 sm:bottom-3 sm:right-14 z-20 flex flex-col items-end gap-1.5 pointer-events-none pb-[env(safe-area-inset-bottom)]">
+        {/* Compact Pixel Readout — only visible when hovering/tapping a valid pixel */}
+        {cursorReadout && (
+          <div className="pointer-events-auto bg-[#11161d]/95 border border-[#283240] rounded-[2px] px-2.5 py-1.5 shadow-[0_1px_4px_rgba(0,0,0,0.45)] w-[180px] sm:w-[252px] font-mono text-[11px]">
+            <div className="flex items-center justify-between gap-2">
+              {cursorReadout.tempC !== null ? (
+                <span className="text-[13px] font-semibold text-[#e59a24]">
+                  {cursorReadout.tempC.toFixed(1)} °C{' '}
+                  <span className="text-[10.5px] font-normal text-[#9aa7b8]">
+                    ({cursorReadout.tempK?.toFixed(1)} K)
+                  </span>
+                </span>
+              ) : cursorReadout.metricValue !== null ? (
+                <span className="text-[13px] font-semibold text-[#e59a24]">
+                  {cursorReadout.metricValue.toFixed(2)} {cursorReadout.metricUnit}
+                </span>
+              ) : (
+                <span className="text-[#eef2f6]">DN {cursorReadout.rawDn}</span>
+              )}
+              <button
+                type="button"
+                onClick={() => setCursorReadout(null)}
+                aria-label="Dismiss inspector"
+                className="md:hidden p-0.5 text-[#8c9aad] hover:text-[#eef2f6] cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+            <div className="flex items-center justify-between text-[10px] text-[#8c9aad] mt-0.5">
+              <span>
+                {cursorReadout.lat.toFixed(4)}°, {cursorReadout.lng.toFixed(4)}°
+              </span>
+              <span>DN {cursorReadout.rawDn}</span>
+            </div>
+          </div>
+        )}
+
         {rendered &&
           (presetMeta.isSingleBand || preset === 'swir-thermal-fusion' || preset === 'custom-math') && (
-            <div className="pointer-events-auto bg-[#0b101d]/92 border border-slate-700/80 backdrop-blur-md rounded-lg px-2.5 sm:px-3 py-1.5 sm:py-2 shadow-2xl w-[185px] sm:w-72">
-              <div className="flex items-center justify-between text-[10px] text-slate-300 mb-1">
-                <span className="font-semibold truncate">{presetMeta.shortLabel}</span>
-                <span className="hidden sm:inline font-mono text-slate-400">
-                  {rendered.width}×{rendered.height} px • {upsampling === 'bicubic' ? 'Bicubic' : 'Nearest'} • {calibration.loadedFromMtl ? 'MTL Calibrated' : 'L1 Planck'}
+            <div className="pointer-events-auto bg-[#11161d]/95 border border-[#283240] rounded-[2px] px-2.5 py-1.5 shadow-[0_1px_4px_rgba(0,0,0,0.45)] w-[180px] sm:w-[252px]">
+              <div className="flex items-center justify-between gap-2 text-[10.5px] text-[#d6dce6] mb-1">
+                <span className="font-medium truncate">{presetMeta.shortLabel}</span>
+                <span className="font-mono text-[9.5px] text-[#8c9aad] shrink-0">
+                  {calibration.loadedFromMtl ? 'MTL' : 'L1'}
                 </span>
               </div>
               <div
-                className="h-2.5 w-full rounded-sm border border-slate-700"
+                className="h-2 w-full rounded-[1px] border border-[#252f3d]"
                 style={{
                   background:
                     preset === 'swir-thermal-fusion'
@@ -2359,96 +2358,19 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                       : getColormapCssGradient(colormap),
                 }}
               />
-              <div className="flex justify-between text-[10px] font-mono text-slate-300 mt-1">
+              <div className="flex justify-between text-[10px] font-mono text-[#9aa7b8] mt-1">
                 <span>
-                  {minVal.toFixed(1)} {rendered.stats.unit}
-                  {rendered.stats.unit === '°C' ? ` (${(minVal + 273.15).toFixed(0)}K)` : ''}
+                  {minVal.toFixed(0)} {rendered.stats.unit}
                 </span>
                 <span>
-                  {((minVal + maxVal) / 2).toFixed(1)} {rendered.stats.unit}
+                  {((minVal + maxVal) / 2).toFixed(0)} {rendered.stats.unit}
                 </span>
                 <span>
-                  {maxVal.toFixed(1)} {rendered.stats.unit}
-                  {rendered.stats.unit === '°C' ? ` (${(maxVal + 273.15).toFixed(0)}K)` : ''}
+                  {maxVal.toFixed(0)} {rendered.stats.unit}
                 </span>
               </div>
             </div>
           )}
-
-        {/* Live Pixel Inspector HUD */}
-        {isMobile && !cursorReadout ? (
-          <div className="pointer-events-auto bg-[#0b101d]/92 border border-slate-700/80 backdrop-blur-md rounded-lg px-2.5 py-1.5 shadow-xl text-[10px] text-slate-300 flex items-center gap-1.5">
-            <Crosshair className="w-3 h-3 text-cyan-400 shrink-0" />
-            <span>Tap scene to inspect °C / DN</span>
-          </div>
-        ) : (
-          <div className="pointer-events-auto bg-[#0b101d]/92 border border-slate-700/80 backdrop-blur-md rounded-lg px-2.5 sm:px-3 py-1.5 sm:py-2 shadow-2xl w-[185px] sm:w-72">
-            <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400 font-semibold mb-1">
-              <span className="flex items-center gap-1">
-                <Crosshair className="w-3 h-3 text-cyan-400" />
-                Live Pixel Inspector
-              </span>
-              <div className="flex items-center gap-1.5">
-                {aoiBbox && (
-                  <span className="flex items-center gap-1 text-cyan-300">
-                    <Crop className="w-3 h-3" /> AOI Active
-                  </span>
-                )}
-                {cursorReadout && (
-                  <button
-                    type="button"
-                    onClick={() => setCursorReadout(null)}
-                    aria-label="Dismiss inspector"
-                    className="md:hidden p-0.5 text-slate-400 hover:text-white cursor-pointer"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {cursorReadout ? (
-              <div className="space-y-1 text-[11px] font-mono">
-                <div className="flex justify-between text-slate-300">
-                  <span>
-                    {cursorReadout.lat.toFixed(4)}°, {cursorReadout.lng.toFixed(4)}°
-                  </span>
-                  <span className="text-slate-400">EPSG:{cursorReadout.epsg}</span>
-                </div>
-
-                {cursorReadout.tempC !== null ? (
-                  <div className="flex items-baseline justify-between bg-slate-900/90 border border-slate-800 rounded px-2 py-1">
-                    <span className="text-lg font-bold text-orange-400">
-                      {cursorReadout.tempC.toFixed(2)} °C
-                    </span>
-                    <span className="text-xs text-slate-300">
-                      {cursorReadout.tempK?.toFixed(2)} K
-                    </span>
-                  </div>
-                ) : cursorReadout.metricValue !== null ? (
-                  <div className="flex items-baseline justify-between bg-slate-900/90 border border-slate-800 rounded px-2 py-1">
-                    <span className="text-sm font-bold text-cyan-300">
-                      {cursorReadout.metricValue.toFixed(2)} {cursorReadout.metricUnit}
-                    </span>
-                    <span className="text-[10px] text-slate-400">DN: {cursorReadout.rawDn}</span>
-                  </div>
-                ) : null}
-
-                <div className="flex justify-between text-[10px] text-slate-400">
-                  <span>Raw DN: {cursorReadout.rawDn}</span>
-                  {cursorReadout.radiance !== null && (
-                    <span>Lλ: {cursorReadout.radiance.toFixed(3)} W/m²·sr·µm</span>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <p className="text-[11px] text-slate-500">
-                Hover or tap over the Landsat scene to inspect calibrated Brightness Temp (°C / K),
-                Radiance, &amp; DN.
-              </p>
-            )}
-          </div>
-        )}
       </div>
     </div>
   );

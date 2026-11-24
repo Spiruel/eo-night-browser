@@ -138,9 +138,27 @@ const VALID_COLORMAPS: ColormapName[] = [
 ];
 
 const VALID_BASEMAPS: EsriBasemapId[] = ['dark-osm', 'world-imagery', 'terrain'];
+const LAST_BOOT_HIGHLIGHT_KEY = 'nightsight-last-boot-highlight';
 
-const DEFAULT_HIGHLIGHT: HighlightPin =
-  HIGHLIGHT_PINS.find((h) => h.id === 'bordeaux-peak-2026-07-24') ?? HIGHLIGHT_PINS[0];
+function pickRandomFreshHighlight(): HighlightPin {
+  if (HIGHLIGHT_PINS.length <= 1) return HIGHLIGHT_PINS[0];
+  let lastId: string | null = null;
+  try {
+    lastId = localStorage.getItem(LAST_BOOT_HIGHLIGHT_KEY);
+  } catch {
+    // Ignore storage restriction
+  }
+  const pool = lastId
+    ? HIGHLIGHT_PINS.filter((h) => h.id !== lastId)
+    : HIGHLIGHT_PINS;
+  const chosen = pool[Math.floor(Math.random() * pool.length)] ?? HIGHLIGHT_PINS[0];
+  try {
+    localStorage.setItem(LAST_BOOT_HIGHLIGHT_KEY, chosen.id);
+  } catch {
+    // Ignore storage restriction
+  }
+  return chosen;
+}
 
 const URL_PARAMS = new URLSearchParams(window.location.search);
 const URL_HIGHLIGHT_PARAM = URL_PARAMS.get('highlight');
@@ -184,10 +202,12 @@ const URL_HAS_CLOUD =
   PARSED_CLOUD >= 0 &&
   PARSED_CLOUD <= 100;
 
+const IS_FRESH_LOAD = !URL_HIGHLIGHT_PARAM && !URL_SCENE_PARAM && !URL_HAS_COORDS;
+
 const INITIAL_HIGHLIGHT: HighlightPin =
   (URL_HIGHLIGHT_PARAM &&
     HIGHLIGHT_PINS.find((h) => h.id === URL_HIGHLIGHT_PARAM)) ||
-  DEFAULT_HIGHLIGHT;
+  (IS_FRESH_LOAD ? pickRandomFreshHighlight() : HIGHLIGHT_PINS[0]);
 
 const INITIAL_PRESET: VisualizationPresetId =
   URL_PRESET_PARAM && URL_PRESET_PARAM in VISUALIZATION_PRESETS
@@ -210,7 +230,7 @@ const INITIAL_COLORMAP: ColormapName =
 const INITIAL_BASEMAP: EsriBasemapId =
   URL_BASEMAP_PARAM && VALID_BASEMAPS.includes(URL_BASEMAP_PARAM)
     ? URL_BASEMAP_PARAM
-    : INITIAL_HIGHLIGHT.basemap ?? 'dark-osm';
+    : INITIAL_HIGHLIGHT.basemap ?? 'world-imagery';
 
 const INITIAL_PANEL_TAB: SidebarTabId =
   URL_PANEL_PARAM === 'layers' || URL_PANEL_PARAM === 'effects'
@@ -360,7 +380,7 @@ export const App: React.FC = () => {
   const [minVal, setMinVal] = useState<number>(5);
   const [maxVal, setMaxVal] = useState<number>(35);
   const [gamma, setGamma] = useState<number>(1.0);
-  const [opacity, setOpacity] = useState<number>(0.92);
+  const [opacity, setOpacity] = useState<number>(INITIAL_HIGHLIGHT.opacity ?? 0.9);
   const [upsampling, setUpsampling] = useState<UpsamplingMode>('bicubic');
   const [thresholdMask, setThresholdMask] = useState<ThresholdMaskConfig>({
     enabled: false,
@@ -393,24 +413,34 @@ export const App: React.FC = () => {
 
   // Map layer visibility & ordering
   const [showImageryLayer, setShowImageryLayer] = useState(true);
-  const [showLabelsOverlay, setShowLabelsOverlay] = useState(true);
+  const [showLabelsOverlay, setShowLabelsOverlay] = useState(
+    INITIAL_HIGHLIGHT.showLabelsOverlay ?? true
+  );
   const [labelsAboveImagery, setLabelsAboveImagery] = useState(true);
-  const [footprintMode, setFootprintMode] =
-    useState<FootprintDisplayMode>('all');
+  const [footprintMode, setFootprintMode] = useState<FootprintDisplayMode>(
+    INITIAL_HIGHLIGHT.footprintMode ?? 'none'
+  );
 
   // Compare state (Copernicus Split / Opacity + ComparedLayer queue)
-  const [swipeEnabled, setSwipeEnabled] = useState(false);
-  const [compareMode, setCompareMode] = useState<CompareMode>('split');
+  const [swipeEnabled, setSwipeEnabled] = useState(
+    Boolean(IS_FRESH_LOAD || URL_HIGHLIGHT_PARAM ? INITIAL_HIGHLIGHT.compareEnabled : false)
+  );
+  const [compareMode, setCompareMode] = useState<CompareMode>(
+    INITIAL_HIGHLIGHT.compareMode ?? 'split'
+  );
   const [compareOpacity, setCompareOpacity] = useState<number>(0.75);
-  const [swipePct, setSwipePct] = useState<number>(50);
+  const [swipePct, setSwipePct] = useState<number>(
+    INITIAL_HIGHLIGHT.swipePct ?? 50
+  );
   const [autoSweep, setAutoSweep] = useState(false);
   const [juxtaposeMode, setJuxtaposeMode] = useState<JuxtaposeMode>(
-    'landsat-day-pass'
+    INITIAL_HIGHLIGHT.juxtaposeMode ?? 'landsat-day-pass'
   );
   const [compareScene, setCompareScene] = useState<StacItem | null>(null);
   const [daytimeCandidates, setDaytimeCandidates] = useState<StacItem[]>([]);
-  const [comparePreset, setComparePreset] =
-    useState<VisualizationPresetId>('true-color');
+  const [comparePreset, setComparePreset] = useState<VisualizationPresetId>(
+    INITIAL_HIGHLIGHT.comparePreset ?? 'true-color'
+  );
   const [compareCalibration, setCompareCalibration] = useState<MtlCalibration>(
     () => getDefaultCalibration('compare')
   );
@@ -1371,9 +1401,22 @@ export const App: React.FC = () => {
         setColormap(
           hl.colormap ?? VISUALIZATION_PRESETS[hl.preset].defaultColormap
         );
-        if (hl.basemap) {
-          setBasemap(hl.basemap);
+        setBasemap(hl.basemap ?? 'world-imagery');
+        setOpacity(hl.opacity ?? 0.9);
+        setFootprintMode(hl.footprintMode ?? 'none');
+        setShowLabelsOverlay(hl.showLabelsOverlay ?? true);
+        setAutoSweep(false);
+
+        if (hl.compareEnabled) {
+          setCompareMode(hl.compareMode ?? 'split');
+          setJuxtaposeMode(hl.juxtaposeMode ?? 'esri-day-satellite');
+          setComparePreset(hl.comparePreset ?? 'true-color');
+          setSwipePct(hl.swipePct ?? 55);
+          setSwipeEnabled(true);
+        } else {
+          setSwipeEnabled(false);
         }
+
         autoStretchNextRenderRef.current = true;
         handleSelectScene(primary, hl.preset, Boolean(hl.aoiBbox));
         if (hl.aoiBbox) {
