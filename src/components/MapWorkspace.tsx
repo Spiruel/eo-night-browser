@@ -42,6 +42,7 @@ import { HistogramChart } from './HistogramChart';
 interface MapWorkspaceProps {
   isMobile?: boolean;
   isLoading?: boolean;
+  loadingProgress?: number | null;
   sidebarCollapsed?: boolean;
   basemap: EsriBasemapId;
   onSelectBasemap: (id: EsriBasemapId) => void;
@@ -355,6 +356,7 @@ function applyBasemapLayersToMap(
 export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   isMobile = false,
   isLoading = false,
+  loadingProgress = null,
   sidebarCollapsed = false,
   basemap,
   onSelectBasemap,
@@ -442,6 +444,46 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   const placeBoxRef = useRef<HTMLDivElement>(null);
   const [layersOpen, setLayersOpen] = useState(false);
   const [peekingBasemap, setPeekingBasemap] = useState(false);
+  const [displayProgress, setDisplayProgress] = useState(0);
+  const [barVisible, setBarVisible] = useState(false);
+
+  // Determinate left-to-right ETA loading progress bar (real stage progress + smooth asymptotic trickle)
+  useEffect(() => {
+    if (isLoading) {
+      setBarVisible(true);
+      setDisplayProgress((prev) => {
+        const floor = loadingProgress !== null ? Math.max(10, loadingProgress) : 12;
+        return prev > floor && prev < 98 ? prev : floor;
+      });
+      const id = window.setInterval(() => {
+        setDisplayProgress((prev) => {
+          if (prev >= 92) return prev;
+          return Math.min(92, prev + Math.max(0.7, (92 - prev) * 0.08));
+        });
+      }, 160);
+      return () => window.clearInterval(id);
+    }
+
+    if (barVisible) {
+      setDisplayProgress(100);
+      const hideTimer = window.setTimeout(() => {
+        setBarVisible(false);
+      }, 240);
+      const resetTimer = window.setTimeout(() => {
+        setDisplayProgress(0);
+      }, 540);
+      return () => {
+        window.clearTimeout(hideTimer);
+        window.clearTimeout(resetTimer);
+      };
+    }
+  }, [isLoading, barVisible]);
+
+  useEffect(() => {
+    if (isLoading && loadingProgress !== null) {
+      setDisplayProgress((prev) => Math.max(prev, Math.min(96, loadingProgress)));
+    }
+  }, [isLoading, loadingProgress]);
   const [placeOpen, setPlaceOpen] = useState(false);
   const [placeQuery, setPlaceQuery] = useState('');
   const [placeResults, setPlaceResults] = useState<GeocodeResult[]>([]);
@@ -1641,16 +1683,22 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
   return (
     <div className="relative flex-1 h-full overflow-hidden bg-[#0a0d12]">
-      {/* Borderless Top-of-Map Copernicus Loading Progress Bar */}
+      {/* Borderless Top-of-Map Determinate ETA Progress Bar */}
       <div
         role="progressbar"
         aria-label="Loading map imagery"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(displayProgress)}
         aria-busy={isLoading}
         className={`absolute top-0 left-0 right-0 h-[3px] z-40 pointer-events-none overflow-hidden transition-opacity duration-300 ${
-          isLoading ? 'opacity-100' : 'opacity-0'
+          barVisible ? 'opacity-100' : 'opacity-0'
         }`}
       >
-        <div className="h-full w-1/2 bg-gradient-to-r from-transparent via-[#e59a24] to-[#f4be5e] animate-map-progress" />
+        <div
+          className="h-full bg-[#e59a24] transition-[width] duration-200 ease-out"
+          style={{ width: `${displayProgress}%` }}
+        />
       </div>
 
       {/* Primary Map Container */}
@@ -2240,24 +2288,33 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Contextual "Search this area" Prompt — only appears when user pans away from loaded scene */}
-      {mapMovedFromScene && (
-        <div
-          className={`absolute top-2.5 z-20 transition-all ${
-            isMobile ? 'left-[52px]' : sidebarCollapsed ? 'left-14' : 'left-3'
+      {/* Persistent Top-Left "Search this area" Button (highlighted when panned away from active scene) */}
+      <div
+        className={`absolute top-2.5 z-20 transition-all ${
+          isMobile ? 'left-[92px]' : sidebarCollapsed ? 'left-14' : 'left-3'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={triggerSearchHere}
+          disabled={searching}
+          className={`h-[36px] px-2.5 sm:px-3 rounded-[2px] bg-[#11161d] hover:bg-[#18202b] border text-[12px] font-medium text-[#eef2f6] shadow-[0_1px_4px_rgba(0,0,0,0.45)] flex items-center gap-1.5 sm:gap-2 transition-colors cursor-pointer disabled:opacity-60 ${
+            mapMovedFromScene
+              ? 'border-[#e59a24]'
+              : 'border-[#283240] hover:border-[#364457]'
           }`}
         >
-          <button
-            type="button"
-            onClick={triggerSearchHere}
-            disabled={searching}
-            className="h-[36px] px-3 rounded-[2px] bg-[#11161d] hover:bg-[#18202b] border border-[#e59a24] text-[12px] font-medium text-[#eef2f6] shadow-[0_1px_4px_rgba(0,0,0,0.5)] flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
-          >
-            <Search className="w-3.5 h-3.5 text-[#e59a24]" />
-            <span>{searching ? 'Searching STAC…' : 'Search this area'}</span>
-          </button>
-        </div>
-      )}
+          <Search
+            className={`w-3.5 h-3.5 shrink-0 ${
+              mapMovedFromScene ? 'text-[#e59a24]' : 'text-[#8c9aad]'
+            }`}
+          />
+          <span className="sm:hidden">{searching ? '…' : 'Search'}</span>
+          <span className="hidden sm:inline">
+            {searching ? 'Searching STAC…' : 'Search this area'}
+          </span>
+        </button>
+      </div>
 
       {/* Pinned Thermal POIs Summary List */}
       {pinnedMarkers.length > 0 && (

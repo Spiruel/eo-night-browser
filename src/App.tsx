@@ -359,6 +359,7 @@ export const App: React.FC = () => {
     Partial<Record<BandKey, RasterOverview>>
   >({});
   const [loadingStatus, setLoadingStatus] = useState<string | null>(null);
+  const [loadingProgress, setLoadingProgress] = useState<number | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
 
   // Visualization parameters
@@ -498,14 +499,29 @@ export const App: React.FC = () => {
 
       setRenderError(null);
       setLoadingStatus(`Streaming ${needed.join(', ')} COG…`);
+      setLoadingProgress(12);
       if (shouldAutoStretch) {
         autoStretchNextRenderRef.current = true;
       }
 
       try {
-        const mtlPromise = fetchSceneMtl(item);
+        const totalSteps = needed.length + 1;
+        let completedSteps = 0;
+        const bumpProgress = () => {
+          if (loadSeqRef.current !== seq) return;
+          completedSteps += 1;
+          setLoadingProgress(
+            Math.min(92, Math.round(12 + (completedSteps / totalSteps) * 78))
+          );
+        };
+
+        const mtlPromise = fetchSceneMtl(item).then((res) => {
+          bumpProgress();
+          return res;
+        });
         const bandPromises = needed.map(async (bk) => {
           const ov = await fetchBandOverview(item, bk, isHd);
+          bumpProgress();
           return [bk, ov] as const;
         });
 
@@ -524,9 +540,11 @@ export const App: React.FC = () => {
           }
           return base;
         });
+        setLoadingProgress(100);
         setLoadingStatus(null);
       } catch (err) {
         if (loadSeqRef.current !== seq) return;
+        setLoadingProgress(null);
         setLoadingStatus(null);
         setRenderError(
           err instanceof Error ? err.message : 'Failed loading COG overview'
@@ -2124,6 +2142,7 @@ export const App: React.FC = () => {
             findingDaytime ||
             primaryMosaicLoading
           }
+          loadingProgress={loadingProgress}
           sidebarCollapsed={sidebarCollapsed}
           basemap={basemap}
           onSelectBasemap={setBasemap}
