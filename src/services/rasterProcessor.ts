@@ -21,6 +21,20 @@ interface CubicAxisTable {
   nearest: Int32Array;
 }
 
+function sampleBandRange(band: Uint16Array): { p2: number; p98: number } {
+  const step = Math.max(1, Math.floor(band.length / 12000));
+  const samples: number[] = [];
+  for (let i = 0; i < band.length; i += step) {
+    const v = band[i];
+    if (v > 0) samples.push(v);
+  }
+  if (samples.length === 0) return { p2: 0, p98: 65535 };
+  samples.sort((a, b) => a - b);
+  const p2 = samples[Math.floor((samples.length - 1) * 0.02)];
+  const p98 = samples[Math.floor((samples.length - 1) * 0.98)];
+  return { p2, p98: Math.max(p2 + 1, p98) };
+}
+
 function buildCubicAxisTable(srcLen: number, outLen: number): CubicAxisTable {
   const idx = new Int32Array(outLen * 4);
   const weights = new Float32Array(outLen * 4);
@@ -296,6 +310,11 @@ export function getRecommendedRangeForPreset(
     const hi = Math.ceil(Math.max(stats.p98, lo + 1) * 10) / 10;
     return [lo, hi];
   }
+  if (preset === 'swir-b7-osint') {
+    const floor = 5038;
+    const ceil = Math.max(6200, Math.round(Math.min(stats.max * 0.52, 8500)));
+    return [floor, ceil];
+  }
   if (preset === 'swir-fire') {
     // At night, OLI SWIR dark offset sits at ~5000 DN (p99 ~5003-5038); flares/lava spike 5150-65535
     const floor = 5020;
@@ -314,6 +333,125 @@ export function getRecommendedRangeForPreset(
   return [Number(stats.p2.toFixed(2)), Number(Math.max(stats.p98, stats.p2 + 0.1).toFixed(2))];
 }
 
+export interface TrueColorBalance {
+  minR: number;
+  minG: number;
+  minB: number;
+  spanR: number;
+  spanG: number;
+  spanB: number;
+  refSunSin: number;
+}
+
+export function computeTrueColorBalance(
+  rBand: Uint16Array,
+  gBand: Uint16Array,
+  bBand: Uint16Array,
+  minVal: number,
+  maxVal: number,
+  sunElevationDeg = 35
+): TrueColorBalance {
+  const rr = sampleBandRange(rBand);
+  const rg = sampleBandRange(gBand);
+  const rb = sampleBandRange(bBand);
+  const safeSpan = Math.max(1e-5, maxVal - minVal);
+  const p2Mean = (rr.p2 + rg.p2 + rb.p2) / 3;
+  const meanSpan = Math.max(
+    1,
+    (rr.p98 - rr.p2 + (rg.p98 - rg.p2) + (rb.p98 - rb.p2)) / 3
+  );
+  const channelScale = (span: number) =>
+    Math.max(0.75, Math.min(1.35, span / meanSpan)) * safeSpan;
+
+  return {
+    minR: minVal + (rr.p2 - p2Mean),
+    minG: minVal + (rg.p2 - p2Mean),
+    minB: minVal + (rb.p2 - p2Mean),
+    spanR: Math.max(1, channelScale(rr.p98 - rr.p2)),
+    spanG: Math.max(1, channelScale(rg.p98 - rg.p2)),
+    spanB: Math.max(1, channelScale(rb.p98 - rb.p2)),
+    refSunSin: Math.max(0.15, Math.sin((sunElevationDeg * Math.PI) / 180)),
+  };
+}
+
+/**
+ * Computes a shared True Colour balance across multi-tile daytime mosaics using
+ * the darkest tile's 2nd percentile so dark ocean water is preserved alongside bright terrain.
+ */
+export function computeMultiTileTrueColorBalance(
+  tiles: Array<{
+    rBand: Uint16Array;
+    gBand: Uint16Array;
+    bBand: Uint16Array;
+    sunElevationDeg?: number;
+  }>,
+  fallbackMin: number,
+  fallbackMax: number
+): TrueColorBalance | undefined {
+  if (tiles.length === 0) return undefined;
+  const refSunSin = Math.max(
+    0.15,
+    Math.sin(((tiles[0].sunElevationDeg ?? 35) * Math.PI) / 180)
+  );
+  let minP2 = Infinity;
+  let maxP98 = -Infinity;
+  let sumR = 0;
+  let sumG = 0;
+  let sumB = 0;
+  let sumSpanR = 0;
+  let sumSpanG = 0;
+  let sumSpanB = 0;
+
+  for (const t of tiles) {
+    const sunSin = Math.max(
+      0.15,
+      Math.sin(((t.sunElevationDeg ?? 35) * Math.PI) / 180)
+    );
+    const scale = refSunSin / sunSin;
+    const adj = (v: number) => 5000 + (v - 5000) * scale;
+    const rr = sampleBandRange(t.rBand);
+    const rg = sampleBandRange(t.gBand);
+    const rb = sampleBandRange(t.bBand);
+    const rP2 = adj(rr.p2);
+    const gP2 = adj(rg.p2);
+    const bP2 = adj(rb.p2);
+    const rP98 = adj(rr.p98);
+    const gP98 = adj(rg.p98);
+    const bP98 = adj(rb.p98);
+    const p2Mean = (rP2 + gP2 + bP2) / 3;
+    const p98Mean = (rP98 + gP98 + bP98) / 3;
+    if (p2Mean < minP2) minP2 = p2Mean;
+    if (p98Mean > maxP98) maxP98 = p98Mean;
+    sumR += rP2 - p2Mean;
+    sumG += gP2 - p2Mean;
+    sumB += bP2 - p2Mean;
+    sumSpanR += Math.max(1, rP98 - rP2);
+    sumSpanG += Math.max(1, gP98 - gP2);
+    sumSpanB += Math.max(1, bP98 - bP2);
+  }
+
+  const n = tiles.length;
+  const lo = Number.isFinite(minP2) ? minP2 : fallbackMin;
+  const hi = Number.isFinite(maxP98) && maxP98 > lo ? maxP98 : fallbackMax;
+  const safeSpan = Math.max(1, hi - lo);
+  const avgSpanR = sumSpanR / n;
+  const avgSpanG = sumSpanG / n;
+  const avgSpanB = sumSpanB / n;
+  const meanSpan = Math.max(1, (avgSpanR + avgSpanG + avgSpanB) / 3);
+  const channelScale = (span: number) =>
+    Math.max(0.75, Math.min(1.35, span / meanSpan)) * safeSpan;
+
+  return {
+    minR: lo + sumR / n,
+    minG: lo + sumG / n,
+    minB: lo + sumB / n,
+    spanR: Math.max(1, channelScale(avgSpanR)),
+    spanG: Math.max(1, channelScale(avgSpanG)),
+    spanB: Math.max(1, channelScale(avgSpanB)),
+    refSunSin,
+  };
+}
+
 export interface RenderParams {
   item: StacItem;
   bands: Partial<Record<BandKey, RasterOverview>>;
@@ -327,6 +465,7 @@ export interface RenderParams {
   customMath: CustomMathConfig;
   aoiBbox: [number, number, number, number] | null;
   upsampling?: UpsamplingMode;
+  trueColorBalance?: TrueColorBalance;
 }
 
 export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput | null {
@@ -343,6 +482,7 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
     customMath,
     aoiBbox,
     upsampling = 'bicubic',
+    trueColorBalance,
   } = params;
 
   const presetBandKeys: BandKey[] =
@@ -352,8 +492,10 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
         ? ['lwir12']
         : preset === 'split-window'
           ? ['lwir11', 'lwir12']
-          : preset === 'swir-fire'
-            ? ['swir22', 'swir16', 'nir08']
+          : preset === 'swir-b7-osint'
+            ? ['swir22']
+            : preset === 'swir-fire'
+              ? ['swir22', 'swir16', 'nir08']
             : preset === 'swir-thermal-fusion'
               ? ['swir22', 'swir16', 'lwir11']
               : preset === 'true-color'
@@ -471,6 +613,32 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
       rgba[pIdx + 2] = lut[cIdx + 2];
       rgba[pIdx + 3] = 255;
     }
+  } else if (preset === 'swir-b7-osint') {
+    const b7 = getGrid('swir22');
+    if (!b7) return null;
+    unit = 'DN';
+    thresholdValueForStats = null;
+
+    for (let i = 0; i < totalPixels; i++) {
+      const dn = b7[i];
+      primaryRawDn[i] = dn;
+      if (dn === 0) continue;
+      valuesGrid[i] = dn;
+
+      const rawNorm = (dn - minVal) / safeSpan;
+      if (rawNorm <= 0) continue; // keep alpha=0 so Dark OSM streets & labels shine through cleanly
+
+      const alpha = Math.min(255, Math.round(Math.pow(clamp01(rawNorm / 0.06), 0.55) * 255));
+      if (alpha === 0) continue;
+
+      const colorNorm = Math.pow(clamp01(rawNorm), 0.42 * invGamma);
+      const cIdx = Math.min(255, Math.max(0, Math.round(colorNorm * 255))) * 3;
+      const pIdx = i * 4;
+      rgba[pIdx] = lut[cIdx];
+      rgba[pIdx + 1] = lut[cIdx + 1];
+      rgba[pIdx + 2] = lut[cIdx + 2];
+      rgba[pIdx + 3] = alpha;
+    }
   } else if (preset === 'swir-fire') {
     const b7 = getGrid('swir22');
     const b6 = getGrid('swir16');
@@ -565,6 +733,23 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
     unit = 'DN';
     thresholdValueForStats = null;
 
+    // Use shared cross-tile TOA balance when compositing multiple Landsat swaths, or local Rayleigh balance otherwise
+    const bal =
+      trueColorBalance ??
+      computeTrueColorBalance(
+        rBand,
+        gBand,
+        bBand,
+        minVal,
+        maxVal,
+        item.properties['view:sun_elevation'] ?? 35
+      );
+    const tileSunSin = Math.max(
+      0.15,
+      Math.sin(((item.properties['view:sun_elevation'] ?? 35) * Math.PI) / 180)
+    );
+    const sunScale = trueColorBalance ? bal.refSunSin / tileSunSin : 1;
+
     for (let i = 0; i < totalPixels; i++) {
       const dnR = rBand[i];
       const dnG = gBand[i];
@@ -572,11 +757,15 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
       primaryRawDn[i] = dnR;
       if (dnR === 0 && dnG === 0 && dnB === 0) continue;
 
-      valuesGrid[i] = (dnR + dnG + dnB) / 3;
+      const eqR = sunScale === 1 ? dnR : 5000 + (dnR - 5000) * sunScale;
+      const eqG = sunScale === 1 ? dnG : 5000 + (dnG - 5000) * sunScale;
+      const eqB = sunScale === 1 ? dnB : 5000 + (dnB - 5000) * sunScale;
+      valuesGrid[i] = (eqR + eqG + eqB) / 3;
+
       const pIdx = i * 4;
-      rgba[pIdx] = Math.round(Math.pow(clamp01((dnR - minVal) / safeSpan), invGamma) * 255);
-      rgba[pIdx + 1] = Math.round(Math.pow(clamp01((dnG - minVal) / safeSpan), invGamma) * 255);
-      rgba[pIdx + 2] = Math.round(Math.pow(clamp01((dnB - minVal) / safeSpan), invGamma) * 255);
+      rgba[pIdx] = Math.round(Math.pow(clamp01((eqR - bal.minR) / bal.spanR), invGamma) * 255);
+      rgba[pIdx + 1] = Math.round(Math.pow(clamp01((eqG - bal.minG) / bal.spanG), invGamma) * 255);
+      rgba[pIdx + 2] = Math.round(Math.pow(clamp01((eqB - bal.minB) / bal.spanB), invGamma) * 255);
       rgba[pIdx + 3] = 255;
     }
   } else if (preset === 'custom-math') {

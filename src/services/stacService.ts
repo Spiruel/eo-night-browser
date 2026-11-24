@@ -1,12 +1,26 @@
 import { fromArrayBuffer } from 'geotiff';
 import type {
   BandKey,
+  DaytimeCompositeInfo,
   MtlCalibration,
   RasterOverview,
   SearchFilters,
+  SearchSortBy,
   StacItem,
   StacSearchResponse,
 } from '../types/landsat';
+
+export interface GeocodeResult {
+  displayName: string;
+  lat: number;
+  lng: number;
+  bbox?: [number, number, number, number];
+}
+
+export interface DaytimeCompositeResult {
+  composite: DaytimeCompositeInfo;
+  allCandidates: StacItem[];
+}
 import { getDefaultCalibration, parseMtlJson } from '../utils/calibration';
 
 const DEFAULT_WORKER_URL = 'https://nightsight-usgs-proxy.spiruel.workers.dev';
@@ -145,6 +159,125 @@ function bboxesIntersect(
   return a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
 }
 
+function sortStacItems(
+  items: StacItem[],
+  sortBy: SearchSortBy,
+  centerLng: number,
+  centerLat: number
+): StacItem[] {
+  return [...items].sort((a, b) => {
+    if (sortBy === 'newest') {
+      return b.properties.datetime.localeCompare(a.properties.datetime);
+    }
+    if (sortBy === 'oldest') {
+      return a.properties.datetime.localeCompare(b.properties.datetime);
+    }
+    if (sortBy === 'darkest') {
+      const sa = a.properties['view:sun_elevation'] ?? 90;
+      const sb = b.properties['view:sun_elevation'] ?? 90;
+      if (Math.abs(sa - sb) > 1e-4) return sa - sb;
+      return b.properties.datetime.localeCompare(a.properties.datetime);
+    }
+    if (sortBy === 'clearest') {
+      const ca = a.properties['eo:cloud_cover'] ?? 101;
+      const cb = b.properties['eo:cloud_cover'] ?? 101;
+      if (Math.abs(ca - cb) > 1e-4) return ca - cb;
+      return b.properties.datetime.localeCompare(a.properties.datetime);
+    }
+    const da = pointToBboxDistSq(centerLng, centerLat, a.bbox);
+    const db = pointToBboxDistSq(centerLng, centerLat, b.bbox);
+    if (Math.abs(da - db) > 1e-6) {
+      return da - db;
+    }
+    return b.properties.datetime.localeCompare(a.properties.datetime);
+  });
+}
+
+function itemMatchesMonthAndCloud(
+  item: StacItem,
+  filters: SearchFilters
+): boolean {
+  if (filters.selectedMonths.length > 0) {
+    const month = Number(item.properties.datetime.slice(5, 7));
+    if (!filters.selectedMonths.includes(month)) return false;
+  }
+
+  if (filters.orbitMode !== 'night-only' && filters.maxCloudCover < 100) {
+    const cc = item.properties['eo:cloud_cover'];
+    if (filters.orbitMode === 'day-only') {
+      if (cc === undefined || cc < 0 || cc > filters.maxCloudCover) return false;
+    } else if (cc !== undefined && cc >= 0 && cc > filters.maxCloudCover) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+export async function geocodePlace(query: string): Promise<GeocodeResult[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+
+  const coordMatch = trimmed.match(
+    /^\s*(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)\s*$/
+  );
+  if (coordMatch) {
+    const lat = Number(coordMatch[1]);
+    const lng = Number(coordMatch[2]);
+    if (
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      lat >= -90 &&
+      lat <= 90 &&
+      lng >= -180 &&
+      lng <= 180
+    ) {
+      return [
+        {
+          displayName: `Coordinates (${lat.toFixed(4)}°, ${lng.toFixed(4)}°)`,
+          lat,
+          lng,
+          bbox: [
+            Math.max(-180, lng - 0.45),
+            Math.max(-85, lat - 0.35),
+            Math.min(180, lng + 0.45),
+            Math.min(85, lat + 0.35),
+          ],
+        },
+      ];
+    }
+  }
+
+  const resp = await fetch(
+    `https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(trimmed)}`
+  );
+  if (!resp.ok) {
+    throw new Error(`Place search failed (${resp.status})`);
+  }
+  const rows = (await resp.json()) as Array<{
+    display_name: string;
+    lat: string;
+    lon: string;
+    boundingbox?: [string, string, string, string];
+  }>;
+
+  return rows.map((row) => {
+    const lat = Number(row.lat);
+    const lng = Number(row.lon);
+    const bb = row.boundingbox;
+    const bbox: [number, number, number, number] | undefined =
+      bb && bb.length === 4
+        ? [Number(bb[2]), Number(bb[0]), Number(bb[3]), Number(bb[1])]
+        : undefined;
+    return {
+      displayName: row.display_name,
+      lat,
+      lng,
+      bbox,
+    };
+  });
+}
+
 function filterStaticItems(
   items: StacItem[],
   bbox: [number, number, number, number],
@@ -152,41 +285,53 @@ function filterStaticItems(
 ): StacItem[] {
   const allowedPlatforms =
     filters.platforms.length > 0 ? filters.platforms : ['LANDSAT_8', 'LANDSAT_9'];
+  const centerLng = (bbox[0] + bbox[2]) / 2;
+  const centerLat = (bbox[1] + bbox[3]) / 2;
 
-  return items
-    .filter((item) => {
-      if (!bboxesIntersect(item.bbox, bbox)) return false;
-      if (!allowedPlatforms.includes(item.properties.platform)) return false;
+  const filtered = items.filter((item) => {
+    if (!bboxesIntersect(item.bbox, bbox)) return false;
+    if (!allowedPlatforms.includes(item.properties.platform)) return false;
 
-      const sun = item.properties['view:sun_elevation'] ?? 0;
-      if (filters.orbitMode === 'night-only' && sun >= filters.maxSunElevation) {
-        return false;
-      }
-      if (filters.orbitMode === 'twilight-and-night' && sun >= 10) return false;
-      if (filters.orbitMode === 'day-only' && sun <= 15) return false;
+    const sun = item.properties['view:sun_elevation'] ?? 0;
+    if (filters.orbitMode === 'night-only' && sun >= filters.maxSunElevation) {
+      return false;
+    }
+    if (filters.orbitMode === 'twilight-and-night' && sun >= 10) return false;
+    if (filters.orbitMode === 'day-only' && sun <= 15) return false;
 
-      if (
-        filters.wrsPath.trim() &&
-        item.properties['landsat:wrs_path'] !==
-          filters.wrsPath.trim().padStart(3, '0')
-      ) {
-        return false;
-      }
-      if (
-        filters.wrsRow.trim() &&
-        item.properties['landsat:wrs_row'] !==
-          filters.wrsRow.trim().padStart(3, '0')
-      ) {
-        return false;
-      }
+    if (
+      filters.collectionCategory !== 'all' &&
+      item.properties['landsat:collection_category'] !== filters.collectionCategory
+    ) {
+      return false;
+    }
 
-      const day = item.properties.datetime.slice(0, 10);
-      if (filters.startDate && day < filters.startDate) return false;
-      if (filters.endDate && day > filters.endDate) return false;
+    if (
+      filters.wrsPath.trim() &&
+      item.properties['landsat:wrs_path'] !==
+        filters.wrsPath.trim().padStart(3, '0')
+    ) {
+      return false;
+    }
+    if (
+      filters.wrsRow.trim() &&
+      item.properties['landsat:wrs_row'] !==
+        filters.wrsRow.trim().padStart(3, '0')
+    ) {
+      return false;
+    }
 
-      return true;
-    })
-    .slice(0, filters.limit);
+    const day = item.properties.datetime.slice(0, 10);
+    if (filters.startDate && day < filters.startDate) return false;
+    if (filters.endDate && day > filters.endDate) return false;
+
+    return itemMatchesMonthAndCloud(item, filters);
+  });
+
+  return sortStacItems(filtered, filters.sortBy, centerLng, centerLat).slice(
+    0,
+    filters.limit
+  );
 }
 
 export async function signS3UrlDirect(s3Url: string): Promise<string> {
@@ -288,6 +433,15 @@ export async function searchLandsatScenes(
       query['view:sun_elevation'] = { lt: 10 };
     } else if (filters.orbitMode === 'day-only') {
       query['view:sun_elevation'] = { gt: 15 };
+      if (filters.maxCloudCover < 100) {
+        query['eo:cloud_cover'] = { lte: filters.maxCloudCover };
+      }
+    }
+
+    if (filters.collectionCategory !== 'all') {
+      query['landsat:collection_category'] = {
+        eq: filters.collectionCategory,
+      };
     }
 
     if (filters.wrsPath.trim()) {
@@ -301,10 +455,15 @@ export async function searchLandsatScenes(
       };
     }
 
+    const requestLimit =
+      filters.selectedMonths.length > 0
+        ? Math.min(120, Math.max(filters.limit * 2, 60))
+        : filters.limit;
+
     const body: Record<string, unknown> = {
       collections: ['landsat-c2l1'],
       bbox: normBbox,
-      limit: filters.limit,
+      limit: requestLimit,
       query,
     };
 
@@ -347,14 +506,15 @@ export async function searchLandsatScenes(
       }
     }
 
-    const sorted = [...(data.features ?? [])].sort((a, b) => {
-      const da = pointToBboxDistSq(centerLng, centerLat, a.bbox);
-      const db = pointToBboxDistSq(centerLng, centerLat, b.bbox);
-      if (Math.abs(da - db) > 1e-6) {
-        return da - db;
-      }
-      return b.properties.datetime.localeCompare(a.properties.datetime);
-    });
+    const filtered = (data.features ?? []).filter((item) =>
+      itemMatchesMonthAndCloud(item, filters)
+    );
+    const sorted = sortStacItems(
+      filtered,
+      filters.sortBy,
+      centerLng,
+      centerLat
+    ).slice(0, filters.limit);
 
     return {
       ...data,
@@ -378,44 +538,267 @@ export async function searchLandsatScenes(
   };
 }
 
-export async function findMatchingDaytimeScenes(
+function pointInRing(pt: [number, number], ring: number[][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0];
+    const yi = ring[i][1];
+    const xj = ring[j][0];
+    const yj = ring[j][1];
+    const intersect =
+      yi > pt[1] !== yj > pt[1] &&
+      pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function pointInGeometry(
+  pt: [number, number],
+  geom: StacItem['geometry'] | undefined
+): boolean {
+  if (!geom) return false;
+  if (geom.type === 'Polygon') {
+    return geom.coordinates.length > 0 && pointInRing(pt, geom.coordinates[0]);
+  }
+  if (geom.type === 'MultiPolygon') {
+    return geom.coordinates.some(
+      (poly) => poly.length > 0 && pointInRing(pt, poly[0])
+    );
+  }
+  return false;
+}
+
+function sampleNightSwathPoints(nightItem: StacItem): [number, number][] {
+  const [w, s, e, n] = nightItem.bbox;
+  const gridN = 14;
+  const polyPts: [number, number][] = [];
+  const allPts: [number, number][] = [];
+  for (let iy = 0; iy < gridN; iy++) {
+    for (let ix = 0; ix < gridN; ix++) {
+      const pt: [number, number] = [
+        w + ((ix + 0.5) / gridN) * (e - w),
+        s + ((iy + 0.5) / gridN) * (n - s),
+      ];
+      allPts.push(pt);
+      if (pointInGeometry(pt, nightItem.geometry)) {
+        polyPts.push(pt);
+      }
+    }
+  }
+  return polyPts.length >= 16 ? polyPts : allPts;
+}
+
+function buildDaytimeCompositeFromPool(
   nightItem: StacItem,
-  viewportBbox?: [number, number, number, number]
-): Promise<StacItem[]> {
-  const [w, s, e, n] = viewportBbox ?? nightItem.bbox;
-  const cx = (w + e) / 2;
-  const cy = (s + n) / 2;
-  const tightBbox: [number, number, number, number] = [
-    cx - 0.12,
-    cy - 0.12,
-    cx + 0.12,
-    cy + 0.12,
+  pool: StacItem[],
+  focalPt: [number, number],
+  pts: [number, number][]
+): DaytimeCompositeResult {
+  const nightMs = Date.parse(nightItem.properties.datetime);
+  const lhsWrs = `${nightItem.properties['landsat:wrs_path'] ?? '???'}/${nightItem.properties['landsat:wrs_row'] ?? '???'}`;
+
+  const byTile = new Map<string, { item: StacItem; score: number }>();
+  for (const item of pool) {
+    const key = `${item.properties['landsat:wrs_path'] ?? '???'}/${item.properties['landsat:wrs_row'] ?? '???'}`;
+    const dDays = Math.abs(Date.parse(item.properties.datetime) - nightMs) / 86_400_000;
+    const cc = item.properties['eo:cloud_cover'] ?? 50;
+    const thermalBonus = item.assets?.lwir11 ? 0 : 0.6;
+    const score = dDays + cc * 0.45 + thermalBonus;
+    const cur = byTile.get(key);
+    if (!cur || score < cur.score) {
+      byTile.set(key, { item, score });
+    }
+  }
+
+  const tileEntries = Array.from(byTile.values()).map((entry) => {
+    const coveredIdx: number[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      if (pointInGeometry(pts[i], entry.item.geometry)) {
+        coveredIdx.push(i);
+      }
+    }
+    const coversFocal = pointInGeometry(focalPt, entry.item.geometry);
+    return { ...entry, coveredIdx, coversFocal };
+  });
+
+  const covered = new Set<number>();
+  const chosen: typeof tileEntries = [];
+  let singleTileCoveragePct = 0;
+
+  for (let step = 0; step < 4; step++) {
+    let best: (typeof tileEntries)[number] | null = null;
+    let bestGain = 0;
+    const candidates =
+      step === 0 && tileEntries.some((t) => t.coversFocal)
+        ? tileEntries.filter((t) => t.coversFocal)
+        : tileEntries;
+
+    for (const t of candidates) {
+      if (chosen.includes(t)) continue;
+      let gain = 0;
+      for (const idx of t.coveredIdx) {
+        if (!covered.has(idx)) gain++;
+      }
+      if (step === 0) {
+        // Balance focal coverage fraction vs temporal proximity/clarity for tile #1
+        const weightedGain = gain - t.score * 0.9;
+        const bestWeighted = best ? bestGain - best.score * 0.9 : -Infinity;
+        if (!best || weightedGain > bestWeighted) {
+          best = t;
+          bestGain = gain;
+        }
+      } else if (
+        gain > bestGain ||
+        (gain === bestGain && best && t.score < best.score)
+      ) {
+        best = t;
+        bestGain = gain;
+      }
+    }
+
+    if (!best || bestGain === 0) break;
+    if (step > 0 && bestGain / pts.length < 0.025) break;
+
+    chosen.push(best);
+    if (step === 0) {
+      singleTileCoveragePct = Math.round(
+        (best.coveredIdx.length / pts.length) * 100
+      );
+    }
+    for (const idx of best.coveredIdx) covered.add(idx);
+    if (covered.size / pts.length >= 0.96) break;
+  }
+
+  const compositeCoveragePct =
+    pts.length > 0 ? Math.round((covered.size / pts.length) * 100) : 0;
+
+  const sortedCandidates = [...pool].sort((a, b) => {
+    const focA = pointInGeometry(focalPt, a.geometry) ? 0 : 1;
+    const focB = pointInGeometry(focalPt, b.geometry) ? 0 : 1;
+    if (focA !== focB) return focA - focB;
+    const ca = a.properties['eo:cloud_cover'] ?? 50;
+    const cb = b.properties['eo:cloud_cover'] ?? 50;
+    const clearA = ca <= 40 ? 0 : 1;
+    const clearB = cb <= 40 ? 0 : 1;
+    if (clearA !== clearB) return clearA - clearB;
+    const da = Math.abs(Date.parse(a.properties.datetime) - nightMs);
+    const db = Math.abs(Date.parse(b.properties.datetime) - nightMs);
+    if (da !== db) return da - db;
+    return ca - cb;
+  });
+
+  const tiles = chosen.map((c) => c.item);
+  return {
+    composite: {
+      tiles,
+      singleTileCoveragePct,
+      compositeCoveragePct,
+      isComposite: tiles.length > 1,
+      lhsWrs,
+    },
+    allCandidates: sortedCandidates,
+  };
+}
+
+export async function findMatchingDaytimeComposite(
+  nightItem: StacItem,
+  viewportBbox?: [number, number, number, number],
+  requiredBands: BandKey[] = ['red', 'green', 'blue']
+): Promise<DaytimeCompositeResult> {
+  let anchorBbox = nightItem.bbox;
+  if (viewportBbox && bboxesIntersect(viewportBbox, nightItem.bbox)) {
+    anchorBbox = [
+      Math.max(viewportBbox[0], nightItem.bbox[0]),
+      Math.max(viewportBbox[1], nightItem.bbox[1]),
+      Math.min(viewportBbox[2], nightItem.bbox[2]),
+      Math.min(viewportBbox[3], nightItem.bbox[3]),
+    ];
+  }
+  const focalPt: [number, number] = [
+    (anchorBbox[0] + anchorBbox[2]) / 2,
+    (anchorBbox[1] + anchorBbox[3]) / 2,
   ];
+  const pts = sampleNightSwathPoints(nightItem);
+  const nightMs = Date.parse(nightItem.properties.datetime);
+
+  const isEligibleCandidate = (it: StacItem) =>
+    it.id !== nightItem.id &&
+    requiredBands.every((bk) => Boolean(it.assets?.[bk]));
 
   if (USE_LIVE_API) {
-    try {
+    const querySwathWindow = async (
+      daysHalfWindow: number | null,
+      maxCloud: number | null,
+      limit: number
+    ): Promise<StacItem[]> => {
+      const query: Record<string, unknown> = {
+        'view:sun_elevation': { gt: 12 },
+        platform: { in: ['LANDSAT_8', 'LANDSAT_9'] },
+      };
+      if (maxCloud !== null) {
+        query['eo:cloud_cover'] = { lte: maxCloud };
+      }
+      const body: Record<string, unknown> = {
+        collections: ['landsat-c2l1'],
+        bbox: normalizeBbox(nightItem.bbox),
+        limit,
+        query,
+      };
+      if (daysHalfWindow !== null && Number.isFinite(nightMs)) {
+        const msSpan = daysHalfWindow * 86_400_000;
+        const startIso = new Date(nightMs - msSpan).toISOString();
+        const endIso = new Date(
+          Math.min(Date.now() + 86_400_000, nightMs + msSpan)
+        ).toISOString();
+        body.datetime = `${startIso}/${endIso}`;
+      }
       const resp = await fetch(`${API_BASE}/api/stac/search`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          collections: ['landsat-c2l1'],
-          bbox: tightBbox,
-          limit: 12,
-          query: {
-            'view:sun_elevation': { gt: 20 },
-            platform: { in: ['LANDSAT_8', 'LANDSAT_9'] },
-          },
-        }),
+        body: JSON.stringify(body),
       });
-      if (resp.ok) {
-        const data = (await resp.json()) as StacSearchResponse;
-        if (data.features && data.features.length > 0) {
-          return [...data.features].sort((a, b) => {
-            const ca = a.properties['eo:cloud_cover'] ?? 50;
-            const cb = b.properties['eo:cloud_cover'] ?? 50;
-            return ca - cb;
-          });
-        }
+      if (!resp.ok) return [];
+      const data = (await resp.json()) as StacSearchResponse;
+      return (data.features ?? []).filter(isEligibleCandidate);
+    };
+
+    try {
+      const merged = new Map<string, StacItem>();
+      const pass1 = await querySwathWindow(60, 35, 80);
+      for (const f of pass1) merged.set(f.id, f);
+
+      let result = buildDaytimeCompositeFromPool(
+        nightItem,
+        Array.from(merged.values()),
+        focalPt,
+        pts
+      );
+
+      if (result.composite.compositeCoveragePct < 85) {
+        const pass2 = await querySwathWindow(180, 65, 80);
+        for (const f of pass2) merged.set(f.id, f);
+        result = buildDaytimeCompositeFromPool(
+          nightItem,
+          Array.from(merged.values()),
+          focalPt,
+          pts
+        );
+      }
+
+      if (result.composite.tiles.length === 0) {
+        const pass3 = await querySwathWindow(null, null, 40);
+        for (const f of pass3) merged.set(f.id, f);
+        result = buildDaytimeCompositeFromPool(
+          nightItem,
+          Array.from(merged.values()),
+          focalPt,
+          pts
+        );
+      }
+
+      if (result.allCandidates.length > 0) {
+        return result;
       }
     } catch {
       // Fall through to static cache check
@@ -423,17 +806,21 @@ export async function findMatchingDaytimeScenes(
   }
 
   const allStatic = await loadStaticCatalog();
-  return allStatic
-    .filter(
-      (it) =>
-        (it.properties['view:sun_elevation'] ?? 0) > 15 &&
-        bboxesIntersect(it.bbox, tightBbox)
-    )
-    .sort((a, b) => {
-      const ca = a.properties['eo:cloud_cover'] ?? 50;
-      const cb = b.properties['eo:cloud_cover'] ?? 50;
-      return ca - cb;
-    });
+  const staticPool = allStatic.filter(
+    (it) =>
+      isEligibleCandidate(it) &&
+      (it.properties['view:sun_elevation'] ?? 0) > 12 &&
+      bboxesIntersect(it.bbox, nightItem.bbox)
+  );
+  return buildDaytimeCompositeFromPool(nightItem, staticPool, focalPt, pts);
+}
+
+export async function findMatchingDaytimeScenes(
+  nightItem: StacItem,
+  viewportBbox?: [number, number, number, number]
+): Promise<StacItem[]> {
+  const res = await findMatchingDaytimeComposite(nightItem, viewportBbox);
+  return res.allCandidates;
 }
 
 export async function findMatchingDaytimeScene(

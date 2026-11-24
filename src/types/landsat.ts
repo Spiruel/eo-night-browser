@@ -89,6 +89,7 @@ export type VisualizationPresetId =
   | 'thermal-b10'
   | 'thermal-b11'
   | 'split-window'
+  | 'swir-b7-osint'
   | 'swir-fire'
   | 'swir-thermal-fusion'
   | 'true-color'
@@ -96,6 +97,7 @@ export type VisualizationPresetId =
 
 export type ColormapName =
   | 'inferno'
+  | 'ember-glow'
   | 'magma'
   | 'viridis'
   | 'plasma'
@@ -104,7 +106,7 @@ export type ColormapName =
   | 'grayscale'
   | 'rdbu';
 
-export type EsriBasemapId = 'dark-gray' | 'world-imagery' | 'terrain' | 'ocean';
+export type EsriBasemapId = 'dark-osm' | 'world-imagery' | 'terrain';
 
 export type FootprintDisplayMode = 'active-only' | 'all' | 'none';
 
@@ -207,14 +209,22 @@ export interface PinnedMarker {
   metricUnit: string;
 }
 
+export type SearchSortBy = 'nearest' | 'newest' | 'oldest' | 'darkest' | 'clearest';
+
+export type CollectionTierFilter = 'all' | 'T1' | 'T2';
+
 export interface SearchFilters {
   orbitMode: OrbitMode;
   maxSunElevation: number;
+  maxCloudCover: number;
   startDate: string;
   endDate: string;
+  selectedMonths: number[];
   platforms: ('LANDSAT_8' | 'LANDSAT_9')[];
+  collectionCategory: CollectionTierFilter;
   wrsPath: string;
   wrsRow: string;
+  sortBy: SearchSortBy;
   limit: number;
 }
 
@@ -237,6 +247,19 @@ export interface SavedPin {
   telemetry?: string;
   description: string;
   thumbnailUrl?: string;
+}
+
+export interface CompareRenderedTile {
+  scene: StacItem;
+  rendered: RenderedSceneOutput;
+}
+
+export interface DaytimeCompositeInfo {
+  tiles: StacItem[];
+  singleTileCoveragePct: number;
+  compositeCoveragePct: number;
+  isComposite: boolean;
+  lhsWrs: string;
 }
 
 export interface CompareQueueItem {

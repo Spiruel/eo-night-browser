@@ -7,22 +7,22 @@ export interface EsriBasemapConfig {
   description: string;
   baseTileUrl: string;
   referenceTileUrl?: string;
+  vectorStyleUrl?: string;
   attribution: string;
   maxZoom: number;
 }
 
 export const ESRI_BASEMAPS: Record<EsriBasemapId, EsriBasemapConfig> = {
-  'dark-gray': {
-    id: 'dark-gray',
-    name: 'Esri Dark Gray Canvas',
-    shortName: 'Dark Gray',
-    description: 'High-contrast dark vector-style raster canvas optimized for nighttime thermal glow',
-    baseTileUrl:
-      'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-    referenceTileUrl:
-      'https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles © Esri — Esri, HERE, Garmin, FAO, NOAA, USGS',
-    maxZoom: 16,
+  'dark-osm': {
+    id: 'dark-osm',
+    name: 'Dark OSM (OpenFreeMap)',
+    shortName: 'Dark OSM',
+    description:
+      'Pitch-black OpenStreetMap vector roads, rivers, and place labels optimised for transparent SWIR fire/strike overlays',
+    baseTileUrl: '',
+    vectorStyleUrl: 'https://tiles.openfreemap.org/styles/dark',
+    attribution: '© OpenStreetMap contributors • OpenFreeMap',
+    maxZoom: 19,
   },
   'world-imagery': {
     id: 'world-imagery',
@@ -46,18 +46,6 @@ export const ESRI_BASEMAPS: Record<EsriBasemapId, EsriBasemapConfig> = {
     attribution: 'Tiles © Esri — Esri, HERE, Garmin, Intermap, USGS, FAO, NPS',
     maxZoom: 18,
   },
-  ocean: {
-    id: 'ocean',
-    name: 'Esri Ocean Basemap',
-    shortName: 'Ocean',
-    description: 'Bathymetric and coastal context for sea surface plumes and offshore oil/gas flares',
-    baseTileUrl:
-      'https://services.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}',
-    referenceTileUrl:
-      'https://services.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Reference/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles © Esri — Sources: GEBCO, NOAA, CHS, OSU, UNH, CSUMB, National Geographic',
-    maxZoom: 16,
-  },
 };
 
 export const VISUALIZATION_PRESETS: Record<VisualizationPresetId, VisualizationPresetMeta> = {
@@ -76,7 +64,7 @@ export const VISUALIZATION_PRESETS: Record<VisualizationPresetId, VisualizationP
     id: 'thermal-b11',
     label: 'Thermal B11 (12.0 µm) Brightness Temp',
     shortLabel: 'Thermal B11',
-    description: 'Longwave thermal infrared Band 11 calibrated via Planck inversion; sensitive to water vapor & volcanic SO₂/ash.',
+    description: 'Longwave thermal infrared Band 11 calibrated via Planck inversion; sensitive to water vapour & volcanic SO₂/ash.',
     bands: ['lwir12'],
     isSingleBand: true,
     unit: '°C',
@@ -93,6 +81,18 @@ export const VISUALIZATION_PRESETS: Record<VisualizationPresetId, VisualizationP
     unit: 'Δ°C',
     defaultColormap: 'rdbu',
     defaultRange: [-3, 6],
+  },
+  'swir-b7-osint': {
+    id: 'swir-b7-osint',
+    label: 'SWIR B7 Hotspots (Transparent Overlay)',
+    shortLabel: 'SWIR B7 Hotspots',
+    description:
+      'Band 7 (2.20 µm) high-temperature glow with transparent background so underlying Dark OSM streets, satellite imagery, rivers, and town labels remain crisp underneath.',
+    bands: ['swir22'],
+    isSingleBand: true,
+    unit: 'DN / Index',
+    defaultColormap: 'ember-glow',
+    defaultRange: [5045, 11500],
   },
   'swir-fire': {
     id: 'swir-fire',
@@ -118,8 +118,8 @@ export const VISUALIZATION_PRESETS: Record<VisualizationPresetId, VisualizationP
   },
   'true-color': {
     id: 'true-color',
-    label: 'True Color Optical (B4-B3-B2)',
-    shortLabel: 'True Color (Day)',
+    label: 'True Colour Optical (B4-B3-B2)',
+    shortLabel: 'True Colour (Day)',
     description: 'Natural optical RGB composite (Red / Green / Blue). Primarily intended for the Daytime side of the Split-Screen Comparison Swipe.',
     bands: ['red', 'green', 'blue'],
     isSingleBand: false,
@@ -131,7 +131,7 @@ export const VISUALIZATION_PRESETS: Record<VisualizationPresetId, VisualizationP
     id: 'custom-math',
     label: 'Custom Band Math / RGB Script',
     shortLabel: 'Custom Script',
-    description: 'EO Browser-style custom spectral mixer: assign any Landsat 8/9 OLI/TIRS bands to R/G/B or compute normalized ratios (A−B)/(A+B).',
+    description: 'EO Browser-style custom spectral mixer: assign any Landsat 8/9 OLI/TIRS bands to R/G/B or compute normalised ratios (A−B)/(A+B).',
     bands: ['swir22', 'swir16', 'lwir11'],
     isSingleBand: false,
     unit: 'DN / Index',

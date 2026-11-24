@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -9,8 +9,11 @@ import {
   BookmarkPlus,
   Calendar,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  Cloud,
   Compass,
   Crop,
   Crosshair,
@@ -19,6 +22,7 @@ import {
   Flame,
   Globe2,
   Layers,
+  MapPin,
   Maximize2,
   Moon,
   PanelLeftClose,
@@ -39,15 +43,18 @@ import {
 } from 'lucide-react';
 import type {
   BandKey,
+  CollectionTierFilter,
   ColormapName,
   CompareMode,
   CompareQueueItem,
   CustomMathConfig,
+  DaytimeCompositeInfo,
   JuxtaposeMode,
   OrbitMode,
   RasterStats,
   SavedPin,
   SearchFilters,
+  SearchSortBy,
   SearchSubTab,
   SidebarTabId,
   StacItem,
@@ -63,11 +70,16 @@ import {
   type ThemeId,
 } from '../constants/highlights';
 import { COLORMAP_LABELS, getColormapCssGradient } from '../utils/colormaps';
-import { getBrowseThumbnailProxyUrl } from '../services/stacService';
+import {
+  geocodePlace,
+  getBrowseThumbnailProxyUrl,
+  type GeocodeResult,
+} from '../services/stacService';
 import { HighlightPinCard } from './HighlightPinCard';
 import { HistogramChart } from './HistogramChart';
 
 interface SidebarProps {
+  isMobile?: boolean;
   collapsed: boolean;
   onToggleCollapse: () => void;
   activeTab: SidebarTabId;
@@ -82,6 +94,9 @@ interface SidebarProps {
   onChangeFilters: (f: SearchFilters) => void;
   onSearchMapView: () => void;
   onSearchAllPassesMapView: () => void;
+  onLoadMoreResults: () => void;
+  onResetFilters: () => void;
+  onJumpToLocation: (loc: GeocodeResult) => void;
   onSelectHighlight: (h: HighlightPin) => void;
   onZoomToHighlight: (h: HighlightPin) => void;
   onAddHighlightToCompare: (h: HighlightPin) => void;
@@ -92,6 +107,7 @@ interface SidebarProps {
   searchError: string | null;
   totalMatched: number | null;
   results: StacItem[];
+  onHoverScene: (id: string | null) => void;
   renderedThumbs: Record<string, string>;
   activeScene: StacItem | null;
   compareScene: StacItem | null;
@@ -101,6 +117,7 @@ interface SidebarProps {
   onStepSceneDate: (direction: -1 | 1) => void;
   canStepPrev: boolean;
   canStepNext: boolean;
+  timelinePosition?: { current: number; total: number };
   showEffects: boolean;
   onToggleShowEffects: (show?: boolean) => void;
   showImageryLayer: boolean;
@@ -143,6 +160,9 @@ interface SidebarProps {
   onChangeJuxtaposeMode: (mode: JuxtaposeMode) => void;
   daytimeCandidates: StacItem[];
   onSelectCompareScene: (item: StacItem) => void;
+  autoCompositeDaytime: boolean;
+  onToggleAutoComposite: (enabled: boolean) => void;
+  compareCompositeInfo: DaytimeCompositeInfo | null;
   comparePreset: VisualizationPresetId;
   onChangeComparePreset: (p: VisualizationPresetId) => void;
   onAutoFindDaytime: () => void;
@@ -168,6 +188,21 @@ interface SidebarProps {
   onCopyShareLink: () => Promise<boolean> | void;
 }
 
+const MONTH_LABELS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
 const BAND_OPTIONS: BandKey[] = [
   'lwir11',
   'lwir12',
@@ -183,6 +218,7 @@ const PRESET_ORDER: VisualizationPresetId[] = [
   'thermal-b10',
   'thermal-b11',
   'split-window',
+  'swir-b7-osint',
   'swir-fire',
   'swir-thermal-fusion',
   'true-color',
@@ -190,6 +226,7 @@ const PRESET_ORDER: VisualizationPresetId[] = [
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({
+  isMobile = false,
   collapsed,
   onToggleCollapse,
   activeTab,
@@ -204,6 +241,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onChangeFilters,
   onSearchMapView,
   onSearchAllPassesMapView,
+  onLoadMoreResults,
+  onResetFilters,
+  onJumpToLocation,
   onSelectHighlight,
   onZoomToHighlight,
   onAddHighlightToCompare,
@@ -214,6 +254,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   searchError,
   totalMatched,
   results,
+  onHoverScene,
   renderedThumbs,
   activeScene,
   compareScene,
@@ -223,6 +264,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onStepSceneDate,
   canStepPrev,
   canStepNext,
+  timelinePosition,
   showEffects,
   onToggleShowEffects,
   showImageryLayer,
@@ -264,6 +306,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onChangeJuxtaposeMode,
   daytimeCandidates,
   onSelectCompareScene,
+  autoCompositeDaytime,
+  onToggleAutoComposite,
+  compareCompositeInfo,
   comparePreset,
   onChangeComparePreset,
   onAutoFindDaytime,
@@ -289,6 +334,91 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const [pinSavedFlash, setPinSavedFlash] = useState(false);
   const [shareCopiedFlash, setShareCopiedFlash] = useState(false);
+  const [locationQuery, setLocationQuery] = useState('');
+  const [locationResults, setLocationResults] = useState<GeocodeResult[]>([]);
+  const [locationSearching, setLocationSearching] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
+  const [showMonthFilter, setShowMonthFilter] = useState(false);
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [expandedSceneIds, setExpandedSceneIds] = useState<Record<string, boolean>>({});
+
+  const runLocationSearch = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const q = locationQuery.trim();
+    if (!q) {
+      setLocationResults([]);
+      setLocationError(null);
+      return;
+    }
+    setLocationSearching(true);
+    setLocationError(null);
+    try {
+      const hits = await geocodePlace(q);
+      setLocationResults(hits);
+      if (hits.length === 0) {
+        setLocationError('No matching place or coordinates found.');
+      } else if (hits.length === 1 && q.match(/^\s*-?\d+(?:\.\d+)?\s*[,\s]\s*-?\d+(?:\.\d+)?\s*$/)) {
+        onJumpToLocation(hits[0]);
+        setLocationResults([]);
+      }
+    } catch (err) {
+      setLocationError(err instanceof Error ? err.message : 'Location lookup failed');
+    } finally {
+      setLocationSearching(false);
+    }
+  };
+
+  const applyQuickDatePreset = (id: '30d' | '90d' | '1y' | '2022-23' | 'all') => {
+    const today = new Date();
+    const endIso = today.toISOString().slice(0, 10);
+    if (id === 'all') {
+      onChangeFilters({
+        ...filters,
+        startDate: '2013-01-01',
+        endDate: '2026-12-31',
+      });
+      return;
+    }
+    if (id === '2022-23') {
+      onChangeFilters({
+        ...filters,
+        startDate: '2022-01-01',
+        endDate: '2023-12-31',
+      });
+      return;
+    }
+    const days = id === '30d' ? 30 : id === '90d' ? 90 : 365;
+    const start = new Date(today.getTime() - days * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    onChangeFilters({
+      ...filters,
+      startDate: start,
+      endDate: endIso,
+    });
+  };
+
+  const sortedResults = useMemo(() => {
+    if (filters.sortBy === 'nearest') return results;
+    return [...results].sort((a, b) => {
+      if (filters.sortBy === 'newest') {
+        return b.properties.datetime.localeCompare(a.properties.datetime);
+      }
+      if (filters.sortBy === 'oldest') {
+        return a.properties.datetime.localeCompare(b.properties.datetime);
+      }
+      if (filters.sortBy === 'darkest') {
+        const sa = a.properties['view:sun_elevation'] ?? 90;
+        const sb = b.properties['view:sun_elevation'] ?? 90;
+        if (Math.abs(sa - sb) > 1e-4) return sa - sb;
+        return b.properties.datetime.localeCompare(a.properties.datetime);
+      }
+      const ca = a.properties['eo:cloud_cover'] ?? 101;
+      const cb = b.properties['eo:cloud_cover'] ?? 101;
+      if (Math.abs(ca - cb) > 1e-4) return ca - cb;
+      return b.properties.datetime.localeCompare(a.properties.datetime);
+    });
+  }, [results, filters.sortBy]);
 
   const selectedTheme =
     NIGHTTIME_THEMES.find((t) => t.id === selectedThemeId) ?? NIGHTTIME_THEMES[0];
@@ -317,6 +447,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
           : 250;
 
   if (collapsed) {
+    if (isMobile) {
+      return (
+        <button
+          type="button"
+          onClick={onToggleCollapse}
+          aria-label="Open Sidebar"
+          title="Open Sidebar"
+          className="fixed top-2.5 left-2.5 z-30 h-10 px-2.5 rounded-lg bg-[#0b101d]/95 border border-slate-700/90 text-emerald-400 shadow-xl backdrop-blur flex items-center gap-1.5 cursor-pointer"
+        >
+          <span className="relative flex items-center">
+            <Flame className="w-4 h-4 text-amber-400" />
+            {loadingStatus ? (
+              <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+            ) : swipeEnabled ? (
+              <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-emerald-400" />
+            ) : null}
+          </span>
+          <PanelLeftOpen className="w-4 h-4" />
+        </button>
+      );
+    }
+
     return (
       <div className="absolute top-2.5 left-2.5 z-25 flex flex-col gap-1 bg-[#0b101d]/95 border border-slate-700/80 rounded-lg p-1 shadow-xl backdrop-blur">
         <button
@@ -330,7 +482,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {(
           [
             { id: 'search', label: 'Search', icon: Search },
-            { id: 'visualize', label: 'Visualize', icon: Layers },
+            { id: 'visualize', label: 'Visualise', icon: Layers },
             { id: 'compare', label: 'Compare', icon: ArrowLeftRight },
             { id: 'pins', label: 'Pins', icon: Bookmark },
           ] as { id: SidebarTabId; label: string; icon: React.ElementType }[]
@@ -356,8 +508,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
     );
   }
 
-  return (
-    <aside className="w-[380px] shrink-0 h-full bg-[#0e141f] border-r border-slate-800 flex flex-col z-20 select-none">
+  const sidebarBody = (
+    <aside
+      className={
+        isMobile
+          ? 'fixed inset-y-0 left-0 z-40 w-[min(92vw,380px)] h-dvh bg-[#0e141f] border-r border-slate-800 flex flex-col select-none shadow-2xl'
+          : 'w-[380px] shrink-0 h-full bg-[#0e141f] border-r border-slate-800 flex flex-col z-20 select-none'
+      }
+    >
       {/* Compact Copernicus EO Browser Left-Sidebar Brand Header */}
       <div className="px-3 py-2.5 bg-[#0a0f18] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
@@ -369,12 +527,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <span className="text-sm font-bold tracking-tight text-white">
                 NIGHTSIGHT
               </span>
-              <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                Landsat C2 L1
-              </span>
             </div>
             <div className="text-[10px] text-slate-400 truncate">
-              Nighttime Thermal &amp; SWIR Browser
+              Landsat Nighttime Scene Browser
             </div>
           </div>
         </div>
@@ -389,14 +544,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <span className="truncate">{loadingStatus}</span>
             </div>
           )}
-          <button
-            type="button"
-            onClick={onToggleCollapse}
-            title="Collapse sidebar"
-            className="p-1.5 rounded-md hover:bg-slate-800 text-slate-400 hover:text-white transition cursor-pointer"
-          >
-            <PanelLeftClose className="w-4 h-4" />
-          </button>
+          {isMobile ? (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              title="Back to Map"
+              className="px-2.5 py-1.5 rounded-md bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 text-xs font-semibold flex items-center gap-1 hover:bg-emerald-600/30 transition cursor-pointer"
+            >
+              <span>Map</span>
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              title="Collapse sidebar"
+              className="p-1.5 rounded-md hover:bg-slate-800 text-slate-400 hover:text-white transition cursor-pointer"
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -405,7 +572,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {(
           [
             { id: 'search', label: 'Search', icon: Search },
-            { id: 'visualize', label: 'Visualize', icon: Layers },
+            { id: 'visualize', label: 'Visualise', icon: Layers },
             {
               id: 'compare',
               label: 'Compare',
@@ -463,7 +630,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       )}
 
       {/* ==================== TAB BODY ==================== */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
         {/* ==================== 1. SEARCH TAB ==================== */}
         {activeTab === 'search' && (
           <div className="p-3 space-y-3">
@@ -490,11 +657,63 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <span>{searching ? 'Searching…' : 'Search Map'}</span>
                   </button>
                   <span className="text-[11px] text-slate-400 font-mono">
-                    {results.length}
-                    {totalMatched !== null && totalMatched > results.length
+                    {sortedResults.length}
+                    {totalMatched !== null && totalMatched > sortedResults.length
                       ? ` / ${totalMatched}`
                       : ''}
                   </span>
+                </div>
+
+                {/* Copernicus-style Active Filter Chips + Sort Selector */}
+                <div className="flex items-center justify-between gap-2 pb-1 text-[10px]">
+                  <div className="flex flex-wrap items-center gap-1 min-w-0">
+                    <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-amber-300 font-mono">
+                      {filters.orbitMode === 'night-only'
+                        ? `<${filters.maxSunElevation}°`
+                        : filters.orbitMode === 'day-only'
+                          ? 'Day >15°'
+                          : filters.orbitMode === 'twilight-and-night'
+                            ? 'Night+Twil'
+                            : 'All Passes'}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300 font-mono truncate max-w-[125px]">
+                      {filters.startDate.slice(0, 7)}..{filters.endDate.slice(0, 7)}
+                    </span>
+                    {filters.orbitMode !== 'night-only' &&
+                      filters.maxCloudCover < 100 && (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-sky-300 font-mono">
+                          ☁≤{filters.maxCloudCover}%
+                        </span>
+                      )}
+                    {filters.selectedMonths.length > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-emerald-300 font-mono">
+                        {filters.selectedMonths.length}mo
+                      </span>
+                    )}
+                    {aoiBbox && (
+                      <span className="px-1.5 py-0.5 rounded bg-cyan-950/60 border border-cyan-500/40 text-cyan-300 font-mono">
+                        AOI
+                      </span>
+                    )}
+                  </div>
+
+                  <select
+                    aria-label="Sort results"
+                    value={filters.sortBy}
+                    onChange={(e) =>
+                      onChangeFilters({
+                        ...filters,
+                        sortBy: e.target.value as SearchSortBy,
+                      })
+                    }
+                    className="shrink-0 bg-slate-950 border border-slate-700/80 rounded px-1.5 py-0.5 text-[10px] font-medium text-slate-200 focus:outline-none focus:border-emerald-400 cursor-pointer"
+                  >
+                    <option value="nearest">Sort: Nearest</option>
+                    <option value="newest">Sort: Newest</option>
+                    <option value="oldest">Sort: Oldest</option>
+                    <option value="darkest">Sort: Darkest Sun</option>
+                    <option value="clearest">Sort: Clearest</option>
+                  </select>
                 </div>
 
                 {searchError && (
@@ -513,7 +732,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       Querying Landsat 8/9 Collection 2 passes across viewport bounds.
                     </p>
                   </div>
-                ) : results.length === 0 ? (
+                ) : sortedResults.length === 0 ? (
                   <div className="p-5 rounded-lg bg-slate-900/60 border border-slate-800 text-center space-y-2.5">
                     <p className="text-xs text-slate-300">
                       No scenes matched your current viewport &amp; filters.
@@ -539,7 +758,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {results.map((item) => {
+                    {sortedResults.map((item) => {
                       const isActive = activeScene?.id === item.id;
                       const isCompare = compareScene?.id === item.id;
                       const sun = item.properties['view:sun_elevation'] ?? 0;
@@ -550,6 +769,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       const satShort =
                         item.properties.platform === 'LANDSAT_9' ? 'L9' : 'L8';
                       const pathRow = `${item.properties['landsat:wrs_path']}/${item.properties['landsat:wrs_row']}`;
+                      const cc = item.properties['eo:cloud_cover'];
+                      const hasCloud = cc !== undefined && cc >= 0;
+                      const isExpanded = Boolean(expandedSceneIds[item.id]);
                       const thumbUrl =
                         renderedThumbs[item.id] ?? getBrowseThumbnailProxyUrl(item);
 
@@ -557,10 +779,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <div
                           key={item.id}
                           onClick={() => onSelectScene(item)}
+                          onMouseEnter={() => onHoverScene(item.id)}
+                          onMouseLeave={() => onHoverScene(null)}
                           className={`rounded-lg border p-2.5 transition cursor-pointer ${
                             isActive
                               ? 'bg-emerald-950/35 border-emerald-500/60'
-                              : 'bg-[#121925]/90 border-slate-800 hover:border-slate-700'
+                              : 'bg-[#121925]/90 border-slate-800 hover:border-cyan-500/50'
                           }`}
                         >
                           <div className="flex gap-2.5">
@@ -607,7 +831,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 {item.id}
                               </div>
 
-                              <div className="flex items-center gap-2 text-[10px]">
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                                 <span
                                   className={`px-1.5 py-0.5 rounded font-mono flex items-center gap-1 ${
                                     isNight
@@ -620,9 +844,50 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 <span className="text-slate-400 font-mono">
                                   WRS {pathRow}
                                 </span>
+                                {hasCloud && (
+                                  <span className="text-sky-300 font-mono flex items-center gap-0.5">
+                                    <Cloud className="w-2.5 h-2.5" />
+                                    {cc.toFixed(0)}%
+                                  </span>
+                                )}
                               </div>
                             </div>
                           </div>
+
+                          {isExpanded && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="mt-2 pt-2 border-t border-slate-800/70 grid grid-cols-2 gap-x-2 gap-y-1 text-[10px] font-mono text-slate-300"
+                            >
+                              <div>
+                                <span className="text-slate-500">UTC:</span>{' '}
+                                {dt.slice(0, 19).replace('T', ' ')}
+                              </div>
+                              <div>
+                                <span className="text-slate-500">Sun Az:</span>{' '}
+                                {(item.properties['view:sun_azimuth'] ?? 0).toFixed(1)}°
+                              </div>
+                              <div>
+                                <span className="text-slate-500">Product:</span>{' '}
+                                {item.properties['landsat:correction'] ?? 'L1'} (
+                                {item.properties['landsat:collection_category'] ?? 'T2'})
+                              </div>
+                              <div>
+                                <span className="text-slate-500">Cloud:</span>{' '}
+                                {hasCloud
+                                  ? `${cc.toFixed(1)}%`
+                                  : 'Omitted (Night L1GT)'}
+                              </div>
+                              <div>
+                                <span className="text-slate-500">EPSG:</span>{' '}
+                                {item.properties['proj:epsg']}
+                              </div>
+                              <div>
+                                <span className="text-slate-500">Path/Row:</span>{' '}
+                                {pathRow}
+                              </div>
+                            </div>
+                          )}
 
                           <div
                             onClick={(e) => e.stopPropagation()}
@@ -638,7 +903,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               }`}
                             >
                               <Eye className="w-3 h-3" />
-                              <span>{isActive ? 'Visualizing' : 'Visualize'}</span>
+                              <span>{isActive ? 'Visualising' : 'Visualise'}</span>
                             </button>
                             <button
                               type="button"
@@ -655,6 +920,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             </button>
                             <button
                               type="button"
+                              onClick={() =>
+                                setExpandedSceneIds((prev) => ({
+                                  ...prev,
+                                  [item.id]: !prev[item.id],
+                                }))
+                              }
+                              title="Product metadata"
+                              className={`p-1.5 rounded border transition cursor-pointer ${
+                                isExpanded
+                                  ? 'bg-cyan-500/20 border-cyan-400/60 text-cyan-200'
+                                  : 'bg-slate-900 border-slate-700 hover:border-slate-500 text-slate-300'
+                              }`}
+                            >
+                              {isExpanded ? (
+                                <ChevronUp className="w-3 h-3" />
+                              ) : (
+                                <ChevronDown className="w-3 h-3" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
                               onClick={() => onZoomToScene(item)}
                               title="Zoom to Scene"
                               className="p-1.5 rounded bg-slate-900 border border-slate-700 hover:border-slate-500 text-slate-300 transition cursor-pointer"
@@ -665,6 +951,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         </div>
                       );
                     })}
+
+                    {totalMatched !== null &&
+                      sortedResults.length < totalMatched &&
+                      filters.limit < 120 && (
+                        <button
+                          type="button"
+                          onClick={onLoadMoreResults}
+                          disabled={searching}
+                          className="w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 border border-slate-700 text-xs font-medium text-emerald-300 transition cursor-pointer"
+                        >
+                          Load more scenes ({sortedResults.length} of {totalMatched})
+                        </button>
+                      )}
                   </div>
                 )}
               </div>
@@ -758,7 +1057,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         sceneId={hl.sceneId}
                         telemetry={hl.telemetry}
                         description={hl.description}
-                        thumbnailUrl={renderedThumbs[hl.sceneId]}
+                        thumbnailUrl={hl.thumbnailUrl ?? renderedThumbs[hl.sceneId]}
                         active={
                           activeHighlightId === hl.id ||
                           activeScene?.id === hl.sceneId
@@ -773,18 +1072,159 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     ))}
                   </div>
                 ) : (
-                  /* Landsat STAC Search Form */
+                  /* Copernicus-aligned Landsat STAC Search Form */
                   <div className="space-y-3">
+                    {/* Location / Coordinates Jump Bar */}
+                    <div className="rounded-lg bg-[#121925] border border-slate-800 p-2.5 space-y-2">
+                      <form onSubmit={runLocationSearch} className="flex items-center gap-1.5">
+                        <div className="relative flex-1 min-w-0">
+                          <MapPin className="w-3.5 h-3.5 text-emerald-400 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={locationQuery}
+                            onChange={(e) => {
+                              setLocationQuery(e.target.value);
+                              if (!e.target.value.trim()) {
+                                setLocationResults([]);
+                                setLocationError(null);
+                              }
+                            }}
+                            placeholder="Search place or lat, lon…"
+                            className="w-full bg-slate-950 border border-slate-700/80 rounded pl-7 pr-6 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-400"
+                          />
+                          {locationQuery && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setLocationQuery('');
+                                setLocationResults([]);
+                                setLocationError(null);
+                              }}
+                              aria-label="Clear location search"
+                              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-200 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                        <button
+                          type="submit"
+                          disabled={locationSearching}
+                          className="px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-50 border border-slate-700 text-[11px] font-semibold text-emerald-300 cursor-pointer"
+                        >
+                          {locationSearching ? '…' : 'Go'}
+                        </button>
+                      </form>
+
+                      {locationError && (
+                        <p className="text-[10.5px] text-rose-300">{locationError}</p>
+                      )}
+
+                      {locationResults.length > 0 && (
+                        <div className="max-h-36 overflow-y-auto rounded border border-slate-800 bg-slate-950 divide-y divide-slate-800/80">
+                          {locationResults.map((hit, idx) => (
+                            <button
+                              key={`${hit.lat}-${hit.lng}-${idx}`}
+                              type="button"
+                              onClick={() => {
+                                onJumpToLocation(hit);
+                                setLocationResults([]);
+                              }}
+                              className="w-full px-2 py-1.5 text-left text-[11px] text-slate-200 hover:bg-slate-900 flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <span className="truncate">{hit.displayName}</span>
+                              <span className="text-[9.5px] font-mono text-slate-500 shrink-0">
+                                {hit.lat.toFixed(2)}, {hit.lng.toFixed(2)}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Search Area Status (Drawn AOI vs Current Map View) */}
+                      <div className="flex items-center justify-between text-[10.5px] pt-0.5">
+                        <span className="text-slate-400 flex items-center gap-1">
+                          <Crop className="w-3 h-3 text-cyan-400" />
+                          <span>
+                            Area:{' '}
+                            <strong className={aoiBbox ? 'text-cyan-300' : 'text-slate-200'}>
+                              {aoiBbox ? 'Drawn AOI' : 'Current Map View'}
+                            </strong>
+                          </span>
+                        </span>
+                        {aoiBbox ? (
+                          <button
+                            type="button"
+                            onClick={onClearAoi}
+                            className="text-rose-300 hover:underline cursor-pointer"
+                          >
+                            Clear AOI
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={onToggleDrawAoi}
+                            className={`cursor-pointer ${
+                              drawingAoi
+                                ? 'text-amber-300 font-semibold'
+                                : 'text-cyan-400 hover:underline'
+                            }`}
+                          >
+                            {drawingAoi ? 'Drag box on map…' : 'Draw AOI'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Data Source & Orbit (Nighttime Justification) */}
                     <div className="rounded-lg bg-[#121925] border border-slate-800 p-3 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5">
                           <Moon className="w-3.5 h-3.5" />
-                          Orbit &amp; Sun Elevation
+                          Data Source &amp; Orbit
                         </span>
                         <span className="text-[10px] font-mono text-slate-400">
-                          Landsat 8/9
+                          Landsat 8/9 C2 L1
                         </span>
                       </div>
+
+                      <div className="flex items-center gap-3">
+                        {(['LANDSAT_9', 'LANDSAT_8'] as const).map((plat) => {
+                          const checked = filters.platforms.includes(plat);
+                          return (
+                            <label
+                              key={plat}
+                              className="flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  const next = e.target.checked
+                                    ? [...filters.platforms, plat]
+                                    : filters.platforms.filter(
+                                        (p) => p !== plat
+                                      );
+                                  onChangeFilters({
+                                    ...filters,
+                                    platforms: next,
+                                  });
+                                }}
+                                className="rounded border-slate-600 bg-slate-950 accent-emerald-400"
+                              />
+                              <span>
+                                {plat === 'LANDSAT_9'
+                                  ? 'Landsat 9 (TIRS-2)'
+                                  : 'Landsat 8 (TIRS)'}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+
+                      <p className="text-[10px] text-slate-400 leading-snug">
+                        Only open 30–100 m nighttime thermal &amp; SWIR archive (Sentinel-2 is day-only with no thermal bands).
+                      </p>
 
                       <div className="grid grid-cols-2 gap-1.5">
                         {(
@@ -857,10 +1297,72 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       )}
                     </div>
 
-                    <div className="rounded-lg bg-[#121925] border border-slate-800 p-3 space-y-3">
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5 text-emerald-400" />
-                        Time Range &amp; Sensors
+                    {/* Max Cloud Cover Card */}
+                    <div className="rounded-lg bg-[#121925] border border-slate-800 p-3 space-y-2">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                          <Cloud className="w-3.5 h-3.5 text-sky-400" />
+                          Max Cloud Cover
+                        </span>
+                        <span className="font-mono text-sky-300">
+                          {filters.orbitMode === 'night-only'
+                            ? 'N/A'
+                            : `${filters.maxCloudCover}%`}
+                        </span>
+                      </div>
+
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        disabled={filters.orbitMode === 'night-only'}
+                        value={filters.maxCloudCover}
+                        onChange={(e) =>
+                          onChangeFilters({
+                            ...filters,
+                            maxCloudCover: Number(e.target.value),
+                          })
+                        }
+                        className="w-full accent-sky-400 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                      />
+
+                      <p className="text-[10px] text-slate-400 leading-snug">
+                        {filters.orbitMode === 'night-only'
+                          ? 'N/A for Night Only — USGS omits eo:cloud_cover on nocturnal L1GT scenes (Fmask requires daylight).'
+                          : filters.orbitMode === 'day-only'
+                            ? 'Filters daytime optical passes by scene cloud percentage.'
+                            : 'Applies to daytime passes; unannotated nocturnal scenes remain visible.'}
+                      </p>
+                    </div>
+
+                    {/* Time Range + Quick Presets + Monthly Filter */}
+                    <div className="rounded-lg bg-[#121925] border border-slate-800 p-3 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                          <Calendar className="w-3.5 h-3.5 text-emerald-400" />
+                          Time Range
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {(
+                            [
+                              { id: '30d', label: '30D' },
+                              { id: '90d', label: '90D' },
+                              { id: '1y', label: '1Y' },
+                              { id: '2022-23', label: '22–23' },
+                              { id: 'all', label: 'All' },
+                            ] as const
+                          ).map((p) => (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => applyQuickDatePreset(p.id)}
+                              className="px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700/80 text-[9.5px] font-mono text-slate-300 hover:text-emerald-300 cursor-pointer"
+                            >
+                              {p.label}
+                            </button>
+                          ))}
+                        </div>
                       </div>
 
                       <div className="grid grid-cols-2 gap-2">
@@ -898,76 +1400,175 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-3">
-                        {(['LANDSAT_9', 'LANDSAT_8'] as const).map((plat) => {
-                          const checked = filters.platforms.includes(plat);
-                          return (
-                            <label
-                              key={plat}
-                              className="flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer"
+                      <div className="pt-0.5 space-y-2">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <label className="flex items-center gap-1.5 text-slate-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={showMonthFilter || filters.selectedMonths.length > 0}
+                              onChange={(e) => {
+                                setShowMonthFilter(e.target.checked);
+                                if (!e.target.checked && filters.selectedMonths.length > 0) {
+                                  onChangeFilters({ ...filters, selectedMonths: [] });
+                                }
+                              }}
+                              className="rounded border-slate-600 bg-slate-950 accent-emerald-400"
+                            />
+                            <span>Filter by months</span>
+                          </label>
+                          {filters.selectedMonths.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onChangeFilters({ ...filters, selectedMonths: [] })
+                              }
+                              className="text-[10px] text-emerald-400 hover:underline cursor-pointer"
                             >
+                              Clear ({filters.selectedMonths.length})
+                            </button>
+                          )}
+                        </div>
+
+                        {(showMonthFilter || filters.selectedMonths.length > 0) && (
+                          <div className="grid grid-cols-6 gap-1">
+                            {MONTH_LABELS.map((mLabel, i) => {
+                              const monthNum = i + 1;
+                              const active = filters.selectedMonths.includes(monthNum);
+                              return (
+                                <button
+                                  key={mLabel}
+                                  type="button"
+                                  onClick={() => {
+                                    const next = active
+                                      ? filters.selectedMonths.filter((m) => m !== monthNum)
+                                      : [...filters.selectedMonths, monthNum].sort((a, b) => a - b);
+                                    onChangeFilters({
+                                      ...filters,
+                                      selectedMonths: next,
+                                    });
+                                  }}
+                                  className={`py-1 rounded text-[10px] font-mono border transition cursor-pointer ${
+                                    active
+                                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                                  }`}
+                                >
+                                  {mLabel}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Collapsible Advanced Filters (Collection Tier, WRS-2 Tile, Reset) */}
+                    <div className="rounded-lg bg-[#121925] border border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => setShowAdvancedFilters((v) => !v)}
+                        className="w-full px-3 py-2 flex items-center justify-between text-[11px] font-semibold text-slate-300 hover:text-white cursor-pointer"
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400" />
+                          <span>Advanced Filters (Tier &amp; WRS-2)</span>
+                        </span>
+                        {showAdvancedFilters ? (
+                          <ChevronUp className="w-3.5 h-3.5 text-slate-400" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                        )}
+                      </button>
+
+                      {showAdvancedFilters && (
+                        <div className="px-3 pb-3 pt-1 border-t border-slate-800/80 space-y-2.5">
+                          <div>
+                            <div className="text-[10px] text-slate-400 mb-1">
+                              Collection Tier
+                            </div>
+                            <div className="grid grid-cols-3 gap-1">
+                              {(
+                                [
+                                  { id: 'all', label: 'All Tiers' },
+                                  { id: 'T1', label: 'Tier 1' },
+                                  { id: 'T2', label: 'Tier 2 (Night)' },
+                                ] as {
+                                  id: CollectionTierFilter;
+                                  label: string;
+                                }[]
+                              ).map((t) => (
+                                <button
+                                  key={t.id}
+                                  type="button"
+                                  onClick={() =>
+                                    onChangeFilters({
+                                      ...filters,
+                                      collectionCategory: t.id,
+                                    })
+                                  }
+                                  className={`py-1 px-1.5 rounded text-[10px] font-medium border transition cursor-pointer ${
+                                    filters.collectionCategory === t.id
+                                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-200'
+                                      : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                                  }`}
+                                >
+                                  {t.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[10px] text-slate-400 mb-1">
+                                WRS-2 Path (opt.)
+                              </label>
                               <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={(e) => {
-                                  const next = e.target.checked
-                                    ? [...filters.platforms, plat]
-                                    : filters.platforms.filter(
-                                        (p) => p !== plat
-                                      );
+                                type="text"
+                                placeholder="e.g. 038"
+                                value={filters.wrsPath}
+                                onChange={(e) =>
                                   onChangeFilters({
                                     ...filters,
-                                    platforms: next,
-                                  });
-                                }}
-                                className="rounded border-slate-600 bg-slate-950 accent-emerald-400"
+                                    wrsPath: e.target.value,
+                                  })
+                                }
+                                className="w-full bg-slate-950 border border-slate-700/80 rounded px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-emerald-400"
                               />
-                              <span>
-                                {plat === 'LANDSAT_9'
-                                  ? 'Landsat 9 (TIRS-2)'
-                                  : 'Landsat 8 (TIRS)'}
-                              </span>
-                            </label>
-                          );
-                        })}
-                      </div>
+                            </div>
+                            <div>
+                              <label className="block text-[10px] text-slate-400 mb-1">
+                                WRS-2 Row (opt.)
+                              </label>
+                              <input
+                                type="text"
+                                placeholder="e.g. 220"
+                                value={filters.wrsRow}
+                                onChange={(e) =>
+                                  onChangeFilters({
+                                    ...filters,
+                                    wrsRow: e.target.value,
+                                  })
+                                }
+                                className="w-full bg-slate-950 border border-slate-700/80 rounded px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-emerald-400"
+                              />
+                            </div>
+                          </div>
 
-                      <div className="grid grid-cols-2 gap-2">
-                        <div>
-                          <label className="block text-[10px] text-slate-400 mb-1">
-                            WRS-2 Path (opt.)
-                          </label>
-                          <input
-                            type="text"
-                            placeholder="e.g. 061"
-                            value={filters.wrsPath}
-                            onChange={(e) =>
-                              onChangeFilters({
-                                ...filters,
-                                wrsPath: e.target.value,
-                              })
-                            }
-                            className="w-full bg-slate-950 border border-slate-700/80 rounded px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-emerald-400"
-                          />
+                          <div className="flex items-center justify-between pt-0.5">
+                            <span className="text-[10px] text-slate-500">
+                              Landsat WRS-2 equivalent of MGRS tile ID
+                            </span>
+                            <button
+                              type="button"
+                              onClick={onResetFilters}
+                              className="text-[10.5px] text-rose-300 hover:underline cursor-pointer"
+                            >
+                              Reset all filters
+                            </button>
+                          </div>
                         </div>
-                        <div>
-                          <label className="block text-[10px] text-slate-400 mb-1">
-                            WRS-2 Row (opt.)
-                          </label>
-                          <input
-                            type="text"
-                            placeholder="e.g. 215"
-                            value={filters.wrsRow}
-                            onChange={(e) =>
-                              onChangeFilters({
-                                ...filters,
-                                wrsRow: e.target.value,
-                              })
-                            }
-                            className="w-full bg-slate-950 border border-slate-700/80 rounded px-2 py-1.5 text-xs text-slate-200 font-mono focus:outline-none focus:border-emerald-400"
-                          />
-                        </div>
-                      </div>
+                      )}
                     </div>
 
                     <button
@@ -980,7 +1581,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       <span>
                         {searching
                           ? 'Searching USGS STAC…'
-                          : 'Search Current Map View'}
+                          : aoiBbox
+                            ? 'Search Drawn AOI'
+                            : 'Search Current Map View'}
                       </span>
                     </button>
 
@@ -1048,6 +1651,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         {activeScene.properties.datetime.slice(11, 16)} UTC • WRS{' '}
                         {activeScene.properties['landsat:wrs_path']}/
                         {activeScene.properties['landsat:wrs_row']}
+                        {timelinePosition && timelinePosition.total > 1
+                          ? ` • ${timelinePosition.current}/${timelinePosition.total} passes`
+                          : ''}
                       </div>
                     </div>
                     <button
@@ -1188,7 +1794,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         customMath.mode === 'index')) && (
                       <div className="rounded-lg bg-[#121925] border border-slate-800 p-3 space-y-2">
                         <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                          Scientific Colormap
+                          Scientific Colourmap
                         </div>
                         <div className="grid grid-cols-2 gap-1.5">
                           {(Object.keys(COLORMAP_LABELS) as ColormapName[]).map(
@@ -1390,7 +1996,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 highlightColor: e.target.value,
                               })
                             }
-                            title="Mask Highlight Color"
+                            title="Mask Highlight Colour"
                             className="w-6 h-5 rounded cursor-pointer bg-transparent border-0"
                           />
                         </div>
@@ -1767,17 +2373,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div className="grid grid-cols-3 gap-1 text-[10.5px]">
                 <button
                   type="button"
-                  onClick={onAddEsriDayToCompare}
-                  className={`py-1.5 px-1.5 rounded border font-medium transition cursor-pointer ${
-                    juxtaposeMode === 'esri-day-satellite' && swipeEnabled
-                      ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
-                      : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
-                  }`}
-                >
-                  Esri Day Sat
-                </button>
-                <button
-                  type="button"
                   onClick={() => onChangeJuxtaposeMode('landsat-day-pass')}
                   className={`py-1.5 px-1.5 rounded border font-medium transition cursor-pointer ${
                     juxtaposeMode === 'landsat-day-pass' && swipeEnabled
@@ -1785,7 +2380,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
                   }`}
                 >
-                  USGS Day/Scene
+                  Nearest Day L8/9
                 </button>
                 <button
                   type="button"
@@ -1798,36 +2393,167 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 >
                   Dual Spectral
                 </button>
+                <button
+                  type="button"
+                  onClick={onAddEsriDayToCompare}
+                  className={`py-1.5 px-1.5 rounded border font-medium transition cursor-pointer ${
+                    juxtaposeMode === 'esri-day-satellite' && swipeEnabled
+                      ? 'bg-sky-500/20 border-sky-400/60 text-sky-200'
+                      : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700'
+                  }`}
+                >
+                  Esri Day Sat
+                </button>
               </div>
 
               {juxtaposeMode === 'landsat-day-pass' && (
-                <div className="space-y-1.5 pt-1">
+                <div className="space-y-2 pt-1">
+                  {/* Auto-Composite vs Single Scene mode switch */}
+                  <div className="grid grid-cols-2 rounded-md bg-slate-950 border border-slate-800 p-0.5 text-[10.5px] font-medium">
+                    <button
+                      type="button"
+                      onClick={() => onToggleAutoComposite(true)}
+                      title="Automatically mosaic adjacent descending daytime WRS-2 tiles so the comparison covers the entire LHS nighttime swath"
+                      className={`py-1 px-2 rounded transition cursor-pointer ${
+                        autoCompositeDaytime
+                          ? 'bg-violet-500/25 text-violet-200 border border-violet-400/50'
+                          : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                      }`}
+                    >
+                      Auto-Composite
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleAutoComposite(false)}
+                      title="Use only a single daytime Landsat scene"
+                      className={`py-1 px-2 rounded transition cursor-pointer ${
+                        !autoCompositeDaytime
+                          ? 'bg-violet-500/25 text-violet-200 border border-violet-400/50'
+                          : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                      }`}
+                    >
+                      Single Scene
+                    </button>
+                  </div>
+
+                  {compareCompositeInfo && compareCompositeInfo.tiles.length > 0 && (
+                    <div className="rounded-md bg-slate-950/90 border border-slate-800 p-2 space-y-1.5 text-[10px]">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-semibold text-emerald-300">
+                          Swath Overlap:{' '}
+                          {autoCompositeDaytime
+                            ? `${compareCompositeInfo.compositeCoveragePct}%`
+                            : `${compareCompositeInfo.singleTileCoveragePct}%`}
+                        </span>
+                        <span className="font-mono text-slate-400">
+                          {autoCompositeDaytime
+                            ? `${compareCompositeInfo.tiles.length} WRS-2 tiles`
+                            : '1 WRS-2 tile'}
+                        </span>
+                      </div>
+
+                      {autoCompositeDaytime &&
+                        compareCompositeInfo.tiles.length > 1 &&
+                        compareCompositeInfo.compositeCoveragePct >
+                          compareCompositeInfo.singleTileCoveragePct && (
+                          <div className="text-[9.5px] text-violet-300/90 font-mono">
+                            1 tile: {compareCompositeInfo.singleTileCoveragePct}% → Mosaic:{' '}
+                            {compareCompositeInfo.compositeCoveragePct}% of LHS WRS{' '}
+                            {compareCompositeInfo.lhsWrs} swath
+                          </div>
+                        )}
+
+                      {autoCompositeDaytime && (
+                        <div className="space-y-1 pt-0.5 border-t border-slate-800/80">
+                          {compareCompositeInfo.tiles.map((tile, idx) => {
+                            const wrs = `${tile.properties['landsat:wrs_path']}/${tile.properties['landsat:wrs_row']}`;
+                            const dt = tile.properties.datetime.slice(0, 10);
+                            const sat =
+                              tile.properties.platform === 'LANDSAT_9' ? 'L9' : 'L8';
+                            const cc = tile.properties['eo:cloud_cover'];
+                            const ccStr =
+                              cc !== undefined ? `${cc.toFixed(1)}%` : '—';
+                            const epsg = tile.properties['proj:epsg'];
+                            const deltaStr = activeScene
+                              ? (() => {
+                                  const d = Math.round(
+                                    (Date.parse(tile.properties.datetime) -
+                                      Date.parse(activeScene.properties.datetime)) /
+                                      86_400_000
+                                  );
+                                  return `${d >= 0 ? '+' : ''}${d}d`;
+                                })()
+                              : '';
+                            return (
+                              <div
+                                key={tile.id}
+                                className="flex items-center justify-between gap-1 font-mono text-[9.5px] text-slate-300"
+                              >
+                                <span className="truncate">
+                                  <span className="text-amber-300">
+                                    #{idx + 1}
+                                  </span>{' '}
+                                  {wrs} • {dt} ({deltaStr})
+                                </span>
+                                <span className="shrink-0 text-slate-400">
+                                  {ccStr} • {sat} • {epsg}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <div className="flex items-center gap-1.5">
                     {daytimeCandidates.length > 0 ? (
-                      <select
-                        value={compareScene?.id ?? ''}
-                        onChange={(e) => {
-                          const found = daytimeCandidates.find(
-                            (c) => c.id === e.target.value
-                          );
-                          if (found) onSelectCompareScene(found);
-                        }}
-                        className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[11px] font-mono text-sky-200"
-                      >
-                        {daytimeCandidates.map((c) => {
-                          const cc = c.properties['eo:cloud_cover'];
-                          const ccStr =
-                            cc !== undefined ? `${cc.toFixed(0)}% cld` : 'Scene';
-                          const sat =
-                            c.properties.platform === 'LANDSAT_9' ? 'L9' : 'L8';
-                          return (
-                            <option key={c.id} value={c.id}>
-                              {c.properties.datetime.slice(0, 10)} • {ccStr} •{' '}
-                              {sat}
-                            </option>
-                          );
-                        })}
-                      </select>
+                      <>
+                        <select
+                          value={compareScene?.id ?? ''}
+                          onChange={(e) => {
+                            const found = daytimeCandidates.find(
+                              (c) => c.id === e.target.value
+                            );
+                            if (found) onSelectCompareScene(found);
+                          }}
+                          className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[11px] font-mono text-sky-200"
+                        >
+                          {daytimeCandidates.map((c) => {
+                            const cc = c.properties['eo:cloud_cover'];
+                            const ccStr =
+                              cc !== undefined ? `${cc.toFixed(0)}% cld` : 'Scene';
+                            const sat =
+                              c.properties.platform === 'LANDSAT_9' ? 'L9' : 'L8';
+                            const wrs = `${c.properties['landsat:wrs_path']}/${c.properties['landsat:wrs_row']}`;
+                            const deltaStr = activeScene
+                              ? (() => {
+                                  const d = Math.round(
+                                    (Date.parse(c.properties.datetime) -
+                                      Date.parse(activeScene.properties.datetime)) /
+                                      86_400_000
+                                  );
+                                  return ` (${d >= 0 ? '+' : ''}${d}d)`;
+                                })()
+                              : '';
+                            return (
+                              <option key={c.id} value={c.id}>
+                                {c.properties.datetime.slice(0, 10)}
+                                {deltaStr} • {wrs} • {ccStr} • {sat}
+                              </option>
+                            );
+                          })}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={onAutoFindDaytime}
+                          disabled={findingDaytime}
+                          title="Re-match swath-covering daytime Landsat 8/9 mosaic"
+                          className="p-1.5 rounded bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-700 text-violet-300 cursor-pointer shrink-0"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                        </button>
+                      </>
                     ) : (
                       <button
                         type="button"
@@ -1837,7 +2563,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       >
                         {findingDaytime
                           ? 'Searching USGS STAC…'
-                          : 'Auto-Match Daytime Pass'}
+                          : 'Auto-Match Daytime Swath'}
                       </button>
                     )}
                   </div>
@@ -1850,8 +2576,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     }
                     className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-100"
                   >
-                    <option value="true-color">True Color (B4-B3-B2)</option>
+                    <option value="true-color">True Colour (B4-B3-B2)</option>
                     <option value="thermal-b10">Day Thermal B10</option>
+                    <option value="swir-b7-osint">SWIR B7 Hotspots (OSINT)</option>
                     <option value="swir-fire">SWIR Fire (B7-B6-B5)</option>
                     <option value="swir-thermal-fusion">
                       SWIR + Thermal Fusion
@@ -1870,6 +2597,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }
                   className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-[11px] text-orange-200"
                 >
+                  <option value="swir-b7-osint">SWIR B7 Hotspots (OSINT)</option>
                   <option value="swir-fire">SWIR Fire/Flare (B7-B6-B5)</option>
                   <option value="split-window">
                     Split-Window (B10 − B11)
@@ -2094,9 +2822,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div className="p-5 rounded-lg bg-slate-900/60 border border-slate-800 text-center space-y-2">
                 <Bookmark className="w-6 h-6 text-slate-600 mx-auto" />
                 <p className="text-xs text-slate-300">
-                  No pins saved yet. Save the current visualization state from the{' '}
+                  No pins saved yet. Save the current visualisation state from the{' '}
                   <span className="text-emerald-300 font-semibold">
-                    Visualize
+                    Visualise
                   </span>{' '}
                   tab or click <span className="text-emerald-300">Pin Current</span>.
                 </p>
@@ -2140,4 +2868,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
     </aside>
   );
+
+  if (isMobile) {
+    return (
+      <>
+        <div
+          className="fixed inset-0 z-35 bg-black/60 backdrop-blur-[1px]"
+          onClick={onToggleCollapse}
+          aria-hidden="true"
+        />
+        {sidebarBody}
+      </>
+    );
+  }
+
+  return sidebarBody;
 };
