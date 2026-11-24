@@ -173,6 +173,13 @@ export interface RasterStats {
 export interface RenderedSceneOutput {
   dataUrl: string;
   canvas: HTMLCanvasElement;
+  mapDataUrl?: string;
+  mapCoordinates?: [
+    [number, number],
+    [number, number],
+    [number, number],
+    [number, number],
+  ];
   width: number;
   height: number;
   valuesGrid: Float32Array | null;
@@ -231,6 +238,13 @@ export interface SearchFilters {
 export type SidebarTabId = 'search' | 'visualize' | 'compare' | 'pins';
 export type SearchSubTab = 'search' | 'highlights';
 export type CompareMode = 'split' | 'opacity';
+export type DateMode = 'SINGLE' | 'MOSAIC';
+
+export interface MapCameraState {
+  lat: number;
+  lng: number;
+  zoom: number;
+}
 
 export interface SavedPin {
   id: string;
@@ -276,4 +290,17 @@ export interface CompareQueueItem {
   center?: [number, number];
   zoom?: number;
   thumbnailUrl?: string;
+}
+
+export type CustomOverlayType = 'wms' | 'wmts';
+
+export interface CustomOverlayLayer {
+  id: string;
+  name: string;
+  type: CustomOverlayType;
+  url: string;
+  layers?: string;
+  version?: '1.3.0' | '1.1.1';
+  visible: boolean;
+  opacity: number;
 }

@@ -109,6 +109,125 @@ export function getSceneCornerCoordinates(
   return [ul, ur, lr, ll];
 }
 
+export interface MercatorWarpMesh {
+  gridSize: number;
+  meshU: Float32Array;
+  meshV: Float32Array;
+  mercWidth: number;
+  mercHeight: number;
+  coordinates: [[number, number], [number, number], [number, number], [number, number]];
+}
+
+const WARP_MESH_CACHE = new Map<string, MercatorWarpMesh | null>();
+
+/**
+ * Builds and caches a 33x33 inverse Web Mercator (EPSG:3857) -> native UTM (u, v)
+ * lookup mesh plus tight axis-aligned EPSG:4326 corner bounds so MapLibre's 2-triangle
+ * ImageSource renders UTM scenes without 1-5 km trapezoidal/Mercator shift.
+ */
+export function getWebMercatorWarpMesh(item: StacItem): MercatorWarpMesh | null {
+  const extent = getSceneGeoExtent(item);
+  if (!extent || extent.epsg === 3857) return null;
+
+  const cacheKey = `${extent.epsg}:${extent.originX}:${extent.originY}:${extent.totalWidthMeters}:${extent.totalHeightMeters}`;
+  if (WARP_MESH_CACHE.has(cacheKey)) {
+    return WARP_MESH_CACHE.get(cacheKey) ?? null;
+  }
+
+  const crsCode = ensureProjRegistered(extent.epsg);
+  const mercCode = ensureProjRegistered(3857);
+  const { originX, originY, totalWidthMeters, totalHeightMeters } = extent;
+  const minX = originX;
+  const maxX = originX + totalWidthMeters;
+  const maxY = originY;
+  const minY = originY - totalHeightMeters;
+
+  let mMinX = Infinity;
+  let mMaxX = -Infinity;
+  let mMinY = Infinity;
+  let mMaxY = -Infinity;
+  let minLng = Infinity;
+  let maxLng = -Infinity;
+  let maxAbsLat = 0;
+
+  const EDGE_STEPS = 16;
+  for (let i = 0; i <= EDGE_STEPS; i++) {
+    const t = i / EDGE_STEPS;
+    const perimeterPts: [number, number][] = [
+      [minX + t * totalWidthMeters, maxY],
+      [minX + t * totalWidthMeters, minY],
+      [minX, minY + t * totalHeightMeters],
+      [maxX, minY + t * totalHeightMeters],
+    ];
+    for (const [ux, uy] of perimeterPts) {
+      const [lng, lat] = proj4(crsCode, 'EPSG:4326', [ux, uy]) as [number, number];
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) {
+        WARP_MESH_CACHE.set(cacheKey, null);
+        return null;
+      }
+      if (Math.abs(lat) > maxAbsLat) maxAbsLat = Math.abs(lat);
+      if (lng < minLng) minLng = lng;
+      if (lng > maxLng) maxLng = lng;
+
+      const [mx, my] = proj4(crsCode, mercCode, [ux, uy]) as [number, number];
+      if (mx < mMinX) mMinX = mx;
+      if (mx > mMaxX) mMaxX = mx;
+      if (my < mMinY) mMinY = my;
+      if (my > mMaxY) mMaxY = my;
+    }
+  }
+
+  if (
+    maxAbsLat > 84.5 ||
+    maxLng - minLng > 180 ||
+    !Number.isFinite(mMinX) ||
+    !Number.isFinite(mMaxX) ||
+    mMaxX <= mMinX ||
+    mMaxY <= mMinY
+  ) {
+    WARP_MESH_CACHE.set(cacheKey, null);
+    return null;
+  }
+
+  const ul = proj4(mercCode, 'EPSG:4326', [mMinX, mMaxY]) as [number, number];
+  const ur = proj4(mercCode, 'EPSG:4326', [mMaxX, mMaxY]) as [number, number];
+  const lr = proj4(mercCode, 'EPSG:4326', [mMaxX, mMinY]) as [number, number];
+  const ll = proj4(mercCode, 'EPSG:4326', [mMinX, mMinY]) as [number, number];
+
+  const G = 32;
+  const meshU = new Float32Array((G + 1) * (G + 1));
+  const meshV = new Float32Array((G + 1) * (G + 1));
+  const mercW = mMaxX - mMinX;
+  const mercH = mMaxY - mMinY;
+
+  for (let gy = 0; gy <= G; gy++) {
+    const my = mMaxY - (gy / G) * mercH;
+    for (let gx = 0; gx <= G; gx++) {
+      const mx = mMinX + (gx / G) * mercW;
+      const [ux, uy] = proj4(mercCode, crsCode, [mx, my]) as [number, number];
+      const idx = gy * (G + 1) + gx;
+      meshU[idx] = (ux - minX) / totalWidthMeters;
+      meshV[idx] = (maxY - uy) / totalHeightMeters;
+    }
+  }
+
+  const result: MercatorWarpMesh = {
+    gridSize: G,
+    meshU,
+    meshV,
+    mercWidth: mercW,
+    mercHeight: mercH,
+    coordinates: [ul, ur, lr, ll],
+  };
+
+  if (WARP_MESH_CACHE.size >= 64) {
+    const firstKey = WARP_MESH_CACHE.keys().next().value;
+    if (firstKey !== undefined) WARP_MESH_CACHE.delete(firstKey);
+  }
+  WARP_MESH_CACHE.set(cacheKey, result);
+  return result;
+}
+
 export function lngLatToRasterPixel(
   lng: number,
   lat: number,

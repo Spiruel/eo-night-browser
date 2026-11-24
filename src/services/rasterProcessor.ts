@@ -13,7 +13,12 @@ import type {
 } from '../types/landsat';
 import { buildCelsiusLut } from '../utils/calibration';
 import { getColormapLut, parseHexColor } from '../utils/colormaps';
-import { aoiBboxToPixelBounds, getOverviewPixelAreaKm2 } from '../utils/projection';
+import {
+  aoiBboxToPixelBounds,
+  getOverviewPixelAreaKm2,
+  getSceneCornerCoordinates,
+  getWebMercatorWarpMesh,
+} from '../utils/projection';
 
 interface CubicAxisTable {
   idx: Int32Array;
@@ -466,6 +471,150 @@ export interface RenderParams {
   aoiBbox: [number, number, number, number] | null;
   upsampling?: UpsamplingMode;
   trueColorBalance?: TrueColorBalance;
+  skipMapWarp?: boolean;
+}
+
+function warpRgbaToWebMercator(
+  srcRgba: Uint8ClampedArray,
+  srcW: number,
+  srcH: number,
+  item: StacItem,
+  upsampling: UpsamplingMode
+): {
+  dataUrl: string;
+  coordinates: [[number, number], [number, number], [number, number], [number, number]];
+} | null {
+  const mesh = getWebMercatorWarpMesh(item);
+  if (!mesh) return null;
+
+  const aspect = mesh.mercHeight / Math.max(1, mesh.mercWidth);
+  let outW = srcW;
+  let outH = Math.max(1, Math.round(outW * aspect));
+  const maxDim = Math.max(srcW, srcH, 2048);
+  if (outH > maxDim) {
+    outH = maxDim;
+    outW = Math.max(1, Math.round(outH / Math.max(1e-5, aspect)));
+  }
+
+  const warpCanvas = document.createElement('canvas');
+  warpCanvas.width = outW;
+  warpCanvas.height = outH;
+  const warpCtx = warpCanvas.getContext('2d');
+  if (!warpCtx) return null;
+
+  const warpImg = warpCtx.createImageData(outW, outH);
+  const dst = warpImg.data;
+  const G = mesh.gridSize;
+  const stride = G + 1;
+  const meshU = mesh.meshU;
+  const meshV = mesh.meshV;
+  const isNearest = upsampling === 'nearest';
+
+  for (let y = 0; y < outH; y++) {
+    const fy = (y + 0.5) / outH;
+    const gyF = fy * G;
+    const gy0 = Math.min(G - 1, Math.floor(gyF));
+    const ty = gyF - gy0;
+    const ty1 = 1 - ty;
+    const row0 = gy0 * stride;
+    const row1 = row0 + stride;
+    const dstRow = y * outW * 4;
+
+    for (let x = 0; x < outW; x++) {
+      const fx = (x + 0.5) / outW;
+      const gxF = fx * G;
+      const gx0 = Math.min(G - 1, Math.floor(gxF));
+      const tx = gxF - gx0;
+
+      const w00 = (1 - tx) * ty1;
+      const w10 = tx * ty1;
+      const w01 = (1 - tx) * ty;
+      const w11 = tx * ty;
+
+      const i00 = row0 + gx0;
+      const i10 = i00 + 1;
+      const i01 = row1 + gx0;
+      const i11 = i01 + 1;
+
+      const u = meshU[i00] * w00 + meshU[i10] * w10 + meshU[i01] * w01 + meshU[i11] * w11;
+      const v = meshV[i00] * w00 + meshV[i10] * w10 + meshV[i01] * w01 + meshV[i11] * w11;
+      if (u < 0 || u >= 1 || v < 0 || v >= 1) continue;
+
+      const dOff = dstRow + x * 4;
+
+      if (isNearest) {
+        const sx = Math.min(srcW - 1, Math.max(0, Math.floor(u * srcW)));
+        const sy = Math.min(srcH - 1, Math.max(0, Math.floor(v * srcH)));
+        const sOff = (sy * srcW + sx) * 4;
+        dst[dOff] = srcRgba[sOff];
+        dst[dOff + 1] = srcRgba[sOff + 1];
+        dst[dOff + 2] = srcRgba[sOff + 2];
+        dst[dOff + 3] = srcRgba[sOff + 3];
+        continue;
+      }
+
+      // Premultiplied-alpha bilinear preserves bright SWIR hotspots & transparent nodata edges
+      const sxF = u * srcW - 0.5;
+      const syF = v * srcH - 0.5;
+      const sx0 = Math.min(srcW - 1, Math.max(0, Math.floor(sxF)));
+      const sy0 = Math.min(srcH - 1, Math.max(0, Math.floor(syF)));
+      const sx1 = Math.min(srcW - 1, sx0 + 1);
+      const sy1 = Math.min(srcH - 1, sy0 + 1);
+      const wx = Math.min(1, Math.max(0, sxF - sx0));
+      const wy = Math.min(1, Math.max(0, syF - sy0));
+
+      const k00 = (1 - wx) * (1 - wy);
+      const k10 = wx * (1 - wy);
+      const k01 = (1 - wx) * wy;
+      const k11 = wx * wy;
+
+      const p00 = (sy0 * srcW + sx0) * 4;
+      const p10 = (sy0 * srcW + sx1) * 4;
+      const p01 = (sy1 * srcW + sx0) * 4;
+      const p11 = (sy1 * srcW + sx1) * 4;
+
+      const a00 = srcRgba[p00 + 3];
+      const a10 = srcRgba[p10 + 3];
+      const a01 = srcRgba[p01 + 3];
+      const a11 = srcRgba[p11 + 3];
+      const aSum = a00 * k00 + a10 * k10 + a01 * k01 + a11 * k11;
+      if (aSum < 1) continue;
+
+      const wk00 = k00 * a00;
+      const wk10 = k10 * a10;
+      const wk01 = k01 * a01;
+      const wk11 = k11 * a11;
+
+      dst[dOff] = Math.round(
+        (srcRgba[p00] * wk00 +
+          srcRgba[p10] * wk10 +
+          srcRgba[p01] * wk01 +
+          srcRgba[p11] * wk11) /
+          aSum
+      );
+      dst[dOff + 1] = Math.round(
+        (srcRgba[p00 + 1] * wk00 +
+          srcRgba[p10 + 1] * wk10 +
+          srcRgba[p01 + 1] * wk01 +
+          srcRgba[p11 + 1] * wk11) /
+          aSum
+      );
+      dst[dOff + 2] = Math.round(
+        (srcRgba[p00 + 2] * wk00 +
+          srcRgba[p10 + 2] * wk10 +
+          srcRgba[p01 + 2] * wk01 +
+          srcRgba[p11 + 2] * wk11) /
+          aSum
+      );
+      dst[dOff + 3] = Math.round(aSum);
+    }
+  }
+
+  warpCtx.putImageData(warpImg, 0, 0);
+  return {
+    dataUrl: warpCanvas.toDataURL('image/png'),
+    coordinates: mesh.coordinates,
+  };
 }
 
 export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput | null {
@@ -483,6 +632,7 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
     aoiBbox,
     upsampling = 'bicubic',
     trueColorBalance,
+    skipMapWarp = false,
   } = params;
 
   const presetBandKeys: BandKey[] =
@@ -820,6 +970,9 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
 
   ctx.putImageData(imgData, 0, 0);
   const dataUrl = canvas.toDataURL('image/png');
+  const warped = skipMapWarp
+    ? null
+    : warpRgbaToWebMercator(rgba, width, height, item, upsampling);
   const stats = computeStats(
     valuesGrid,
     width,
@@ -833,6 +986,8 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
   return {
     dataUrl,
     canvas,
+    mapDataUrl: warped?.dataUrl ?? dataUrl,
+    mapCoordinates: warped?.coordinates ?? getSceneCornerCoordinates(item),
     width,
     height,
     valuesGrid,

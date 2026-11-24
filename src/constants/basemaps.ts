@@ -21,7 +21,7 @@ export const ESRI_BASEMAPS: Record<EsriBasemapId, EsriBasemapConfig> = {
       'Pitch-black OpenStreetMap vector roads, rivers, and place labels optimised for transparent SWIR fire/strike overlays',
     baseTileUrl: '',
     vectorStyleUrl: 'https://tiles.openfreemap.org/styles/dark',
-    attribution: '© OpenStreetMap contributors • OpenFreeMap',
+    attribution: '© OpenStreetMap contributors, OpenFreeMap',
     maxZoom: 19,
   },
   'world-imagery': {
@@ -129,7 +129,7 @@ export const VISUALIZATION_PRESETS: Record<VisualizationPresetId, VisualizationP
   },
   'custom-math': {
     id: 'custom-math',
-    label: 'Custom Band Math / RGB Script',
+    label: 'Custom Band Maths / RGB Script',
     shortLabel: 'Custom Script',
     description: 'EO Browser-style custom spectral mixer: assign any Landsat 8/9 OLI/TIRS bands to R/G/B or compute normalised ratios (A−B)/(A+B).',
     bands: ['swir22', 'swir16', 'lwir11'],
