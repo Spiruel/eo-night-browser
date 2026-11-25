@@ -95,8 +95,9 @@ function attachMiddleware(middlewares: Connect.Server): void {
     if (req.method === 'OPTIONS') {
       res.statusCode = 204;
       res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range');
+      res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
       res.end();
       return;
     }
@@ -167,8 +168,8 @@ function attachMiddleware(middlewares: Connect.Server): void {
         return;
       }
 
-      // 4. Full S3 asset proxy (MTL.json, Browse JPEGs, full GeoTIFF download)
-      if (parsed.pathname === '/api/s3-asset' && req.method === 'GET') {
+      // 4. S3 asset proxy with HTTP Range support (COGs for deck.gl-raster, MTL.json, Browse JPEGs, GeoTIFF download)
+      if (parsed.pathname === '/api/s3-asset' && (req.method === 'GET' || req.method === 'HEAD')) {
         const s3Url = parsed.searchParams.get('s3Url');
         const downloadName = parsed.searchParams.get('download');
 
@@ -178,8 +179,17 @@ function attachMiddleware(middlewares: Connect.Server): void {
         }
 
         const [signedUrl] = await signS3Urls([s3Url]);
-        const upstream = await fetch(signedUrl);
-        if (!upstream.ok) {
+        const rangeHeader = req.headers.range;
+        const upstreamHeaders: Record<string, string> = {};
+        if (typeof rangeHeader === 'string' && rangeHeader.trim()) {
+          upstreamHeaders.Range = rangeHeader;
+        }
+
+        const upstream = await fetch(signedUrl, {
+          method: req.method,
+          headers: upstreamHeaders,
+        });
+        if (!upstream.ok && upstream.status !== 206) {
           const errText = await upstream.text();
           sendJson(res, upstream.status, { error: `S3 asset error: ${errText.slice(0, 300)}` });
           return;
@@ -190,15 +200,24 @@ function attachMiddleware(middlewares: Connect.Server): void {
         else if (s3Url.endsWith('.jpeg') || s3Url.endsWith('.jpg')) contentType = 'image/jpeg';
         else if (s3Url.endsWith('.TIF') || s3Url.endsWith('.tif')) contentType = 'image/tiff';
 
-        res.statusCode = 200;
+        res.statusCode = upstream.status;
         res.setHeader('Content-Type', contentType);
+        res.setHeader('Accept-Ranges', 'bytes');
         const contentLen = upstream.headers.get('content-length');
         if (contentLen) res.setHeader('Content-Length', contentLen);
+        const contentRange = upstream.headers.get('content-range');
+        if (contentRange) res.setHeader('Content-Range', contentRange);
         res.setHeader('Cache-Control', 'public, max-age=3600');
         res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges');
         if (downloadName) {
           const safeName = downloadName.replace(/[^a-zA-Z0-9._-]/g, '_');
           res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+        }
+
+        if (req.method === 'HEAD') {
+          res.end();
+          return;
         }
 
         if (!upstream.body) {
@@ -240,6 +259,33 @@ function usgsNighttimeProxyPlugin(): Plugin {
 export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss(), usgsNighttimeProxyPlugin()],
+  build: {
+    target: 'esnext',
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/maplibre-gl')) return 'vendor-maplibre';
+          if (
+            id.includes('node_modules/@deck.gl') ||
+            id.includes('node_modules/@luma.gl') ||
+            id.includes('node_modules/@developmentseed') ||
+            id.includes('node_modules/@loaders.gl')
+          ) {
+            return 'vendor-deckgl-raster';
+          }
+          if (id.includes('node_modules/lucide-react')) return 'vendor-icons';
+        },
+      },
+    },
+  },
+  worker: {
+    format: 'es',
+  },
+  optimizeDeps: {
+    esbuildOptions: {
+      target: 'esnext',
+    },
+  },
   server: {
     port: 5173,
     host: '127.0.0.1',

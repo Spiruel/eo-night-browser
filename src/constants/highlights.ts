@@ -12,6 +12,7 @@ export type ThemeId =
   | 'wildfires'
   | 'conflict'
   | 'volcanic'
+  | 'polar'
   | 'urban'
   | 'industrial';
 
@@ -82,6 +83,13 @@ export const NIGHTTIME_THEMES: NighttimeTheme[] = [
       'Nocturnal SWIR & TIRS signatures from active calderas, summit vents, and cooling basalt flows.',
   },
   {
+    id: 'polar',
+    name: 'Polar Night & Sea Ice (LEAP)',
+    shortLabel: 'Polar Night',
+    description:
+      'Landsat Extended Acquisitions of the Poles (LEAP) thermal observations of glacial ice shelves, rifts, and sea-ice leads during polar winter.',
+  },
+  {
     id: 'urban',
     name: 'Urban Heat Islands & Corridors',
     shortLabel: 'Urban Heat',
@@ -119,7 +127,6 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     center: [-1.01, 44.87],
     zoom: 10.4,
     bbox: [-1.22, 44.74, -0.82, 45.02],
-    aoiBbox: [-1.16, 44.78, -0.90, 44.96],
     thumbnailUrl: './highlight-thumbs/bordeaux-peak-2026-07-24.jpg',
     comparePartnerSceneId: 'LC09_L1TP_200029_20260807_20260807_02_T1',
     comparePartnerPreset: 'true-color',
@@ -252,28 +259,55 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
       'Nighttime TIRS Band 10 observation two months after the June 2023 Kakhovka Dam breach, contrasting the thermally warm isolated Zaporizhzhia Nuclear Power Plant cooling pond at Enerhodar against the rapidly cooling exposed reservoir bed.',
   },
   {
-    id: 'kilauea-volcano',
+    id: 'mauna-loa-2022-lava-river',
     themeId: 'volcanic',
-    title: 'Kīlauea Summit Caldera',
+    title: 'Mauna Loa Eruption — 11.3-Mile River of Lava',
     subtitle: 'Hawaiʻi Island, USA',
-    dateStr: '2026-11-13',
-    sceneId: 'LC09_L1GT_166197_20261113_20261113_02_T2',
+    dateStr: '2022-12-04',
+    sceneId: 'LC09_L1GT_166197_20221204_20230318_02_T2',
+    orbitMode: 'night',
+    preset: 'swir-thermal-fusion',
+    colormap: 'inferno',
+    basemap: 'world-imagery',
+    opacity: 0.92,
+    footprintMode: 'active-only',
+    showLabelsOverlay: true,
+    compareEnabled: true,
+    compareMode: 'split',
+    juxtaposeMode: 'esri-day-satellite',
+    swipePct: 60,
+    center: [-155.50, 19.58],
+    zoom: 10.6,
+    bbox: [-155.72, 19.42, -155.30, 19.74],
+    thumbnailUrl: './highlight-thumbs/mauna-loa-2022-lava-river.jpg',
+    telemetry:
+      'L9 Nighttime Special Acquisition (WRS 166/197), Sun −64.4°, 11.3-mile Northeast Rift Zone lava river & ash plume',
+    description:
+      'Featured USGS/NASA Landsat 9 nighttime special request from December 4, 2022 capturing Mauna Loa’s 11.3-mile-long incandescent lava flow streaming down the Northeast Rift Zone toward Saddle Road, illuminating a plume of volcanic ash.',
+  },
+  {
+    id: 'antarctic-peninsula-polar-night-2023',
+    themeId: 'polar',
+    title: 'Antarctic Peninsula — Polar Night Sea Ice (LEAP)',
+    subtitle: 'Larsen Ice Shelf / Weddell Sea, Antarctica',
+    dateStr: '2023-07-22',
+    sceneId: 'LC08_L1GT_216106_20230722_20230803_02_T2',
     orbitMode: 'night',
     preset: 'thermal-b10',
     colormap: 'inferno',
     basemap: 'world-imagery',
-    opacity: 0.86,
+    opacity: 0.9,
     footprintMode: 'active-only',
     showLabelsOverlay: true,
     compareEnabled: false,
-    center: [-155.28, 19.41],
-    zoom: 9.5,
-    bbox: [-155.4, 19.3, -155.1, 19.5],
-    thumbnailUrl: './highlight-thumbs/kilauea-volcano.jpg',
+    center: [-60.15, -65.58],
+    zoom: 7.7,
+    bbox: [-62.56, -66.71, -57.14, -64.46],
+    thumbnailUrl: './highlight-thumbs/antarctic-peninsula-polar-night-2023.jpg',
     telemetry:
-      'L9 Nighttime Ascending, Halemaʻumaʻu & East Rift Thermal Anomalies',
+      'L8 TIRS LEAP Austral Winter Pass (WRS 216/106, EPSG:3031), Sun −2.9°, Warm Sea-Ice Leads vs. Cold Ice Shelves',
     description:
-      'Nighttime Landsat 9 TIRS observation over Kīlauea volcano highlighting persistent summit thermal anomalies and volcanic elevation temperature gradients.',
+      'Featured NASA Earth Observatory “Scenes from the Polar Night” Landsat 8 TIRS acquisition under the LEAP (Landsat Extended Acquisitions of the Poles) programme, resolving warm open-water sea-ice leads and polynyas against freezing glacial ice shelves during austral winter.',
   },
   {
     id: 'mount-etna',
@@ -331,8 +365,8 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     themeId: 'urban',
     title: 'Las Vegas Valley Heat Island',
     subtitle: 'Nevada, USA',
-    dateStr: '2026-10-26',
-    sceneId: 'LC09_L1GT_136209_20261026_20261026_02_T2',
+    dateStr: '2021-10-11',
+    sceneId: 'LC08_L1GT_137209_20211011_20211018_02_T2',
     orbitMode: 'night',
     preset: 'thermal-b10',
     colormap: 'plasma',
@@ -345,11 +379,11 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     juxtaposeMode: 'esri-day-satellite',
     swipePct: 55,
     center: [-115.15, 36.17],
-    zoom: 9.2,
-    bbox: [-115.3, 36.0, -115.0, 36.3],
+    zoom: 9.6,
+    bbox: [-115.35, 35.95, -114.95, 36.35],
     thumbnailUrl: './highlight-thumbs/las-vegas-valley.jpg',
     telemetry:
-      'L9 Nighttime Ascending, Desert Basin vs. Built-Up Concrete Contrast',
+      'L8 Nighttime Ascending (WRS 137/209), Desert Basin vs. Built-Up Concrete Contrast',
     description:
       'Stark nocturnal surface urban heat island over the Las Vegas metropolitan basin bounded by cool arid Mojave desert ranges.',
   },
@@ -376,6 +410,33 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
       'L9 Nighttime Ascending, Arterial Corridor & Port Industrial Thermal',
     description:
       'Dense nighttime thermal signature across the Los Angeles Basin, Port of Long Beach industrial complexes, and inland valleys.',
+  },
+  {
+    id: 'sabine-pass-lng',
+    themeId: 'industrial',
+    title: 'Sabine Pass LNG Terminal & Flares',
+    subtitle: 'Cameron Parish, Louisiana, USA',
+    dateStr: '2026-10-14',
+    sceneId: 'LC08_L1GT_124205_20261014_20261020_02_T2',
+    orbitMode: 'night',
+    preset: 'swir-b7-osint',
+    colormap: 'ember-glow',
+    basemap: 'world-imagery',
+    opacity: 0.96,
+    footprintMode: 'active-only',
+    showLabelsOverlay: true,
+    compareEnabled: true,
+    compareMode: 'split',
+    juxtaposeMode: 'esri-day-satellite',
+    swipePct: 54,
+    center: [-93.876, 29.756],
+    zoom: 12.2,
+    bbox: [-94.08, 29.60, -93.68, 29.92],
+    thumbnailUrl: './highlight-thumbs/sabine-pass-lng.jpg',
+    telemetry:
+      'L8 Nighttime Ascending (WRS 124/205), SWIR B7: 7,005 DN (10 flare px >6,000 DN), Clear Gulf B10: 20.2–21.3 °C',
+    description:
+      'Cloud-free Landsat 8 ascending nighttime pass (04:08 UTC / 23:08 local, sun −55.5°) over Cheniere’s Sabine Pass LNG liquefaction and export terminal on the Louisiana–Texas border, isolating glowing 2.2 µm SWIR Band 7 flare stacks as a transparent overlay directly atop satellite imagery.',
   },
   {
     id: 'ras-tanura-refinery',
@@ -426,29 +487,5 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     telemetry: 'L9 Nighttime Ascending, Extreme SWIR Flare Clusters',
     description:
       'Intense point-source gas flaring signatures across Rumaila and Zubair oilfields resolved simultaneously in SWIR 2.2 µm and Thermal B10.',
-  },
-  {
-    id: 'dungeness-channel',
-    themeId: 'industrial',
-    title: 'Dungeness & English Channel',
-    subtitle: 'Kent, UK / Pas-de-Calais',
-    dateStr: '2023-12-01',
-    sceneId: 'LC08_L1GT_059220_20231201_20231209_02_T2',
-    orbitMode: 'night',
-    preset: 'thermal-b10',
-    colormap: 'cyan-hot',
-    basemap: 'world-imagery',
-    opacity: 0.84,
-    footprintMode: 'active-only',
-    showLabelsOverlay: true,
-    compareEnabled: false,
-    center: [1.15, 51.0],
-    zoom: 9.0,
-    bbox: [0.8, 50.8, 1.5, 51.2],
-    thumbnailUrl: './highlight-thumbs/dungeness-channel.jpg',
-    telemetry:
-      'L8 Nighttime Ascending, Coastal Thermal Plume & Strait Contrast',
-    description:
-      'Winter nighttime thermal scene over Dungeness shingle headland and the English Channel showing warm maritime waters versus frozen countryside.',
   },
 ];

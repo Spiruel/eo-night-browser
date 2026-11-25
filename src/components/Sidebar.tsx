@@ -7,10 +7,13 @@ import {
   Bookmark,
   BookmarkCheck,
   BookmarkPlus,
+  Calendar,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   ChevronUp,
   Cloud,
   Compass,
@@ -110,6 +113,8 @@ interface SidebarProps {
   onAddSceneToCompare: (item: StacItem) => void;
   onZoomToScene: (item: StacItem) => void;
   onStepSceneDate: (direction: -1 | 1) => void;
+  onShowLatestDate: () => void;
+  findingLatestDate?: boolean;
   canStepPrev: boolean;
   canStepNext: boolean;
   timelinePosition?: { current: number; total: number };
@@ -185,6 +190,7 @@ interface SidebarProps {
   onSelectPin: (pin: SavedPin) => void;
   onZoomToPin: (pin: SavedPin) => void;
   onAddPinToCompare: (pin: SavedPin) => void;
+  onOpenPinTimeSeries: (pin: SavedPin) => void;
   onRemovePin: (id: string) => void;
   onRenamePin: (id: string, title: string) => void;
   onClearPins: () => void;
@@ -267,6 +273,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onAddSceneToCompare,
   onZoomToScene,
   onStepSceneDate,
+  onShowLatestDate,
+  findingLatestDate = false,
   canStepPrev,
   canStepNext,
   timelinePosition,
@@ -340,6 +348,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectPin,
   onZoomToPin,
   onAddPinToCompare,
+  onOpenPinTimeSeries,
   onRemovePin,
   onRenamePin,
   onClearPins,
@@ -531,23 +540,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           title="Return to Home"
           className="min-w-0 text-left group cursor-pointer focus:outline-none"
         >
-          <div className="text-[14px] font-bold tracking-[0.1em] text-[#eef2f6] group-hover:text-[#e59a24] transition-colors leading-none">
-            NIGHTSIGHT
-          </div>
-          <div className="text-[10.5px] text-[#8c9aad] truncate mt-1 leading-none">
-            Landsat Nighttime Scene Browser
+          <div className="text-[13px] font-semibold tracking-tight text-[#eef2f6] group-hover:text-[#e59a24] transition-colors leading-none">
+            NightSight
           </div>
         </button>
 
         <div className="flex items-center gap-2 shrink-0">
-          {loadingStatus && (
-            <span
-              title={loadingStatus}
-              className="text-[10.5px] font-mono text-[#e59a24] truncate max-w-[130px]"
-            >
-              {loadingStatus}
-            </span>
-          )}
           {isMobile ? (
             <button
               type="button"
@@ -571,8 +569,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      {/* Primary Copernicus-Style 4-Tab Bar (pure text, no decorative icons) */}
-      <div className="grid grid-cols-4 bg-[#0c1016] border-b border-[#252f3d] text-[11px] font-semibold uppercase tracking-[0.05em] shrink-0">
+      {/* Primary 4-tab bar: text-only, underline marks the active tab */}
+      <div className="grid grid-cols-4 bg-[#11161d] border-b border-[#252f3d] text-[12.5px] font-medium shrink-0">
         {(
           [
             { id: 'search', label: 'Search' },
@@ -621,6 +619,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           );
         })}
       </div>
+
+      {loadingStatus && (
+        <div className="px-3.5 py-1.5 bg-[#0c1016] border-b border-[#252f3d] text-[11px] font-mono text-[#e59a24] shrink-0">
+          {loadingStatus}
+        </div>
+      )}
 
       {renderError && (
         <div className="mx-3 mt-2.5 p-2 rounded-[2px] bg-[#2a1517] border border-[#d9534f]/50 text-[#f3b3b1] text-[11.5px] flex items-start gap-2">
@@ -1540,58 +1544,62 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             ) : (
               <>
-                {/* Copernicus VisualizationTimeSelect Date Stepper */}
+                {/* Copernicus VisualizationTimeSelect Date Controls */}
                 <div className="border-b border-[#252f3d] pb-3 space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
-                    <span className="font-mono truncate">{activeScene.id}</span>
-                    <span className="shrink-0 font-mono text-[#e59a24]">
-                      {(activeScene.properties['view:sun_elevation'] ?? 0) < 0
-                        ? 'Night'
-                        : 'Day'}{' '}
-                      {(activeScene.properties['view:sun_elevation'] ?? 0).toFixed(1)}°
-                    </span>
-                  </div>
-
-                  {/* Copernicus Date: Single / Mosaic Switch + Pass Stepper */}
+                  {/* Top Row: Date: [Single | Timespan] + Show latest date */}
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Date Mode
-                    </span>
-                    <div className="grid grid-cols-2 rounded-[2px] bg-[#0a0d12] p-0.5 border border-[#252f3d] text-[10.5px] font-semibold w-44">
-                      <button
-                        type="button"
-                        onClick={() => onChangeDateMode('SINGLE')}
-                        className={`py-1 rounded-[2px] transition cursor-pointer ${
-                          dateMode === 'SINGLE'
-                            ? 'bg-[#e59a24]/15 text-[#e59a24] border border-[#e59a24]/60'
-                            : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                        }`}
-                      >
-                        Single
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onChangeDateMode('MOSAIC')}
-                        className={`py-1 rounded-[2px] transition cursor-pointer ${
-                          dateMode === 'MOSAIC'
-                            ? 'bg-[#e59a24]/15 text-[#e59a24] border border-[#e59a24]/60'
-                            : 'text-slate-400 hover:text-slate-200 border border-transparent'
-                        }`}
-                      >
-                        Mosaic
-                      </button>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[#8c9aad] shrink-0">
+                        Date
+                      </span>
+                      <div className="inline-grid grid-cols-2 rounded-[2px] bg-[#0a0d12] p-0.5 border border-[#252f3d] text-[10.5px] font-medium">
+                        <button
+                          type="button"
+                          onClick={() => onChangeDateMode('SINGLE')}
+                          className={`px-2 py-0.5 rounded-[2px] transition cursor-pointer ${
+                            dateMode === 'SINGLE'
+                              ? 'bg-[#e59a24]/15 text-[#e59a24] border border-[#e59a24]/60'
+                              : 'text-[#8c9aad] hover:text-[#eef2f6] border border-transparent'
+                          }`}
+                        >
+                          Single
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onChangeDateMode('MOSAIC')}
+                          className={`px-2 py-0.5 rounded-[2px] transition cursor-pointer ${
+                            dateMode === 'MOSAIC'
+                              ? 'bg-[#e59a24]/15 text-[#e59a24] border border-[#e59a24]/60'
+                              : 'text-[#8c9aad] hover:text-[#eef2f6] border border-transparent'
+                          }`}
+                        >
+                          Timespan
+                        </button>
+                      </div>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={onShowLatestDate}
+                      disabled={findingLatestDate}
+                      title="Jump to the most recent acquisition over the current area"
+                      className="px-2 py-1 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] disabled:opacity-50 border border-[#283240] hover:border-[#e59a24] text-[10.5px] font-medium text-[#e59a24] whitespace-nowrap transition-colors cursor-pointer shrink-0"
+                    >
+                      {findingLatestDate ? 'Finding…' : 'Show latest date'}
+                    </button>
                   </div>
 
                   {dateMode === 'SINGLE' ? (
                     <>
-                    <div className="flex items-center justify-between gap-1 bg-[#0c1016] border border-[#252f3d] rounded-[2px] p-1">
+                    {/* Copernicus Single-Date Bar: [ < ] [ 📅 YYYY-MM-DD ] [ > ] */}
+                    <div className="flex items-center bg-[#0c1016] border border-[#283240] rounded-[2px] h-[34px] divide-x divide-[#252f3d]">
                       <button
                         type="button"
                         disabled={!canStepPrev}
                         onClick={() => onStepSceneDate(-1)}
-                        title="Previous acquisition date"
-                        className="p-1.5 rounded-[2px] hover:bg-[#202a38] disabled:opacity-35 text-slate-200 cursor-pointer"
+                        title="Previous available acquisition"
+                        aria-label="Previous available acquisition"
+                        className="w-9 h-full flex items-center justify-center hover:bg-[#1c2430] disabled:opacity-30 text-[#d6dce6] transition-colors cursor-pointer shrink-0"
                       >
                         <ChevronLeft className="w-4 h-4" />
                       </button>
@@ -1599,30 +1607,49 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         type="button"
                         onClick={openAcquisitionCalendar}
                         title="Open acquisition date calendar"
-                        className="flex-1 text-center py-0.5 rounded-[2px] hover:bg-[#18202b] transition-colors cursor-pointer"
+                        aria-label="Open acquisition date calendar"
+                        aria-expanded={calendarOpen}
+                        className={`flex-1 h-full px-2.5 flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+                          calendarOpen
+                            ? 'bg-[#18202b] text-[#e59a24]'
+                            : 'hover:bg-[#18202b] text-[#eef2f6]'
+                        }`}
                       >
-                        <div className="text-xs font-mono font-semibold text-[#eef2f6]">
+                        <Calendar className="w-3.5 h-3.5 text-[#e59a24] shrink-0" />
+                        <span className="text-[12.5px] font-mono font-semibold tracking-tight">
                           {activeScene.properties.datetime.slice(0, 10)}
-                        </div>
-                        <div className="text-[10px] font-mono text-[#8c9aad]">
-                          {activeScene.properties.datetime.slice(11, 16)} UTC, WRS{' '}
-                          {activeScene.properties['landsat:wrs_path']}/
-                          {activeScene.properties['landsat:wrs_row']}
-                          {timelinePosition && timelinePosition.total > 1
-                            ? `, ${timelinePosition.current}/${timelinePosition.total} passes`
-                            : ''}
-                        </div>
+                        </span>
                       </button>
                       <button
                         type="button"
                         disabled={!canStepNext}
                         onClick={() => onStepSceneDate(1)}
-                        title="Next acquisition date"
-                        className="p-1.5 rounded-[2px] hover:bg-[#202a38] disabled:opacity-35 text-[#d6dce6] cursor-pointer"
+                        title="Next available acquisition"
+                        aria-label="Next available acquisition"
+                        className="w-9 h-full flex items-center justify-center hover:bg-[#1c2430] disabled:opacity-30 text-[#d6dce6] transition-colors cursor-pointer shrink-0"
                       >
                         <ChevronRight className="w-4 h-4" />
                       </button>
                     </div>
+
+                    {/* Compact Acquisition Metadata Line */}
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-[#8c9aad]">
+                      <span className="truncate">
+                        {activeScene.properties.datetime.slice(11, 16)} UTC, WRS{' '}
+                        {activeScene.properties['landsat:wrs_path']}/
+                        {activeScene.properties['landsat:wrs_row']}
+                        {timelinePosition && timelinePosition.total > 1
+                          ? `, ${timelinePosition.current}/${timelinePosition.total} passes`
+                          : ''}
+                      </span>
+                      <span className="shrink-0 text-[#e59a24]">
+                        {(activeScene.properties['view:sun_elevation'] ?? 0) < 0
+                          ? 'Night'
+                          : 'Day'}{' '}
+                        {(activeScene.properties['view:sun_elevation'] ?? 0).toFixed(1)}°
+                      </span>
+                    </div>
+
                     {calendarOpen && (() => {
                       const activeDay = activeScene.properties.datetime.slice(0, 10);
                       const firstOfMonth = new Date(Date.UTC(calView.year, calView.month, 1));
@@ -1644,14 +1671,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       return (
                         <div className="bg-[#0c1016] border border-[#283240] rounded-[2px] p-2.5 space-y-2">
                           <div className="flex items-center justify-between text-[11px]">
-                            <button
-                              type="button"
-                              onClick={() => shiftMonth(-1)}
-                              aria-label="Previous month"
-                              className="p-1 rounded-[2px] hover:bg-[#1f2937] text-[#d6dce6] cursor-pointer"
-                            >
-                              <ChevronLeft className="w-3.5 h-3.5" />
-                            </button>
+                            <div className="flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => shiftMonth(-12)}
+                                aria-label="Previous year"
+                                title="Previous year"
+                                className="p-1 rounded-[2px] hover:bg-[#1f2937] text-[#8c9aad] hover:text-[#eef2f6] cursor-pointer"
+                              >
+                                <ChevronsLeft className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => shiftMonth(-1)}
+                                aria-label="Previous month"
+                                title="Previous month"
+                                className="p-1 rounded-[2px] hover:bg-[#1f2937] text-[#d6dce6] cursor-pointer"
+                              >
+                                <ChevronLeft className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                             <span className="font-semibold text-[#eef2f6]">
                               {MONTH_LABELS[calView.month]} {calView.year}
                               {monthDates.length > 0 && (
@@ -1660,14 +1699,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 </span>
                               )}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => shiftMonth(1)}
-                              aria-label="Next month"
-                              className="p-1 rounded-[2px] hover:bg-[#1f2937] text-[#d6dce6] cursor-pointer"
-                            >
-                              <ChevronRight className="w-3.5 h-3.5" />
-                            </button>
+                            <div className="flex items-center gap-0.5">
+                              <button
+                                type="button"
+                                onClick={() => shiftMonth(1)}
+                                aria-label="Next month"
+                                title="Next month"
+                                className="p-1 rounded-[2px] hover:bg-[#1f2937] text-[#d6dce6] cursor-pointer"
+                              >
+                                <ChevronRight className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => shiftMonth(12)}
+                                aria-label="Next year"
+                                title="Next year"
+                                className="p-1 rounded-[2px] hover:bg-[#1f2937] text-[#8c9aad] hover:text-[#eef2f6] cursor-pointer"
+                              >
+                                <ChevronsRight className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
 
                           <div className="grid grid-cols-7 gap-0.5 text-center text-[9.5px] font-mono text-[#667589]">
@@ -1708,6 +1759,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 </button>
                               );
                             })}
+                          </div>
+
+                          <div className="pt-1.5 border-t border-[#1c2430] flex items-center justify-between text-[10px]">
+                            <span className="text-[#667589]">
+                              Amber dots indicate loaded passes
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCalendarOpen(false);
+                                onShowLatestDate();
+                              }}
+                              disabled={findingLatestDate}
+                              className="text-[#e59a24] hover:underline font-medium cursor-pointer disabled:opacity-50"
+                            >
+                              Show latest date
+                            </button>
                           </div>
                         </div>
                       );
@@ -3001,6 +3069,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     onSelect={() => onSelectPin(pin)}
                     onZoomTo={() => onZoomToPin(pin)}
                     onAddToCompare={() => onAddPinToCompare(pin)}
+                    onOpenTimeSeries={() => onOpenPinTimeSeries(pin)}
                     onRemove={() => onRemovePin(pin.id)}
                     onRename={(next) => onRenamePin(pin.id, next)}
                   />
@@ -3042,7 +3111,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return (
       <>
         <div
-          className="fixed inset-0 z-35 bg-black/60 backdrop-blur-[1px]"
+          className="fixed inset-0 z-35 bg-black/65"
           onClick={onToggleCollapse}
           aria-hidden="true"
         />

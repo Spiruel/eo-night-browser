@@ -12,6 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { UI_ICONS } from '../constants/uiIcons';
 import type { VisualizationPresetId } from '../types/landsat';
 import { VISUALIZATION_PRESETS } from '../constants/basemaps';
 
@@ -34,6 +35,7 @@ export interface HighlightPinCardProps {
   onSelect: () => void;
   onZoomTo: () => void;
   onAddToCompare: () => void;
+  onOpenTimeSeries?: () => void;
   onRemove?: () => void;
   onRename?: (newTitle: string) => void;
 }
@@ -55,9 +57,11 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
   onSelect,
   onZoomTo,
   onAddToCompare,
+  onOpenTimeSeries,
   onRemove,
   onRename,
 }) => {
+  const TimeSeriesIcon = UI_ICONS.timeSeries;
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState(title);
@@ -204,8 +208,22 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
                 </div>
               )}
 
-              {/* Right action icons: Add to compare & optional Remove */}
+              {/* Right action icons: Time Series, Add to compare & optional Remove */}
               <div className="flex items-center gap-1 shrink-0">
+                {onOpenTimeSeries && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenTimeSeries();
+                    }}
+                    title="Statistical Time Series"
+                    aria-label={`Time series for ${title}`}
+                    className="p-1 rounded-[2px] border bg-[#0c1016] border-[#252f3d] text-[#8c9aad] hover:text-[#e59a24] hover:border-[#e59a24]/60 transition-colors cursor-pointer"
+                  >
+                    <TimeSeriesIcon className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={(e) => {

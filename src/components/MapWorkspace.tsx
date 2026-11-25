@@ -1,5 +1,7 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import maplibregl, { type ImageSource, type StyleSpecification } from 'maplibre-gl';
+import { MapboxOverlay } from '@deck.gl/mapbox';
+import type { MultiCOGSource } from '@developmentseed/deck.gl-geotiff';
 import { Trash2, EyeOff, X } from 'lucide-react';
 import { UI_ICONS } from '../constants/uiIcons';
 
@@ -12,6 +14,7 @@ const Search = UI_ICONS.search;
 const Layers = UI_ICONS.layers;
 const Eye = UI_ICONS.visibility;
 const BarChart2 = UI_ICONS.histogram;
+const TrendingUp = UI_ICONS.timeSeries;
 const Download = UI_ICONS.download;
 const Info = UI_ICONS.info;
 import type {
@@ -19,6 +22,7 @@ import type {
   CompareMode,
   CompareRenderedTile,
   CursorReadout,
+  CustomMathConfig,
   CustomOverlayLayer,
   CustomOverlayType,
   DaytimeCompositeInfo,
@@ -30,6 +34,7 @@ import type {
   PinnedMarker,
   RenderedSceneOutput,
   StacItem,
+  ThresholdMaskConfig,
   UpsamplingMode,
   VisualizationPresetId,
 } from '../types/landsat';
@@ -38,6 +43,12 @@ import { getColormapCssGradient } from '../utils/colormaps';
 import { getSceneCornerCoordinates, lngLatToRasterPixel } from '../utils/projection';
 import { dnToCelsius, dnToKelvin, dnToRadiance } from '../utils/calibration';
 import { geocodePlace, normalizeBbox, normalizeLng, type GeocodeResult } from '../services/stacService';
+import {
+  buildNightSightShaderProps,
+  createNightSightCogLayer,
+  getPresetBandComposite,
+  openSceneMultiCogSource,
+} from '../services/deckRasterPipeline';
 import { HistogramChart } from './HistogramChart';
 
 interface MapWorkspaceProps {
@@ -59,6 +70,9 @@ interface MapWorkspaceProps {
   colormap: ColormapName;
   minVal: number;
   maxVal: number;
+  gamma?: number;
+  thresholdMask?: ThresholdMaskConfig;
+  customMath?: CustomMathConfig;
   opacity: number;
   onChangeOpacity: (o: number) => void;
   upsampling?: UpsamplingMode;
@@ -74,6 +88,8 @@ interface MapWorkspaceProps {
   onJumpToLocation: (loc: GeocodeResult) => void;
   onMapBoundsChanged: (bbox: [number, number, number, number]) => void;
   onMapCameraChange?: (cam: MapCameraState) => void;
+  onUserMapInteract?: () => void;
+  onGpuPrimaryActiveChange?: (active: boolean) => void;
   onOpenTutorial: () => void;
   onSearchHere: (bbox: [number, number, number, number]) => void;
   searching?: boolean;
@@ -88,6 +104,7 @@ interface MapWorkspaceProps {
   // Copernicus right-edge Controls.jsx actions
   histogramOpen: boolean;
   onToggleHistogram: () => void;
+  onOpenTimeSeries?: () => void;
   thresholdEnabled: boolean;
   thresholdTempC: number;
   hdMode: boolean;
@@ -109,6 +126,7 @@ interface MapWorkspaceProps {
   compareLoading?: boolean;
   findingDaytime?: boolean;
   comparePreset: VisualizationPresetId;
+  compareCalibration?: MtlCalibration;
   // Markers
   pinnedMarkers: PinnedMarker[];
   onAddMarker: (marker: PinnedMarker) => void;
@@ -505,9 +523,11 @@ function applyBasemapLayersToMap(
 function useDeterminateProgress(active: boolean, targetProgress: number | null) {
   const [progress, setProgress] = useState(0);
   const [visible, setVisible] = useState(false);
+  const visibleRef = useRef(false);
 
   useEffect(() => {
     if (active) {
+      visibleRef.current = true;
       setVisible(true);
       setProgress((prev) => {
         const floor = targetProgress !== null ? Math.max(10, targetProgress) : 12;
@@ -522,20 +542,21 @@ function useDeterminateProgress(active: boolean, targetProgress: number | null) 
       return () => window.clearInterval(id);
     }
 
-    if (visible) {
+    if (visibleRef.current) {
       setProgress(100);
       const hideTimer = window.setTimeout(() => {
+        visibleRef.current = false;
         setVisible(false);
-      }, 240);
+      }, 260);
       const resetTimer = window.setTimeout(() => {
         setProgress(0);
-      }, 540);
+      }, 580);
       return () => {
         window.clearTimeout(hideTimer);
         window.clearTimeout(resetTimer);
       };
     }
-  }, [active, visible]);
+  }, [active]);
 
   useEffect(() => {
     if (active && targetProgress !== null) {
@@ -565,6 +586,16 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   colormap,
   minVal,
   maxVal,
+  gamma = 1.0,
+  thresholdMask = { enabled: false, minTempC: 35, highlightColor: '#22d3ee' },
+  customMath = {
+    mode: 'rgb',
+    rBand: 'swir22',
+    gBand: 'swir16',
+    bBand: 'lwir11',
+    indexA: 'swir22',
+    indexB: 'lwir11',
+  },
   opacity,
   onChangeOpacity,
   upsampling = 'bicubic',
@@ -580,6 +611,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   onJumpToLocation,
   onMapBoundsChanged,
   onMapCameraChange,
+  onUserMapInteract,
+  onGpuPrimaryActiveChange,
   onOpenTutorial,
   onSearchHere,
   searching = false,
@@ -592,6 +625,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   onClearAoi,
   histogramOpen,
   onToggleHistogram,
+  onOpenTimeSeries,
   thresholdEnabled,
   thresholdTempC,
   hdMode,
@@ -612,6 +646,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   compareLoading = false,
   findingDaytime = false,
   comparePreset,
+  compareCalibration,
   pinnedMarkers,
   onAddMarker,
   onRemoveMarker,
@@ -624,10 +659,12 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const mapLoadedRef = useRef(false);
+  const deckOverlayRef = useRef<MapboxOverlay | null>(null);
 
   const compareContainerRef = useRef<HTMLDivElement>(null);
   const compareMapRef = useRef<maplibregl.Map | null>(null);
   const compareLoadedRef = useRef(false);
+  const compareDeckOverlayRef = useRef<MapboxOverlay | null>(null);
   const isSyncingRef = useRef(false);
   const prevBasemapRef = useRef<EsriBasemapId>(basemap);
   const prevCompareBasemapRef = useRef<EsriBasemapId | null>(null);
@@ -650,15 +687,21 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     zoom: number;
   } | null>(null);
 
+  const [compareMapTilesLoading, setCompareMapTilesLoading] = useState(false);
+
   const isSplitCompare = swipeEnabled && compareMode === 'split';
-  const rhsLoading = Boolean(compareLoading || findingDaytime);
+  const rhsLoading = Boolean(
+    compareLoading ||
+      findingDaytime ||
+      (swipeEnabled && juxtaposeMode === 'esri-day-satellite' && compareMapTilesLoading)
+  );
   const lhsBar = useDeterminateProgress(
     isSplitCompare ? isLoading : isLoading || rhsLoading,
     isSplitCompare ? loadingProgress : isLoading ? loadingProgress : compareLoadingProgress
   );
   const rhsBar = useDeterminateProgress(
     isSplitCompare ? rhsLoading : false,
-    compareLoadingProgress
+    juxtaposeMode === 'esri-day-satellite' ? null : compareLoadingProgress
   );
   const [placeOpen, setPlaceOpen] = useState(false);
   const [wmsOpen, setWmsOpen] = useState(false);
@@ -687,7 +730,58 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     y1: number;
   } | null>(null);
 
+  const [gpuPrimary, setGpuPrimary] = useState<{
+    key: string;
+    source: MultiCOGSource;
+  } | null>(null);
+  const [gpuPrimaryReadyKey, setGpuPrimaryReadyKey] = useState<string | null>(null);
+  const [primaryStyleEpoch, setPrimaryStyleEpoch] = useState(0);
+
+  const [gpuCompare, setGpuCompare] = useState<{
+    key: string;
+    source: MultiCOGSource;
+  } | null>(null);
+  const [gpuCompareReadyKey, setGpuCompareReadyKey] = useState<string | null>(null);
+  const [compareStyleEpoch, setCompareStyleEpoch] = useState(0);
+
+  const primaryBandSpec = useMemo(
+    () => getPresetBandComposite(preset, customMath),
+    [preset, customMath]
+  );
+  const primaryGpuKey =
+    activeScene && primaryMosaicTiles.length === 0
+      ? `${activeScene.id}:${primaryBandSpec.bands.join(',')}`
+      : null;
+  const gpuPrimaryActive = Boolean(
+    primaryGpuKey &&
+      gpuPrimary?.key === primaryGpuKey &&
+      gpuPrimaryReadyKey === primaryGpuKey
+  );
+
+  const compareBandSpec = useMemo(
+    () => getPresetBandComposite(comparePreset, customMath),
+    [comparePreset, customMath]
+  );
+  const compareGpuKey =
+    swipeEnabled &&
+    juxtaposeMode !== 'esri-day-satellite' &&
+    compareScene &&
+    compareRenderedTiles.length <= 1
+      ? `${compareScene.id}:${compareBandSpec.bands.join(',')}`
+      : null;
+  const gpuCompareActive = Boolean(
+    compareGpuKey &&
+      gpuCompare?.key === compareGpuKey &&
+      gpuCompareReadyKey === compareGpuKey
+  );
+
   const effectiveOpacity = !showImageryLayer || peekingBasemap ? 0 : opacity;
+  const fallbackPrimaryOpacity = gpuPrimaryActive ? 0 : effectiveOpacity;
+  const fallbackCompareOpacity = gpuCompareActive ? 0 : opacity;
+
+  useEffect(() => {
+    onGpuPrimaryActiveChange?.(gpuPrimaryActive);
+  }, [gpuPrimaryActive, onGpuPrimaryActiveChange]);
 
   // Refs for stable event callbacks inside MapLibre listeners
   const latestPropsRef = useRef({
@@ -698,7 +792,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     primaryMosaicTiles,
     preset,
     opacity,
-    effectiveOpacity,
+    effectiveOpacity: fallbackPrimaryOpacity,
+    compareFallbackOpacity: fallbackCompareOpacity,
     upsampling,
     showLabelsOverlay,
     labelsAboveImagery,
@@ -718,6 +813,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     onAddMarker,
     onMapBoundsChanged,
     onMapCameraChange,
+    onUserMapInteract,
     customOverlays,
   });
   latestPropsRef.current = {
@@ -728,7 +824,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     primaryMosaicTiles,
     preset,
     opacity,
-    effectiveOpacity,
+    effectiveOpacity: fallbackPrimaryOpacity,
+    compareFallbackOpacity: fallbackCompareOpacity,
     upsampling,
     showLabelsOverlay,
     labelsAboveImagery,
@@ -748,6 +845,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     onAddMarker,
     onMapBoundsChanged,
     onMapCameraChange,
+    onUserMapInteract,
     customOverlays,
   };
 
@@ -1040,15 +1138,15 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             'fill-color': [
               'case',
               ['boolean', ['get', 'isHovered'], false],
-              '#22d3ee',
+              '#eef2f6',
               ['boolean', ['get', 'isActive'], false],
-              '#f97316',
-              '#38bdf8',
+              '#e59a24',
+              '#7ea8be',
             ],
             'fill-opacity': [
               'case',
               ['boolean', ['get', 'isHovered'], false],
-              0.12,
+              0.1,
               ['boolean', ['get', 'isActive'], false],
               0.03,
               0.02,
@@ -1065,25 +1163,25 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             'line-color': [
               'case',
               ['boolean', ['get', 'isHovered'], false],
-              '#22d3ee',
+              '#eef2f6',
               ['boolean', ['get', 'isActive'], false],
-              '#fb923c',
-              '#38bdf8',
+              '#e59a24',
+              '#7ea8be',
             ],
             'line-width': [
               'case',
               ['boolean', ['get', 'isHovered'], false],
-              2.5,
+              2,
               ['boolean', ['get', 'isActive'], false],
-              1.75,
+              1.5,
               1,
             ],
             'line-opacity': [
               'case',
               ['boolean', ['get', 'isHovered'], false],
-              1,
+              0.95,
               ['boolean', ['get', 'isActive'], false],
-              0.85,
+              0.8,
               0.35,
             ],
           },
@@ -1146,7 +1244,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           id: 'aoi-box-fill',
           type: 'fill',
           source: 'aoi-box',
-          paint: { 'fill-color': '#22d3ee', 'fill-opacity': 0.08 },
+          paint: { 'fill-color': '#e59a24', 'fill-opacity': 0.08 },
         });
       }
       if (!map.getLayer('aoi-box-line')) {
@@ -1155,7 +1253,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           type: 'line',
           source: 'aoi-box',
           paint: {
-            'line-color': '#22d3ee',
+            'line-color': '#e59a24',
             'line-width': 2,
             'line-dasharray': [3, 2],
           },
@@ -1196,6 +1294,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           : ['active-raster-layer'],
         'footprints-fill'
       );
+      setPrimaryStyleEpoch((e) => e + 1);
     },
     [applyPrimaryRaster]
   );
@@ -1219,6 +1318,10 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       new maplibregl.NavigationControl({ showCompass: false, visualizePitch: false }),
       'bottom-right'
     );
+
+    const deckOverlay = new MapboxOverlay({ interleaved: true, layers: [] });
+    map.addControl(deckOverlay as unknown as maplibregl.IControl);
+    deckOverlayRef.current = deckOverlay;
 
     let initialOverlaysReady = false;
     const ensureInitialOverlays = () => {
@@ -1271,6 +1374,12 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         pitch: map.getPitch(),
       });
       isSyncingRef.current = false;
+    });
+
+    map.on('movestart', (ev) => {
+      if (ev && 'originalEvent' in ev && ev.originalEvent) {
+        latestPropsRef.current.onUserMapInteract?.();
+      }
     });
 
     map.on('mousemove', (e) => {
@@ -1360,6 +1469,15 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
     return () => {
       resizeObs?.disconnect();
+      if (deckOverlayRef.current) {
+        try {
+          map.removeControl(deckOverlayRef.current as unknown as maplibregl.IControl);
+        } catch {
+          // Ignore if map already torn down
+        }
+        deckOverlayRef.current.finalize();
+        deckOverlayRef.current = null;
+      }
       mapLoadedRef.current = false;
       map.remove();
       mapRef.current = null;
@@ -1556,12 +1674,112 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     src.setData(bboxToPolygonGeoJson(aoiBbox));
   }, [aoiBbox]);
 
-  // Update Primary Rendered Raster Image Layer
+  // Update Primary Rendered Raster Image Layer (fallback until deck.gl-raster GPU tiles paint)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapLoadedRef.current) return;
     applyPrimaryRaster(map);
-  }, [activeScene, rendered, primaryMosaicTiles, effectiveOpacity, upsampling, applyPrimaryRaster]);
+  }, [activeScene, rendered, primaryMosaicTiles, fallbackPrimaryOpacity, upsampling, applyPrimaryRaster]);
+
+  // Open deck.gl-raster MultiCOGSource for active scene + preset bands (cached per scene+bands)
+  useEffect(() => {
+    if (!activeScene || !primaryGpuKey || primaryMosaicTiles.length > 0) {
+      setGpuPrimary(null);
+      setGpuPrimaryReadyKey(null);
+      return;
+    }
+    let cancelled = false;
+    const promise = openSceneMultiCogSource(activeScene, primaryBandSpec.bands);
+    if (!promise) {
+      setGpuPrimary(null);
+      setGpuPrimaryReadyKey(null);
+      return;
+    }
+    void promise
+      .then((source) => {
+        if (!cancelled) {
+          setGpuPrimary({ key: primaryGpuKey, source });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setGpuPrimary(null);
+          setGpuPrimaryReadyKey(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeScene, primaryGpuKey, primaryBandSpec.bands, primaryMosaicTiles.length]);
+
+  // Push 60 fps GPU MultiCOGLayer to Primary MapLibre MapboxOverlay
+  useEffect(() => {
+    const overlay = deckOverlayRef.current;
+    const map = mapRef.current;
+    if (!overlay || !map || !mapLoadedRef.current) return;
+
+    if (
+      !activeScene ||
+      !primaryGpuKey ||
+      !gpuPrimary ||
+      gpuPrimary.key !== primaryGpuKey ||
+      effectiveOpacity <= 0
+    ) {
+      overlay.setProps({ layers: [] });
+      return;
+    }
+
+    const vectorBefore = labelsAboveImagery
+      ? getVectorLabelInsertBeforeId(map)
+      : undefined;
+    const beforeId =
+      labelsAboveImagery && map.getLayer('esri-ref-layer')
+        ? 'esri-ref-layer'
+        : vectorBefore ?? (map.getLayer('footprints-fill') ? 'footprints-fill' : undefined);
+
+    const shaderProps = buildNightSightShaderProps({
+      preset,
+      colormap,
+      calibration,
+      minVal,
+      maxVal,
+      gamma,
+      thresholdMask,
+      customMath,
+    });
+
+    const layer = createNightSightCogLayer({
+      id: `nightsight-gpu-${primaryGpuKey}`,
+      source: gpuPrimary.source,
+      composite: primaryBandSpec.composite,
+      shaderProps,
+      opacity: effectiveOpacity,
+      upsampling,
+      beforeId,
+      onViewportLoad: () => {
+        setGpuPrimaryReadyKey((prev) => (prev === primaryGpuKey ? prev : primaryGpuKey));
+      },
+    });
+    overlay.setProps({ layers: [layer] });
+  }, [
+    activeScene,
+    primaryGpuKey,
+    gpuPrimary,
+    primaryBandSpec.composite,
+    preset,
+    colormap,
+    calibration,
+    minVal,
+    maxVal,
+    gamma,
+    thresholdMask,
+    customMath,
+    effectiveOpacity,
+    upsampling,
+    labelsAboveImagery,
+    showLabelsOverlay,
+    primaryStyleEpoch,
+  ]);
 
   // Render Pinned Thermal Markers on Map
   useEffect(() => {
@@ -1575,8 +1793,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       const el = document.createElement('div');
       el.className = 'flex items-center gap-1 pointer-events-auto cursor-pointer group';
       el.innerHTML = `
-        <div style="background:#0f172a;border:1.5px solid #22d3ee;color:#f8fafc;padding:2px 6px;border-radius:6px;font-size:11px;font-family:'JetBrains Mono',monospace;box-shadow:0 4px 12px rgba(0,0,0,0.6);white-space:nowrap;">
-          <span style="color:#22d3ee;font-weight:700;">#${idx + 1}</span> ${pm.label}
+        <div style="background:#11161d;border:1.5px solid #e59a24;color:#eef2f6;padding:2px 6px;border-radius:2px;font-size:11px;font-family:'IBM Plex Mono',monospace;box-shadow:0 2px 8px rgba(0,0,0,0.65);white-space:nowrap;">
+          <span style="color:#e59a24;font-weight:700;">#${idx + 1}</span> ${pm.label}
         </div>
       `;
       const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' })
@@ -1595,7 +1813,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       compareScene: cs,
       compareRendered: cr,
       compareRenderedTiles: tilesList,
-      opacity: op,
+      compareFallbackOpacity: op,
       labelsAboveImagery: lblAbove,
       upsampling: upMode,
     } = latestPropsRef.current;
@@ -1760,6 +1978,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           ? compareLayerIdsRef.current
           : ['compare-raster-layer']
       );
+      setCompareStyleEpoch((e) => e + 1);
     },
     [applyCompareRaster]
   );
@@ -1791,6 +2010,16 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       zoom: initZoom,
       attributionControl: false,
     });
+
+    const compareDeckOverlay = new MapboxOverlay({ interleaved: true, layers: [] });
+    cmap.addControl(compareDeckOverlay as unknown as maplibregl.IControl);
+    compareDeckOverlayRef.current = compareDeckOverlay;
+
+    setCompareMapTilesLoading(true);
+    const onCompareDataLoading = () => setCompareMapTilesLoading(true);
+    const onCompareIdle = () => setCompareMapTilesLoading(false);
+    cmap.on('dataloading', onCompareDataLoading);
+    cmap.on('idle', onCompareIdle);
 
     let synced = false;
     const onStyleReady = () => {
@@ -1825,6 +2054,18 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     compareMapRef.current = cmap;
 
     return () => {
+      cmap.off('dataloading', onCompareDataLoading);
+      cmap.off('idle', onCompareIdle);
+      if (compareDeckOverlayRef.current) {
+        try {
+          cmap.removeControl(compareDeckOverlayRef.current as unknown as maplibregl.IControl);
+        } catch {
+          // Ignore if map already torn down
+        }
+        compareDeckOverlayRef.current.finalize();
+        compareDeckOverlayRef.current = null;
+      }
+      setCompareMapTilesLoading(false);
       compareLoadedRef.current = false;
       prevCompareBasemapRef.current = null;
       cmap.remove();
@@ -1902,9 +2143,113 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     compareRenderedTiles,
     activeScene,
     footprintMode,
-    opacity,
+    fallbackCompareOpacity,
     upsampling,
     applyCompareRaster,
+  ]);
+
+  // Open deck.gl-raster MultiCOGSource for Compare RHS scene (single-scene compare)
+  useEffect(() => {
+    if (!compareScene || !compareGpuKey) {
+      setGpuCompare(null);
+      setGpuCompareReadyKey(null);
+      return;
+    }
+    let cancelled = false;
+    const promise = openSceneMultiCogSource(compareScene, compareBandSpec.bands);
+    if (!promise) {
+      setGpuCompare(null);
+      setGpuCompareReadyKey(null);
+      return;
+    }
+    void promise
+      .then((source) => {
+        if (!cancelled) {
+          setGpuCompare({ key: compareGpuKey, source });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setGpuCompare(null);
+          setGpuCompareReadyKey(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [compareScene, compareGpuKey, compareBandSpec.bands]);
+
+  // Push 60 fps GPU MultiCOGLayer to Compare MapLibre MapboxOverlay
+  useEffect(() => {
+    const overlay = compareDeckOverlayRef.current;
+    const cmap = compareMapRef.current;
+    if (!overlay || !cmap || !compareLoadedRef.current) return;
+
+    if (
+      !swipeEnabled ||
+      !compareScene ||
+      !compareGpuKey ||
+      !gpuCompare ||
+      gpuCompare.key !== compareGpuKey ||
+      opacity <= 0
+    ) {
+      overlay.setProps({ layers: [] });
+      return;
+    }
+
+    const vectorBefore = labelsAboveImagery
+      ? getVectorLabelInsertBeforeId(cmap)
+      : undefined;
+    const beforeId =
+      labelsAboveImagery && cmap.getLayer('esri-ref-layer')
+        ? 'esri-ref-layer'
+        : vectorBefore;
+
+    const cPresetMeta = VISUALIZATION_PRESETS[comparePreset];
+    const [cMin, cMax] = compareRendered
+      ? [compareRendered.stats.p2, compareRendered.stats.p98]
+      : cPresetMeta.defaultRange;
+
+    const shaderProps = buildNightSightShaderProps({
+      preset: comparePreset,
+      colormap: cPresetMeta.defaultColormap,
+      calibration: compareCalibration ?? calibration,
+      minVal: cMin,
+      maxVal: cMax,
+      gamma: comparePreset === 'true-color' ? 1.25 : 1.0,
+      thresholdMask: { enabled: false, minTempC: 35, highlightColor: '#22d3ee' },
+      customMath,
+    });
+
+    const layer = createNightSightCogLayer({
+      id: `nightsight-gpu-compare-${compareGpuKey}`,
+      source: gpuCompare.source,
+      composite: compareBandSpec.composite,
+      shaderProps,
+      opacity,
+      upsampling,
+      beforeId,
+      onViewportLoad: () => {
+        setGpuCompareReadyKey((prev) => (prev === compareGpuKey ? prev : compareGpuKey));
+      },
+    });
+    overlay.setProps({ layers: [layer] });
+  }, [
+    swipeEnabled,
+    compareScene,
+    compareGpuKey,
+    gpuCompare,
+    compareBandSpec.composite,
+    comparePreset,
+    compareCalibration,
+    compareRendered,
+    calibration,
+    customMath,
+    opacity,
+    upsampling,
+    labelsAboveImagery,
+    showLabelsOverlay,
+    compareStyleEpoch,
   ]);
 
   // Swipe Divider Drag Handling (mouse + touch pointer events)
@@ -2033,58 +2378,39 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   return (
     <div className="relative flex-1 h-full overflow-hidden bg-[#0a0d12]">
       {/* Borderless Top-of-Map Determinate ETA Progress Bar(s) — individual LHS & RHS in Split Compare */}
-      {isSplitCompare ? (
-        <>
-          <div
-            role="progressbar"
-            aria-label="Loading left comparison imagery"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(lhsBar.progress)}
-            aria-busy={isLoading}
-            style={{ width: `${swipePct}%` }}
-            className={`absolute top-0 left-0 h-[3px] z-40 pointer-events-none overflow-hidden transition-opacity duration-300 ${
-              lhsBar.visible ? 'opacity-100' : 'opacity-0'
-            }`}
-          >
-            <div
-              className="h-full bg-[#e59a24] transition-[width] duration-200 ease-out"
-              style={{ width: `${lhsBar.progress}%` }}
-            />
-          </div>
-          <div
-            role="progressbar"
-            aria-label="Loading right comparison imagery"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(rhsBar.progress)}
-            aria-busy={rhsLoading}
-            style={{ left: `${swipePct}%`, width: `${100 - swipePct}%` }}
-            className={`absolute top-0 h-[3px] z-40 pointer-events-none overflow-hidden transition-opacity duration-300 ${
-              rhsBar.visible ? 'opacity-100' : 'opacity-0'
-            }`}
-          >
-            <div
-              className="h-full bg-[#7ea8be] transition-[width] duration-200 ease-out"
-              style={{ width: `${rhsBar.progress}%` }}
-            />
-          </div>
-        </>
-      ) : (
+      <div
+        role="progressbar"
+        aria-label={isSplitCompare ? 'Loading left comparison imagery' : 'Loading map imagery'}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(lhsBar.progress)}
+        aria-busy={isSplitCompare ? isLoading : isLoading || rhsLoading}
+        style={{ width: isSplitCompare ? `${swipePct}%` : '100%' }}
+        className={`absolute top-0 left-0 h-[3px] z-50 bg-[#0a0d12]/70 pointer-events-none overflow-hidden transition-opacity duration-300 ${
+          lhsBar.visible ? 'opacity-100' : 'opacity-0'
+        }`}
+      >
+        <div
+          className="h-full bg-[#e59a24] transition-[width] duration-200 ease-out"
+          style={{ width: `${lhsBar.progress}%` }}
+        />
+      </div>
+      {isSplitCompare && (
         <div
           role="progressbar"
-          aria-label="Loading map imagery"
+          aria-label="Loading right comparison imagery"
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={Math.round(lhsBar.progress)}
-          aria-busy={isLoading || rhsLoading}
-          className={`absolute top-0 left-0 right-0 h-[3px] z-40 pointer-events-none overflow-hidden transition-opacity duration-300 ${
-            lhsBar.visible ? 'opacity-100' : 'opacity-0'
+          aria-valuenow={Math.round(rhsBar.progress)}
+          aria-busy={rhsLoading}
+          style={{ left: `${swipePct}%`, width: `${100 - swipePct}%` }}
+          className={`absolute top-0 h-[3px] z-50 bg-[#0a0d12]/70 pointer-events-none overflow-hidden transition-opacity duration-300 ${
+            rhsBar.visible ? 'opacity-100' : 'opacity-0'
           }`}
         >
           <div
-            className="h-full bg-[#e59a24] transition-[width] duration-200 ease-out"
-            style={{ width: `${lhsBar.progress}%` }}
+            className="h-full bg-[#7ea8be] transition-[width] duration-200 ease-out"
+            style={{ width: `${rhsBar.progress}%` }}
           />
         </div>
       )}
@@ -2938,6 +3264,19 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               <BarChart2 className="w-4 h-4" />
               <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
                 Distribution Histogram
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenTimeSeries}
+              title="Statistical Time Series (AOI / POI / Map Centre)"
+              aria-label="Time Series Tool"
+              className="group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] bg-[#11161d] border border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6] shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer"
+            >
+              <TrendingUp className="w-4 h-4" />
+              <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+                Statistical Time Series
               </span>
             </button>
 

@@ -55,6 +55,7 @@ import { MapWorkspace } from './components/MapWorkspace';
 import { ExportModal } from './components/ExportModal';
 import { TutorialModal } from './components/TutorialModal';
 import { FeedbackModal } from './components/FeedbackModal';
+import { TimeSeriesModal } from './components/TimeSeriesModal';
 
 const DEFAULT_SEARCH_FILTERS: SearchFilters = {
   orbitMode: 'night-only',
@@ -123,6 +124,7 @@ const VALID_THEMES: ThemeId[] = [
   'wildfires',
   'conflict',
   'volcanic',
+  'polar',
   'urban',
   'industrial',
 ];
@@ -337,6 +339,14 @@ export const App: React.FC = () => {
     () => !hasTutorialDismissedCookie()
   );
   const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [timeSeriesOpen, setTimeSeriesOpen] = useState(false);
+  const [timeSeriesPinId, setTimeSeriesPinId] = useState<string | null>(null);
+  const [findingLatestDate, setFindingLatestDate] = useState(false);
+  const [gpuPrimaryActive, setGpuPrimaryActive] = useState(false);
+  const [urlSyncUnlocked, setUrlSyncUnlocked] = useState<boolean>(
+    () => !IS_FRESH_LOAD
+  );
+  const unlockUrlSync = useCallback(() => setUrlSyncUnlocked(true), []);
   const [customOverlays, setCustomOverlays] = useState<CustomOverlayLayer[]>(
     loadCustomOverlays
   );
@@ -500,6 +510,8 @@ export const App: React.FC = () => {
   const [compareLoading, setCompareLoading] = useState(false);
   const [compareLoadingProgress, setCompareLoadingProgress] = useState<number | null>(null);
   const [findingDaytime, setFindingDaytime] = useState(false);
+  const findingDaytimeRef = useRef(false);
+  findingDaytimeRef.current = findingDaytime;
   const [compareQueue, setCompareQueue] = useState<CompareQueueItem[]>([]);
 
   // Persistent Saved Pins (EO Browser PinPanel)
@@ -710,7 +722,7 @@ export const App: React.FC = () => {
     const targetSceneId = URL_SCENE_PARAM || INITIAL_HIGHLIGHT.sceneId;
     if (URL_HIGHLIGHT_PARAM || URL_SCENE_PARAM) {
       void (async () => {
-        setLoadingStatus('Loading shared scene…');
+        setLoadingStatus('Loading scene…');
         try {
           const fetched = await fetchScenesByIds([targetSceneId]);
           if (fetched.length > 0) {
@@ -833,6 +845,7 @@ export const App: React.FC = () => {
       customMath,
       aoiBbox,
       upsampling,
+      skipMapWarp: gpuPrimaryActive,
     });
     if (output) {
       setRendered(output);
@@ -1027,6 +1040,7 @@ export const App: React.FC = () => {
   ]);
 
   useEffect(() => {
+    if (!urlSyncUnlocked) return;
     const timer = window.setTimeout(() => {
       const params = buildShareUrlParams();
       const nextUrl = `${window.location.pathname}?${params.toString()}`;
@@ -1035,7 +1049,7 @@ export const App: React.FC = () => {
       }
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [buildShareUrlParams]);
+  }, [buildShareUrlParams, urlSyncUnlocked]);
 
   // Load & Render Secondary Comparison Scene / Multi-Tile Daytime Mosaic
   useEffect(() => {
@@ -1066,15 +1080,17 @@ export const App: React.FC = () => {
     if (eligibleTiles.length === 0) {
       setCompareRendered(null);
       setCompareRenderedTiles([]);
-      setCompareLoadingProgress(null);
-      if (juxtaposeMode === 'landsat-day-pass' && activeScene && !findingDaytime) {
-        void handleAutoFindDaytimeRef.current?.(activeScene, comparePreset);
+      if (!findingDaytimeRef.current) {
+        setCompareLoadingProgress(null);
+        if (juxtaposeMode === 'landsat-day-pass' && activeScene) {
+          void handleAutoFindDaytimeRef.current?.(activeScene, comparePreset);
+        }
       }
       return;
     }
 
     setCompareLoading(true);
-    setCompareLoadingProgress(12);
+    setCompareLoadingProgress((prev) => (prev !== null && prev > 12 && prev < 95 ? prev : 18));
 
     (async () => {
       try {
@@ -1211,7 +1227,6 @@ export const App: React.FC = () => {
     customMath,
     upsampling,
     activeScene,
-    findingDaytime,
   ]);
 
   void compareCalibration;
@@ -1256,6 +1271,8 @@ export const App: React.FC = () => {
       setAutoCompositeDaytime(true);
       setSwipeEnabled(true);
       setFindingDaytime(true);
+      setCompareLoadingProgress(10);
+      let foundTile = false;
       try {
         const res = await findMatchingDaytimeComposite(
           baseScene,
@@ -1266,6 +1283,9 @@ export const App: React.FC = () => {
         setCompareCompositeInfo(res.composite);
         const leadTile = res.composite.tiles[0] ?? res.allCandidates[0] ?? null;
         if (leadTile) {
+          foundTile = true;
+          setCompareLoading(true);
+          setCompareLoadingProgress(28);
           const tiles = res.composite.tiles.length > 0 ? res.composite.tiles : [leadTile];
           const baseMs = Date.parse(baseScene.properties.datetime);
           const dates = tiles.map((t) => t.properties.datetime.slice(0, 10)).sort();
@@ -1337,6 +1357,9 @@ export const App: React.FC = () => {
           setSearchError('No matching daytime optical scene found over this swath.');
         }
       } finally {
+        if (!foundTile) {
+          setCompareLoadingProgress(null);
+        }
         setFindingDaytime(false);
       }
     },
@@ -1440,7 +1463,7 @@ export const App: React.FC = () => {
 
   // Unified Highlight selection (identical behavior for Bordeaux & all global themes)
   const handleSelectHighlight = useCallback(
-    async (hl: HighlightPin) => {
+    async (hl: HighlightPin, switchToVisualize = true) => {
       setActiveHighlightId(hl.id);
       setViewTarget((prev) => ({
         center: hl.center,
@@ -1501,7 +1524,9 @@ export const App: React.FC = () => {
           setAoiBbox(hl.aoiBbox);
         }
         setShowEffects(false);
-        setActiveTab('visualize');
+        if (switchToVisualize) {
+          setActiveTab('visualize');
+        }
       } catch (err) {
         setLoadingStatus(null);
         setSearchError(
@@ -1573,6 +1598,63 @@ export const App: React.FC = () => {
   const canStepPrev = currentTimelineIdx > 0;
   const canStepNext =
     currentTimelineIdx >= 0 && currentTimelineIdx < timelineScenes.length - 1;
+
+  const handleShowLatestDate = useCallback(async () => {
+    if (findingLatestDate) return;
+    setFindingLatestDate(true);
+    setSearchError(null);
+    try {
+      const targetBbox: [number, number, number, number] =
+        aoiBbox ??
+        normalizeBbox([
+          mapCamera.lng - 0.25,
+          mapCamera.lat - 0.2,
+          mapCamera.lng + 0.25,
+          mapCamera.lat + 0.2,
+        ]);
+      const isCurrentDay =
+        activeScene && (activeScene.properties['view:sun_elevation'] ?? -10) > 10;
+      const latestFilters: SearchFilters = {
+        ...DEFAULT_SEARCH_FILTERS,
+        orbitMode: isCurrentDay ? 'day-only' : 'night-only',
+        sortBy: 'newest',
+        limit: 20,
+      };
+      const data = await searchLandsatScenes(targetBbox, latestFilters);
+      const fetched = data.features ?? [];
+      if (fetched.length === 0) {
+        setSearchError('No recent Landsat 8/9 acquisitions found over this area.');
+        return;
+      }
+      cacheScenes(fetched);
+      setResults((prev) => {
+        const existing = new Set(prev.map((x) => x.id));
+        const add = fetched.filter((f) => !existing.has(f.id));
+        return add.length > 0 ? [...add, ...prev] : prev;
+      });
+      const newest = fetched[0];
+      setDateMode('SINGLE');
+      if (newest.id !== activeScene?.id) {
+        setActiveHighlightId(null);
+        handleSelectScene(newest, preset, Boolean(aoiBbox));
+      }
+    } catch (err) {
+      setSearchError(
+        err instanceof Error ? err.message : 'Failed finding latest acquisition date'
+      );
+    } finally {
+      setFindingLatestDate(false);
+    }
+  }, [
+    findingLatestDate,
+    aoiBbox,
+    mapCamera.lng,
+    mapCamera.lat,
+    activeScene,
+    preset,
+    cacheScenes,
+    handleSelectScene,
+  ]);
 
   const handleStepSceneDate = (delta: -1 | 1) => {
     if (currentTimelineIdx < 0) return;
@@ -2038,14 +2120,19 @@ export const App: React.FC = () => {
           if (isMobile) setSidebarCollapsed(true);
         }}
         onSelectHighlight={(hl) => {
+          unlockUrlSync();
           void handleSelectHighlight(hl);
           if (isMobile) setSidebarCollapsed(true);
         }}
         onZoomToHighlight={(hl) => {
+          unlockUrlSync();
           handleZoomToHighlight(hl);
           if (isMobile) setSidebarCollapsed(true);
         }}
-        onAddHighlightToCompare={(hl) => void handleAddHighlightToCompare(hl)}
+        onAddHighlightToCompare={(hl) => {
+          unlockUrlSync();
+          void handleAddHighlightToCompare(hl);
+        }}
         activeHighlightId={activeHighlightId}
         loadingStatus={loadingStatus}
         renderError={renderError}
@@ -2058,18 +2145,31 @@ export const App: React.FC = () => {
         activeScene={activeScene}
         compareScene={compareScene}
         onSelectScene={(item) => {
+          unlockUrlSync();
           setActiveHighlightId(null);
           handleSelectScene(item);
           setShowEffects(false);
           setActiveTab('visualize');
           if (isMobile) setSidebarCollapsed(true);
         }}
-        onAddSceneToCompare={(item) => handleAddSceneToCompare(item, false)}
+        onAddSceneToCompare={(item) => {
+          unlockUrlSync();
+          handleAddSceneToCompare(item, false);
+        }}
         onZoomToScene={(item) => {
+          unlockUrlSync();
           handleZoomToScene(item);
           if (isMobile) setSidebarCollapsed(true);
         }}
-        onStepSceneDate={handleStepSceneDate}
+        onStepSceneDate={(d) => {
+          unlockUrlSync();
+          handleStepSceneDate(d);
+        }}
+        onShowLatestDate={() => {
+          unlockUrlSync();
+          void handleShowLatestDate();
+        }}
+        findingLatestDate={findingLatestDate}
         canStepPrev={canStepPrev}
         canStepNext={canStepNext}
         timelinePosition={{
@@ -2094,9 +2194,15 @@ export const App: React.FC = () => {
         showImageryLayer={showImageryLayer}
         onToggleImageryLayer={() => setShowImageryLayer((v) => !v)}
         preset={preset}
-        onChangePreset={handleChangePreset}
+        onChangePreset={(p) => {
+          unlockUrlSync();
+          handleChangePreset(p);
+        }}
         colormap={colormap}
-        onChangeColormap={setColormap}
+        onChangeColormap={(c) => {
+          unlockUrlSync();
+          setColormap(c);
+        }}
         minVal={minVal}
         maxVal={maxVal}
         onChangeRange={(lo, hi) => {
@@ -2181,6 +2287,10 @@ export const App: React.FC = () => {
           if (isMobile) setSidebarCollapsed(true);
         }}
         onAddPinToCompare={handleAddPinToCompare}
+        onOpenPinTimeSeries={(pin) => {
+          setTimeSeriesPinId(pin.id);
+          setTimeSeriesOpen(true);
+        }}
         onRemovePin={(id) =>
           setSavedPins((prev) => prev.filter((p) => p.id !== id))
         }
@@ -2194,6 +2304,10 @@ export const App: React.FC = () => {
         onOpenAbout={() => setTutorialOpen(true)}
         onOpenFeedback={() => setFeedbackOpen(true)}
         onGoHome={() => {
+          setUrlSyncUnlocked(false);
+          if (window.location.search) {
+            window.history.replaceState(null, '', window.location.pathname);
+          }
           setActiveTab('search');
           setSearchSubTab('highlights');
           setDisplayingResults(false);
@@ -2202,10 +2316,7 @@ export const App: React.FC = () => {
           setDrawingAoi(false);
           setHistogramOpen(false);
           const fresh = pickRandomFreshHighlight();
-          void handleSelectHighlight(fresh).then(() => {
-            setActiveTab('search');
-            setSearchSubTab('highlights');
-          });
+          void handleSelectHighlight(fresh, false);
         }}
       />
 
@@ -2221,7 +2332,10 @@ export const App: React.FC = () => {
           compareLoadingProgress={compareLoadingProgress}
           sidebarCollapsed={sidebarCollapsed}
           basemap={basemap}
-          onSelectBasemap={setBasemap}
+          onSelectBasemap={(bm) => {
+            unlockUrlSync();
+            setBasemap(bm);
+          }}
           viewTarget={viewTarget}
           results={results}
           activeScene={activeScene}
@@ -2233,6 +2347,9 @@ export const App: React.FC = () => {
           colormap={colormap}
           minVal={minVal}
           maxVal={maxVal}
+          gamma={gamma}
+          thresholdMask={thresholdMask}
+          customMath={customMath}
           opacity={opacity}
           onChangeOpacity={setOpacity}
           upsampling={upsampling}
@@ -2249,8 +2366,13 @@ export const App: React.FC = () => {
             handleSelectScene(item);
             setActiveTab('visualize');
           }}
-          onJumpToLocation={handleJumpToLocation}
+          onJumpToLocation={(loc) => {
+            unlockUrlSync();
+            handleJumpToLocation(loc);
+          }}
           onMapCameraChange={setMapCamera}
+          onUserMapInteract={unlockUrlSync}
+          onGpuPrimaryActiveChange={setGpuPrimaryActive}
           onOpenTutorial={() => setTutorialOpen(true)}
           onMapBoundsChanged={(bbox) => {
             currentMapBboxRef.current = bbox;
@@ -2285,6 +2407,10 @@ export const App: React.FC = () => {
           onClearAoi={() => setAoiBbox(null)}
           histogramOpen={histogramOpen}
           onToggleHistogram={() => setHistogramOpen((v) => !v)}
+          onOpenTimeSeries={() => {
+            setTimeSeriesPinId(null);
+            setTimeSeriesOpen(true);
+          }}
           thresholdEnabled={thresholdMask.enabled}
           thresholdTempC={thresholdMask.minTempC}
           hdMode={hdMode}
@@ -2305,6 +2431,7 @@ export const App: React.FC = () => {
           compareLoading={compareLoading}
           findingDaytime={findingDaytime}
           comparePreset={comparePreset}
+          compareCalibration={compareCalibration}
           pinnedMarkers={pinnedMarkers}
           onAddMarker={(m) => setPinnedMarkers((prev) => [...prev, m])}
           onRemoveMarker={(id) =>
@@ -2355,6 +2482,23 @@ export const App: React.FC = () => {
         onClose={() => setFeedbackOpen(false)}
         activeSceneId={activeScene?.id}
         activePreset={preset}
+      />
+
+      <TimeSeriesModal
+        open={timeSeriesOpen}
+        onClose={() => setTimeSeriesOpen(false)}
+        aoiBbox={aoiBbox}
+        pinnedMarkers={pinnedMarkers}
+        savedPins={savedPins}
+        initialPinId={timeSeriesPinId}
+        mapCamera={mapCamera}
+        activeScene={activeScene}
+        activePreset={preset}
+        onSelectScene={(item) => {
+          setActiveHighlightId(null);
+          handleSelectScene(item);
+          setActiveTab('visualize');
+        }}
       />
     </div>
   );

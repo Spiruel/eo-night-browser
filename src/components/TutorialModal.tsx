@@ -63,12 +63,12 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     ),
     items: [
       {
-        label: 'Direct COG Streaming',
-        detail: 'Streams calibrated thermal & SWIR Cloud-Optimised GeoTIFFs straight from USGS STAC.',
+        label: 'Direct 30 m GPU Streaming',
+        detail: 'Streams native Landsat 8/9 Cloud-Optimised GeoTIFF tiles via deck.gl-raster directly in WebGL2.',
       },
       {
         label: 'Sub-Pixel Alignment',
-        detail: 'Reprojects native UTM swaths into Web Mercator to match daytime imagery and base maps.',
+        detail: 'Reprojects native UTM and Polar Stereographic (EPSG:3031) swaths on the GPU to match base maps.',
       },
       {
         label: 'Re-open Anytime',
@@ -89,13 +89,16 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
             <span className="py-1 text-center bg-[#e59a24]/15 text-[#e59a24] border-b border-[#e59a24]">
               Single
             </span>
-            <span className="py-1 text-center text-[#8c9aad]">Mosaic</span>
+            <span className="py-1 text-center text-[#8c9aad]">Timespan</span>
           </div>
-          <div className="flex items-center gap-2 px-2 py-1 bg-[#11161d] border border-[#252f3d] rounded-[2px] font-mono text-[10.5px] text-[#eef2f6]">
-            <ChevronLeft className="w-3 h-3 text-[#8c9aad]" />
-            <span>2026-07-24</span>
-            <ChevronRight className="w-3 h-3 text-[#8c9aad]" />
-          </div>
+          <span className="px-2 py-1 bg-[#18202b] border border-[#283240] rounded-[2px] text-[10px] font-medium text-[#e59a24]">
+            Show latest date
+          </span>
+        </div>
+        <div className="flex items-center justify-between px-2 py-1 bg-[#11161d] border border-[#252f3d] rounded-[2px] font-mono text-[10.5px] text-[#eef2f6]">
+          <ChevronLeft className="w-3 h-3 text-[#8c9aad]" />
+          <span>2026-07-24</span>
+          <ChevronRight className="w-3 h-3 text-[#8c9aad]" />
         </div>
         <div className="grid grid-cols-5 gap-1 text-[9.5px] text-[#9aa7b8]">
           {[
@@ -118,11 +121,11 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     ),
     items: [
       {
-        label: 'Date: Single',
-        detail: 'Step chronologically across individual passes using the date arrows.',
+        label: 'Single & Calendar',
+        detail: 'Step individual passes, click the date to open the acquisition calendar, or click Show latest date.',
       },
       {
-        label: 'Date: Mosaic',
+        label: 'Timespan Mosaic',
         detail: 'Composite up to four overlapping passes across a From / To date window.',
       },
       {
@@ -190,7 +193,7 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     items: [
       {
         label: 'Filter by Theme',
-        detail: 'Switch between Wildfires, Ukraine Conflict, Volcanic, Urban Heat, and Industrial.',
+        detail: 'Switch between Wildfires, Ukraine Conflict, Volcanic, Polar Night, Urban Heat, and Industrial.',
       },
       {
         label: 'Tailored Views',
@@ -251,9 +254,14 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
           <UI_ICONS.bookmark className="w-3.5 h-3.5" />
           Pin Current
         </span>
-        <span className="px-2.5 py-1 rounded-[2px] bg-[#18202b] border border-[#283240] text-[11px] text-[#d6dce6]">
-          Compare all
-        </span>
+        <div className="flex items-center gap-1.5">
+          <MiniTile>
+            <UI_ICONS.timeSeries className="w-3.5 h-3.5 text-[#e59a24]" />
+          </MiniTile>
+          <span className="px-2.5 py-1 rounded-[2px] bg-[#18202b] border border-[#283240] text-[11px] text-[#d6dce6]">
+            Compare all
+          </span>
+        </div>
       </div>
     ),
     items: [
@@ -262,8 +270,8 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
         detail: 'Click Pin in Visualise (or Pin Current in Pins) to store the exact band stretch and coordinates.',
       },
       {
-        label: 'Rename & Queue',
-        detail: 'Rename saved pins inline or send all saved pins straight into the Compare queue.',
+        label: 'Time Series & Compare',
+        detail: 'Launch multi-year Statistical Time Series directly on any Saved Pin, rename inline, or Compare all.',
       },
     ],
   },
@@ -393,6 +401,9 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
           <MiniTile>
             <UI_ICONS.histogram className="w-4 h-4" />
           </MiniTile>
+          <MiniTile>
+            <UI_ICONS.timeSeries className="w-4 h-4" />
+          </MiniTile>
         </div>
         <div className="flex items-end gap-0.5 h-7 px-2 py-1 bg-[#11161d] border border-[#283240] rounded-[2px]">
           {[25, 45, 70, 95, 80, 55, 40, 65, 30].map((h, i) => (
@@ -415,8 +426,12 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
         detail: 'Histogram stats and Float32 / UInt16 GeoTIFF exports automatically restrict to your AOI.',
       },
       {
-        label: 'Temperature POI Pins',
-        detail: 'Use the pin icon directly below AOI to drop persistent °C / DN readout markers.',
+        label: 'Measure & POI Pins',
+        detail: 'Measure distances/areas on the map or drop persistent °C / DN readout markers.',
+      },
+      {
+        label: 'Statistical Time Series',
+        detail: 'Plot 3M–5Y SWIR B7 flare radiance or Thermal B10 trends over your AOI, POI Pins, or Saved Pins.',
       },
     ],
   },
@@ -451,7 +466,7 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
       },
       {
         label: 'Live URL Permalinks',
-        detail: 'Camera, scene, layer, dateMode, and panel stay synced in the URL for one-click sharing.',
+        detail: 'Once you interact with the map or controls, camera, scene, layer, and date sync into the URL for sharing.',
       },
     ],
   },
@@ -502,7 +517,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
         aria-modal="true"
         aria-label="NightSight Tutorial"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[580px] bg-[#11161d] border border-[#2b3646] rounded-[2px] shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]"
+        className="w-full max-w-[580px] h-[440px] max-h-[90dvh] bg-[#11161d] border border-[#2b3646] rounded-[2px] shadow-2xl overflow-hidden flex flex-col"
       >
         {/* Header */}
         <div className="px-5 pt-4 pb-2 flex items-start justify-between gap-3">

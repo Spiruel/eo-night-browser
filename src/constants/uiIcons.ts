@@ -14,6 +14,7 @@ import {
   Search,
   Share2,
   SlidersHorizontal,
+  TrendingUp,
 } from 'lucide-react';
 
 /**
@@ -31,6 +32,7 @@ export const UI_ICONS = {
   visibility: Eye,
   fitScene: Maximize2,
   histogram: BarChart2,
+  timeSeries: TrendingUp,
   download: Download,
   compare: ArrowLeftRight,
   bookmark: BookmarkPlus,

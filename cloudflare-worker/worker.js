@@ -3,9 +3,9 @@ const USGS_SIGN_URL = 'https://landsatlook.usgs.gov/dynamic-tiler/sign';
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Range',
-  'Access-Control-Expose-Headers': 'Content-Length, Content-Range',
+  'Access-Control-Expose-Headers': 'Content-Length, Content-Range, Accept-Ranges',
 };
 
 function jsonResponse(data, status = 200) {
@@ -92,7 +92,7 @@ export default {
         });
       }
 
-      if (url.pathname === '/api/s3-asset' && request.method === 'GET') {
+      if (url.pathname === '/api/s3-asset' && (request.method === 'GET' || request.method === 'HEAD')) {
         const s3Url = url.searchParams.get('s3Url');
         const download = url.searchParams.get('download');
         const signed = await signS3Url(s3Url);
@@ -101,12 +101,13 @@ export default {
         const range = request.headers.get('range');
         if (range) headers.set('Range', range);
 
-        const upstream = await fetch(signed, { headers });
+        const upstream = await fetch(signed, { method: request.method, headers });
         const outHeaders = new Headers(CORS_HEADERS);
         outHeaders.set(
           'Content-Type',
           upstream.headers.get('content-type') || 'application/octet-stream'
         );
+        outHeaders.set('Accept-Ranges', 'bytes');
         const cl = upstream.headers.get('content-length');
         if (cl) outHeaders.set('Content-Length', cl);
         const cr = upstream.headers.get('content-range');
@@ -117,7 +118,7 @@ export default {
           outHeaders.set('Cache-Control', 'public, max-age=3600');
         }
 
-        return new Response(upstream.body, {
+        return new Response(request.method === 'HEAD' ? null : upstream.body, {
           status: upstream.status,
           headers: outHeaders,
         });

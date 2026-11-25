@@ -86,7 +86,7 @@ export function exportAnnotatedSnapshot(opts: {
   ctx.fillText(`NightSight, ${presetMeta.label}`, 32, 38);
 
   ctx.fillStyle = '#94a3b8';
-  ctx.font = '14px "JetBrains Mono", monospace';
+  ctx.font = '14px "IBM Plex Mono", monospace';
   const acqDate = new Date(item.properties.datetime).toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
   const sunElev = item.properties['view:sun_elevation']?.toFixed(2) ?? 'N/A';
   const wrs = `${item.properties['landsat:wrs_path'] ?? '--'}/${item.properties['landsat:wrs_row'] ?? '--'}`;
@@ -157,7 +157,7 @@ export function exportAnnotatedSnapshot(opts: {
   ctx.strokeRect(barX, barY, barW, barH);
 
   ctx.fillStyle = '#cbd5e1';
-  ctx.font = '13px "JetBrains Mono", monospace';
+  ctx.font = '13px "IBM Plex Mono", monospace';
   const unit = rendered.stats.unit;
   for (let step = 0; step <= 4; step++) {
     const frac = step / 4;
@@ -174,7 +174,7 @@ export function exportAnnotatedSnapshot(opts: {
   ctx.fillText('SCENE STATISTICS', panelX + 24, statsY);
 
   ctx.fillStyle = '#e2e8f0';
-  ctx.font = '13px "JetBrains Mono", monospace';
+  ctx.font = '13px "IBM Plex Mono", monospace';
   const lines = [
     `Min:    ${rendered.stats.min.toFixed(2)} ${unit}`,
     `P5:     ${rendered.stats.p5.toFixed(2)} ${unit}`,
