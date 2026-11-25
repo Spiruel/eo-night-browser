@@ -5,6 +5,7 @@ import {
   Crop,
   Download,
   Eye,
+  Film,
   GripVertical,
   Info,
   Layers,
@@ -15,6 +16,7 @@ import {
   Share2,
   SlidersHorizontal,
   TrendingUp,
+  Wrench,
 } from 'lucide-react';
 
 /**
@@ -33,6 +35,8 @@ export const UI_ICONS = {
   fitScene: Maximize2,
   histogram: BarChart2,
   timeSeries: TrendingUp,
+  timelapse: Film,
+  tools: Wrench,
   download: Download,
   compare: ArrowLeftRight,
   bookmark: BookmarkPlus,

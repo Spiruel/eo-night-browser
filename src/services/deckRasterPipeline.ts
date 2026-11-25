@@ -1,4 +1,9 @@
-import { MultiCOGLayer, MultiCOGSource } from '@developmentseed/deck.gl-geotiff';
+import {
+  COGSource,
+  MultiCOGLayer,
+  MultiCOGSource,
+} from '@developmentseed/deck.gl-geotiff';
+import { defaultDecoderPool } from '@developmentseed/geotiff';
 import type { RasterModule } from '@developmentseed/deck.gl-raster';
 import {
   epsgResolver as defaultEpsgResolver,
@@ -18,6 +23,7 @@ import type {
 } from '../types/landsat';
 import { API_BASE, USE_LIVE_API } from './stacService';
 import { parseHexColor } from '../utils/colormaps';
+import { aoiBboxToPixelBounds, getSceneGeoExtent } from '../utils/projection';
 
 const COLORMAP_INDEX: Record<ColormapName, number> = {
   inferno: 0,
@@ -552,4 +558,146 @@ export function createNightSightCogLayer(params: {
     onViewportLoad: params.onViewportLoad,
     ...(params.beforeId ? { beforeId: params.beforeId } : {}),
   } as ConstructorParameters<typeof MultiCOGLayer>[0]);
+}
+
+// Single-band COGSource cache for fast native 30m windowed reads (Time Series, Timelapse, 30m AOI Export)
+const SINGLE_COG_CACHE_LIMIT = 32;
+const singleCogSourceCache = new Map<string, Promise<COGSource>>();
+
+function openBandCogSource(
+  scene: StacItem,
+  bandKey: BandKey
+): Promise<COGSource> | null {
+  const url = getBandCogProxyUrl(scene, bandKey);
+  if (!url) return null;
+  const key = `${scene.id}:${bandKey}`;
+  const existing = singleCogSourceCache.get(key);
+  if (existing) {
+    singleCogSourceCache.delete(key);
+    singleCogSourceCache.set(key, existing);
+    return existing;
+  }
+  const promise = COGSource.open(url, {
+    epsgResolver: landsatEpsgResolver,
+  }).catch((err) => {
+    singleCogSourceCache.delete(key);
+    throw err;
+  });
+  singleCogSourceCache.set(key, promise);
+  if (singleCogSourceCache.size > SINGLE_COG_CACHE_LIMIT) {
+    const oldest = singleCogSourceCache.keys().next().value;
+    if (oldest) singleCogSourceCache.delete(oldest);
+  }
+  return promise;
+}
+
+export interface NativeCogWindowResult {
+  data: Uint16Array;
+  width: number;
+  height: number;
+  colOff: number;
+  rowOff: number;
+  fullWidth: number;
+  fullHeight: number;
+  isNative30m: boolean;
+  scaleX: number;
+  scaleY: number;
+  tieX: number;
+  tieY: number;
+  epsg: number;
+}
+
+/**
+ * Streams only the exact COG tiles covering `bbox` via HTTP Range requests using
+ * `@developmentseed/geotiff` (the same engine powering `deck.gl-raster`).
+ * Uses native IFD-0 (30m) when the cropped window fits within `maxDim`, otherwise
+ * automatically selects the finest overview pyramid level that fits.
+ */
+export async function fetchNativeCogWindow(
+  scene: StacItem,
+  bandKey: BandKey,
+  bbox: [number, number, number, number],
+  maxDim = 1024
+): Promise<NativeCogWindowResult | null> {
+  const sourcePromise = openBandCogSource(scene, bandKey);
+  if (!sourcePromise) return null;
+
+  const source = await sourcePromise;
+  const gtiff = source.geotiff;
+  const extent = getSceneGeoExtent(scene);
+  const epsg = extent?.epsg ?? scene.properties['proj:epsg'] ?? 4326;
+
+  // Try native full-resolution IFD-0 first; step down to finest overview if window exceeds maxDim
+  const candidates: Array<{
+    reader: { width: number; height: number; read: typeof gtiff.read };
+    isNative30m: boolean;
+  }> = [
+    { reader: gtiff, isNative30m: true },
+    ...gtiff.overviews.map((ov) => ({ reader: ov, isNative30m: false })),
+  ];
+
+  let chosen = candidates[candidates.length - 1];
+  let chosenBounds: { minCol: number; maxCol: number; minRow: number; maxRow: number } | null = null;
+
+  for (const cand of candidates) {
+    const bounds = aoiBboxToPixelBounds(
+      bbox,
+      scene,
+      cand.reader.width,
+      cand.reader.height
+    );
+    if (!bounds) return null;
+    const w = bounds.maxCol - bounds.minCol + 1;
+    const h = bounds.maxRow - bounds.minRow + 1;
+    if (w <= maxDim && h <= maxDim) {
+      chosen = cand;
+      chosenBounds = bounds;
+      break;
+    }
+    chosen = cand;
+    chosenBounds = bounds;
+  }
+
+  if (!chosenBounds) return null;
+
+  const colOff = Math.max(0, chosenBounds.minCol);
+  const rowOff = Math.max(0, chosenBounds.minRow);
+  const width = Math.min(chosen.reader.width - colOff, chosenBounds.maxCol - colOff + 1);
+  const height = Math.min(chosen.reader.height - rowOff, chosenBounds.maxRow - rowOff + 1);
+  if (width <= 0 || height <= 0) return null;
+
+  const ras = await chosen.reader.read({
+    window: { colOff, rowOff, width, height },
+    pool: defaultDecoderPool(),
+  });
+
+  const rawData =
+    'data' in ras
+      ? ras.data
+      : 'bands' in ras && Array.isArray((ras as { bands: unknown[] }).bands)
+        ? ((ras as { bands: ArrayLike<number>[] }).bands[0] ?? new Uint16Array(0))
+        : new Uint16Array(0);
+  const uint16 =
+    rawData instanceof Uint16Array ? rawData : new Uint16Array(rawData);
+
+  const scaleX = extent ? extent.totalWidthMeters / chosen.reader.width : 30;
+  const scaleY = extent ? extent.totalHeightMeters / chosen.reader.height : 30;
+  const tieX = extent ? extent.originX + colOff * scaleX : bbox[0];
+  const tieY = extent ? extent.originY - rowOff * scaleY : bbox[3];
+
+  return {
+    data: uint16,
+    width,
+    height,
+    colOff,
+    rowOff,
+    fullWidth: chosen.reader.width,
+    fullHeight: chosen.reader.height,
+    isNative30m: chosen.isNative30m,
+    scaleX,
+    scaleY,
+    tieX,
+    tieY,
+    epsg,
+  };
 }

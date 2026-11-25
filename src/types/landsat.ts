@@ -303,4 +303,6 @@ export interface CustomOverlayLayer {
   version?: '1.3.0' | '1.1.1';
   visible: boolean;
   opacity: number;
+  /** Enlarge fixed-pixel WMS point symbols (e.g. NASA FIRMS fires) via 2× tile scaling + crisp overzoom past z11 */
+  enlargePoints?: boolean;
 }

@@ -208,17 +208,17 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
   {
     id: 'compare',
     title: 'Compare',
-    lead: 'Juxtapose nighttime anomalies against daytime optical swaths or Esri World Imagery.',
+    lead: 'Compare two nighttime dates, two spectral layers of the same pass, or night against daytime imagery.',
     graphic: (
       <div className="relative h-14 bg-[#0c1016] border border-[#252f3d] rounded-[2px] overflow-hidden">
-        <div className="absolute top-0 left-0 h-[3px] w-[54%] bg-[#e59a24]" />
-        <div className="absolute top-0 left-[54%] h-[3px] w-[46%] bg-[#7ea8be]" />
+        <div className="absolute top-0 left-0 h-[4px] w-[54%] bg-[#e59a24]" />
+        <div className="absolute top-0 left-[54%] h-[4px] w-[46%] bg-[#7ea8be]" />
         <div className="absolute inset-0 flex items-center justify-between px-3 text-[10.5px] font-mono">
           <span className="px-1.5 py-0.5 bg-[#11161d] border border-[#283240] text-[#eef2f6]">
-            ◀ SWIR + Thermal
+            ◀ NIGHT 2026-11-23
           </span>
           <span className="px-1.5 py-0.5 bg-[#11161d] border border-[#283240] text-[#d6dce6]">
-            DAY — Esri World ▶
+            NIGHT 2026-10-14 / DAY ▶
           </span>
         </div>
         <div className="absolute top-0 bottom-0 left-[54%] -translate-x-1/2 flex items-center justify-center">
@@ -231,16 +231,16 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     ),
     items: [
       {
+        label: 'Night vs. Night (Dates)',
+        detail: 'Click Compare on any second nighttime scene in Search Results, Highlights, or Pins to swipe before/after.',
+      },
+      {
+        label: 'Dual Spectral & Daytime',
+        detail: 'Switch to Dual Spectral (two bands of one pass), Nearest Day L8/9 Auto-Composite, or Esri Day Sat.',
+      },
+      {
         label: 'Split or Opacity',
-        detail: 'Drag the amber curtain (mouse or touch) or switch to Opacity blend mode.',
-      },
-      {
-        label: 'Auto-Composite Swath',
-        detail: 'Automatically stitches adjacent daytime WRS-2 tiles from the nearest dates to cover the night track.',
-      },
-      {
-        label: 'Independent Progress',
-        detail: 'Left (amber) and right (slate-blue) top bars show individual loading progress for each side.',
+        detail: 'Drag the amber curtain (mouse or touch) or blend via Opacity mode; top bars track each side independently.',
       },
     ],
   },
@@ -393,16 +393,19 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
             <UI_ICONS.aoi className="w-4 h-4" />
           </MiniTile>
           <MiniTile>
+            <UI_ICONS.tools className="w-4 h-4 text-[#e59a24]" />
+          </MiniTile>
+          <MiniTile>
             <UI_ICONS.pin className="w-4 h-4" />
           </MiniTile>
           <MiniTile>
             <UI_ICONS.measure className="w-4 h-4" />
           </MiniTile>
           <MiniTile>
-            <UI_ICONS.histogram className="w-4 h-4" />
+            <UI_ICONS.timeSeries className="w-4 h-4" />
           </MiniTile>
           <MiniTile>
-            <UI_ICONS.timeSeries className="w-4 h-4" />
+            <UI_ICONS.timelapse className="w-4 h-4" />
           </MiniTile>
         </div>
         <div className="flex items-end gap-0.5 h-7 px-2 py-1 bg-[#11161d] border border-[#283240] rounded-[2px]">
@@ -430,8 +433,8 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
         detail: 'Measure distances/areas on the map or drop persistent °C / DN readout markers.',
       },
       {
-        label: 'Statistical Time Series',
-        detail: 'Plot 3M–5Y SWIR B7 flare radiance or Thermal B10 trends over your AOI, POI Pins, or Saved Pins.',
+        label: 'Time Series & Timelapse',
+        detail: 'Plot 3M–5Y 30 m native trends or generate animated WebM timelapses over your AOI, POI, or Saved Pins.',
       },
     ],
   },
@@ -445,7 +448,6 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
           <MiniTile active>
             <UI_ICONS.download className="w-4 h-4" />
           </MiniTile>
-          <MiniTile>HD</MiniTile>
         </div>
         <div className="flex items-center gap-1 font-mono text-[10px]">
           <span className="px-1.5 py-1 bg-[#18202b] border border-[#283240] text-[#eef2f6]">PNG</span>
@@ -517,10 +519,10 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
         aria-modal="true"
         aria-label="NightSight Tutorial"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[580px] h-[440px] max-h-[90dvh] bg-[#11161d] border border-[#2b3646] rounded-[2px] shadow-2xl overflow-hidden flex flex-col"
+        className="w-full max-w-[580px] h-[470px] max-h-[90dvh] bg-[#11161d] border border-[#2b3646] rounded-[2px] shadow-2xl overflow-hidden flex flex-col"
       >
         {/* Header */}
-        <div className="px-5 pt-4 pb-2 flex items-start justify-between gap-3">
+        <div className="shrink-0 px-5 pt-4 pb-2 flex items-start justify-between gap-3">
           <div>
             <h2 className="text-[18px] font-semibold text-[#eef2f6] leading-snug">
               {slide.title}
@@ -540,7 +542,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
         </div>
 
         {/* Visual UI Schematic + Scannable Two-Column Key Items */}
-        <div className="px-5 py-3 overflow-y-auto space-y-3.5">
+        <div className="flex-1 min-h-0 px-5 py-3 overflow-y-auto space-y-3.5">
           {slide.graphic}
 
           <div className="divide-y divide-[#1c2430] border-t border-[#252f3d]">
@@ -572,26 +574,26 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
         </div>
 
         {/* Footer: Don't show again | Remind me later  +  1 / 11  < > */}
-        <div className="px-5 py-3 border-t border-[#252f3d] bg-[#0c1016] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+        <div className="shrink-0 px-4 sm:px-5 py-3 border-t border-[#252f3d] bg-[#0c1016] flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onDontShowAgain}
-              className="px-3 py-1.5 rounded-[2px] border border-[#2b3646] bg-[#18202b] hover:bg-[#202a38] text-[12px] font-medium text-[#eef2f6] cursor-pointer"
+              className="h-8 px-2.5 sm:px-3 rounded-[2px] border border-[#2b3646] bg-[#18202b] hover:bg-[#202a38] text-[12px] font-medium text-[#eef2f6] whitespace-nowrap cursor-pointer"
             >
               Don&apos;t show again
             </button>
             <button
               type="button"
               onClick={onRemindLater}
-              className="px-3 py-1.5 rounded-[2px] border border-[#252f3d] bg-transparent hover:bg-[#18202b] text-[12px] font-medium text-[#9aa7b8] hover:text-[#eef2f6] cursor-pointer"
+              className="h-8 px-2.5 sm:px-3 rounded-[2px] border border-[#252f3d] bg-transparent hover:bg-[#18202b] text-[12px] font-medium text-[#9aa7b8] hover:text-[#eef2f6] whitespace-nowrap cursor-pointer"
             >
               Remind me later
             </button>
           </div>
 
-          <div className="flex items-center gap-2 ml-auto">
-            <span className="text-[12px] font-mono text-[#8c9aad] mr-1">
+          <div className="flex items-center gap-2 ml-auto shrink-0">
+            <span className="w-14 shrink-0 whitespace-nowrap text-right tabular-nums text-[12px] font-mono text-[#8c9aad] mr-0.5">
               {stepIdx + 1} / {TUTORIAL_SLIDES.length}
             </span>
             <button
@@ -599,7 +601,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
               disabled={isFirst}
               onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
               aria-label="Previous slide"
-              className="w-8 h-8 flex items-center justify-center rounded-[2px] border border-[#2b3646] bg-[#18202b] hover:bg-[#202a38] disabled:opacity-35 text-[#eef2f6] cursor-pointer"
+              className="w-8 h-8 shrink-0 flex items-center justify-center rounded-[2px] border border-[#2b3646] bg-[#18202b] hover:bg-[#202a38] disabled:opacity-35 text-[#eef2f6] cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -607,7 +609,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
               <button
                 type="button"
                 onClick={onDontShowAgain}
-                className="h-8 px-3 flex items-center justify-center rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] text-[12px] font-semibold text-[#0a0d12] cursor-pointer"
+                className="w-[72px] h-8 shrink-0 whitespace-nowrap flex items-center justify-center rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] text-[12px] font-semibold text-[#0a0d12] cursor-pointer"
               >
                 Finish
               </button>
@@ -618,8 +620,9 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
                   setStepIdx((i) => Math.min(TUTORIAL_SLIDES.length - 1, i + 1))
                 }
                 aria-label="Next slide"
-                className="w-8 h-8 flex items-center justify-center rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] text-[#0a0d12] cursor-pointer"
+                className="w-[72px] h-8 shrink-0 whitespace-nowrap flex items-center justify-center gap-0.5 rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] text-[12px] font-semibold text-[#0a0d12] cursor-pointer"
               >
+                <span>Next</span>
                 <ChevronRight className="w-4 h-4" />
               </button>
             )}

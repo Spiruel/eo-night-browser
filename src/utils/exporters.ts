@@ -16,6 +16,8 @@ import {
   signS3UrlDirect,
 } from '../services/stacService';
 import { aoiBboxToPixelBounds, getSceneGeoExtent } from './projection';
+import { dnToCelsius } from './calibration';
+import { fetchNativeCogWindow } from '../services/deckRasterPipeline';
 
 function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -275,7 +277,8 @@ export function exportCalibratedGeoTiff(opts: {
   const headerSize = 8;
   const ifdOffset = headerSize;
   const ifdSize = 2 + numTags * 12 + 4;
-  const extraDataStart = ifdOffset + ifdSize;
+  // Align extra tag values & pixel data to 8-byte boundary (required for Float32Array & TIFF alignment)
+  const extraDataStart = Math.ceil((ifdOffset + ifdSize) / 8) * 8;
 
   // Extra array data sizes:
   // ModelPixelScaleTag: 3 doubles = 24 bytes
@@ -384,6 +387,138 @@ export function exportCalibratedGeoTiff(opts: {
     new Blob([buf], { type: 'image/tiff' }),
     `${item.id}_${suffix}${cropTag}.tif`
   );
+}
+
+/**
+ * Streams native 30 m (or finest-pyramid) COG tiles for an AOI via `@developmentseed/geotiff`
+ * and exports a georeferenced Float32 °C or lossless UInt16 DN GeoTIFF.
+ * Falls back transparently to `exportCalibratedGeoTiff` if no AOI or Range fetch is unavailable.
+ */
+export async function exportNative30mGeoTiff(opts: {
+  item: StacItem;
+  rendered: RenderedSceneOutput;
+  preset: VisualizationPresetId;
+  calibration: MtlCalibration;
+  mode: 'temp-float32' | 'raw-uint16';
+  aoiBbox: [number, number, number, number] | null;
+}): Promise<{ isNative30m: boolean; width: number; height: number }> {
+  const { item, rendered, preset, calibration, mode, aoiBbox } = opts;
+  if (!aoiBbox) {
+    exportCalibratedGeoTiff({ item, rendered, mode, aoiBbox: null });
+    return { isNative30m: false, width: rendered.width, height: rendered.height };
+  }
+
+  const bandKey: BandKey =
+    preset === 'thermal-b11'
+      ? 'lwir12'
+      : preset === 'swir-b7-osint' || preset === 'swir-fire'
+        ? 'swir22'
+        : preset === 'true-color'
+          ? 'red'
+          : 'lwir11';
+
+  const win = await fetchNativeCogWindow(item, bandKey, aoiBbox, 1536).catch(() => null);
+  if (!win || win.data.length === 0) {
+    exportCalibratedGeoTiff({ item, rendered, mode, aoiBbox });
+    return { isNative30m: false, width: rendered.width, height: rendered.height };
+  }
+
+  const outW = win.width;
+  const outH = win.height;
+  const isThermal = bandKey === 'lwir11' || bandKey === 'lwir12';
+  const isFloat = mode === 'temp-float32' && isThermal;
+  const bytesPerPixel = isFloat ? 4 : 2;
+  const bitsPerSample = isFloat ? 32 : 16;
+  const sampleFormat = isFloat ? 3 : 1;
+  const pixelByteLen = outW * outH * bytesPerPixel;
+
+  const numTags = 13;
+  const ifdOffset = 8;
+  const ifdSize = 2 + numTags * 12 + 4;
+  // Align extra tag values & pixel data to 8-byte boundary (required for Float32Array & TIFF alignment)
+  const scaleOff = Math.ceil((ifdOffset + ifdSize) / 8) * 8;
+  const tieOff = scaleOff + 24;
+  const geoKeyOff = tieOff + 48;
+  const pixelDataOff = geoKeyOff + 32;
+
+  const buf = new ArrayBuffer(pixelDataOff + pixelByteLen);
+  const view = new DataView(buf);
+  view.setUint8(0, 0x49);
+  view.setUint8(1, 0x49);
+  view.setUint16(2, 42, true);
+  view.setUint32(4, ifdOffset, true);
+
+  let pos = ifdOffset;
+  view.setUint16(pos, numTags, true);
+  pos += 2;
+  const writeTag = (tag: number, type: number, count: number, valueOrOffset: number) => {
+    view.setUint16(pos, tag, true);
+    view.setUint16(pos + 2, type, true);
+    view.setUint32(pos + 4, count, true);
+    if (type === 3 && count === 1) {
+      view.setUint16(pos + 8, valueOrOffset, true);
+      view.setUint16(pos + 10, 0, true);
+    } else {
+      view.setUint32(pos + 8, valueOrOffset, true);
+    }
+    pos += 12;
+  };
+
+  writeTag(256, 4, 1, outW);
+  writeTag(257, 4, 1, outH);
+  writeTag(258, 3, 1, bitsPerSample);
+  writeTag(259, 3, 1, 1);
+  writeTag(262, 3, 1, 1);
+  writeTag(273, 4, 1, pixelDataOff);
+  writeTag(277, 3, 1, 1);
+  writeTag(278, 4, 1, outH);
+  writeTag(279, 4, 1, pixelByteLen);
+  writeTag(339, 3, 1, sampleFormat);
+  writeTag(33550, 12, 3, scaleOff);
+  writeTag(33922, 12, 6, tieOff);
+  writeTag(34735, 3, 16, geoKeyOff);
+  view.setUint32(pos, 0, true);
+
+  view.setFloat64(scaleOff, win.scaleX, true);
+  view.setFloat64(scaleOff + 8, win.scaleY, true);
+  view.setFloat64(scaleOff + 16, 0, true);
+
+  view.setFloat64(tieOff, 0, true);
+  view.setFloat64(tieOff + 8, 0, true);
+  view.setFloat64(tieOff + 16, 0, true);
+  view.setFloat64(tieOff + 24, win.tieX, true);
+  view.setFloat64(tieOff + 32, win.tieY, true);
+  view.setFloat64(tieOff + 40, 0, true);
+
+  const modelType = win.epsg === 4326 ? 2 : 1;
+  const csKeyId = modelType === 1 ? 3072 : 2048;
+  const geoKeys = [1, 1, 0, 3, 1024, 0, 1, modelType, 1025, 0, 1, 1, csKeyId, 0, 1, win.epsg];
+  geoKeys.forEach((v, idx) => view.setUint16(geoKeyOff + idx * 2, v, true));
+
+  if (isFloat) {
+    const bandNum: 10 | 11 = bandKey === 'lwir12' ? 11 : 10;
+    const outArr = new Float32Array(buf, pixelDataOff, outW * outH);
+    for (let i = 0; i < outW * outH; i++) {
+      const dn = win.data[i];
+      if (dn === 0) {
+        outArr[i] = -9999;
+      } else {
+        const c = dnToCelsius(dn, bandNum, calibration);
+        outArr[i] = Number.isFinite(c) ? c : -9999;
+      }
+    }
+  } else {
+    const outArr = new Uint16Array(buf, pixelDataOff, outW * outH);
+    outArr.set(win.data.subarray(0, outW * outH));
+  }
+
+  const resTag = win.isNative30m ? '_30m' : '';
+  const suffix = isFloat ? `calibrated_C_float32${resTag}` : `raw_${bandKey}_uint16${resTag}`;
+  triggerDownload(
+    new Blob([buf], { type: 'image/tiff' }),
+    `${item.id}_${suffix}_AOI.tif`
+  );
+  return { isNative30m: win.isNative30m, width: outW, height: outH };
 }
 
 export function exportStacGeoJson(item: StacItem, stats?: RasterStats): void {

@@ -12,6 +12,7 @@ import {
   fetchSceneMtl,
   searchLandsatScenes,
 } from '../services/stacService';
+import { fetchNativeCogWindow } from '../services/deckRasterPipeline';
 import { aoiBboxToPixelBounds } from '../utils/projection';
 import { dnToCelsius } from '../utils/calibration';
 
@@ -143,10 +144,12 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
     done: number;
     total: number;
     available: number;
+    native30m: boolean;
   }>({
     done: 0,
     total: 0,
     available: 0,
+    native30m: false,
   });
   const [error, setError] = useState<string | null>(null);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
@@ -209,7 +212,7 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
     setError(null);
     setPoints([]);
     setHoverIdx(null);
-    setProgress({ done: 0, total: 0, available: 0 });
+    setProgress({ done: 0, total: 0, available: 0, native30m: false });
 
     try {
       const anchorMs =
@@ -289,8 +292,14 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
         return;
       }
 
-      setProgress({ done: 0, total: sorted.length, available: totalAvailableDays });
+      setProgress({
+        done: 0,
+        total: sorted.length,
+        available: totalAvailableDays,
+        native30m: false,
+      });
       const collected: TimeSeriesPoint[] = [];
+      let anyNative30m = false;
       const BATCH_SIZE = 6;
 
       for (let i = 0; i < sorted.length; i += BATCH_SIZE) {
@@ -299,26 +308,21 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
         const batchResults = await Promise.all(
           chunk.map(async (scene): Promise<TimeSeriesPoint | null> => {
             try {
-              const [ov, mtl] = await Promise.all([
-                fetchBandOverview(scene, bandKey, false),
+              const [nativeWin, mtl] = await Promise.all([
+                fetchNativeCogWindow(scene, bandKey, region.bbox, 512).catch(() => null),
                 targetMetric === 'thermal-b10'
                   ? fetchSceneMtl(scene)
                   : Promise.resolve(null),
               ]);
-              const pxBounds = aoiBboxToPixelBounds(
-                region.bbox,
-                scene,
-                ov.width,
-                ov.height
-              );
-              if (!pxBounds) return null;
 
               const vals: number[] = [];
               let flarePixels = 0;
-              for (let r = pxBounds.minRow; r <= pxBounds.maxRow; r++) {
-                const rowOff = r * ov.width;
-                for (let c = pxBounds.minCol; c <= pxBounds.maxCol; c++) {
-                  const dn = ov.data[rowOff + c];
+
+              if (nativeWin && nativeWin.data.length > 0) {
+                if (nativeWin.isNative30m) anyNative30m = true;
+                const arr = nativeWin.data;
+                for (let k = 0; k < arr.length; k++) {
+                  const dn = arr[k];
                   if (dn === 0) continue;
                   if (targetMetric === 'swir-flare') {
                     vals.push(dn);
@@ -327,6 +331,32 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
                     const tempC = dnToCelsius(dn, 10, mtl);
                     if (Number.isFinite(tempC) && tempC > -95 && tempC < 250) {
                       vals.push(tempC);
+                    }
+                  }
+                }
+              } else {
+                const ov = await fetchBandOverview(scene, bandKey, false);
+                const pxBounds = aoiBboxToPixelBounds(
+                  region.bbox,
+                  scene,
+                  ov.width,
+                  ov.height
+                );
+                if (!pxBounds) return null;
+
+                for (let r = pxBounds.minRow; r <= pxBounds.maxRow; r++) {
+                  const rowOff = r * ov.width;
+                  for (let c = pxBounds.minCol; c <= pxBounds.maxCol; c++) {
+                    const dn = ov.data[rowOff + c];
+                    if (dn === 0) continue;
+                    if (targetMetric === 'swir-flare') {
+                      vals.push(dn);
+                      if (dn >= 6000) flarePixels += 1;
+                    } else if (mtl) {
+                      const tempC = dnToCelsius(dn, 10, mtl);
+                      if (Number.isFinite(tempC) && tempC > -95 && tempC < 250) {
+                        vals.push(tempC);
+                      }
                     }
                   }
                 }
@@ -371,6 +401,7 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
           done: Math.min(sorted.length, i + chunk.length),
           total: sorted.length,
           available: totalAvailableDays,
+          native30m: anyNative30m,
         });
       }
 
@@ -661,9 +692,11 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
                   ? `Sampling ${progress.done} / ${progress.total} passes`
                   : hovered
                     ? `${hovered.dateStr} (${hovered.platform})  Max ${hovered.max.toFixed(isSwir ? 0 : 1)} ${unit}`
-                    : progress.available > points.length
-                      ? `${points.length} of ${progress.available} passes`
-                      : `${points.length} passes`}
+                    : `${
+                        progress.available > points.length
+                          ? `${points.length} of ${progress.available}`
+                          : `${points.length}`
+                      } passes${progress.native30m ? ' (30 m)' : ''}`}
               </span>
             </div>
 

@@ -22,7 +22,7 @@ import { BAND_METADATA } from '../constants/basemaps';
 import {
   downloadNativeAsset,
   exportAnnotatedSnapshot,
-  exportCalibratedGeoTiff,
+  exportNative30mGeoTiff,
   exportStacGeoJson,
   generatePythonScript,
 } from '../utils/exporters';
@@ -57,8 +57,37 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 }) => {
   const [tab, setTab] = useState<ExportTab>('products');
   const [copied, setCopied] = useState(false);
+  const [exportingMode, setExportingMode] = useState<'temp-float32' | 'raw-uint16' | null>(null);
+  const [exportNote, setExportNote] = useState<string | null>(null);
 
   if (!open || !item) return null;
+
+  const handleGeoTiffExport = async (mode: 'temp-float32' | 'raw-uint16') => {
+    if (!rendered || exportingMode) return;
+    setExportingMode(mode);
+    setExportNote(null);
+    try {
+      const res = await exportNative30mGeoTiff({
+        item,
+        rendered,
+        preset,
+        calibration,
+        mode,
+        aoiBbox,
+      });
+      setExportNote(
+        res.isNative30m
+          ? `Exported native 30 m COG GeoTIFF (${res.width}×${res.height} px)`
+          : `Exported GeoTIFF (${res.width}×${res.height} px)`
+      );
+    } catch (err) {
+      setExportNote(
+        `Export failed: ${err instanceof Error ? err.message : 'Unknown GeoTIFF error'}`
+      );
+    } finally {
+      setExportingMode(null);
+    }
+  };
 
   const pythonCode = generatePythonScript(item, calibration);
   const bandKeys: (BandKey | 'MTL.json')[] = [
@@ -151,8 +180,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 <div className="p-2.5 border-l-2 border-[#e59a24] bg-[#18202b] text-xs text-[#d6dce6] flex items-center gap-2">
                   <Crop className="w-4 h-4 text-[#e59a24] shrink-0" />
                   <span>
-                    Active AOI detected — GeoTIFF exports below will crop to your selected bounding box.
+                    Active AOI detected — GeoTIFF exports stream native 30 m COG tiles via deck.gl-raster and crop to your bounding box.
                   </span>
+                </div>
+              )}
+              {exportNote && (
+                <div className="px-2.5 py-1.5 rounded-[2px] bg-[#0c1016] border border-[#252f3d] text-[11px] font-mono text-[#e59a24]">
+                  {exportNote}
                 </div>
               )}
 
@@ -193,25 +227,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 {/* Calibrated Float32 GeoTIFF */}
                 <button
                   type="button"
-                  disabled={!rendered || !rendered.valuesGrid}
-                  onClick={() =>
-                    rendered &&
-                    exportCalibratedGeoTiff({
-                      item,
-                      rendered,
-                      mode: 'temp-float32',
-                      aoiBbox,
-                    })
-                  }
+                  disabled={!rendered || !rendered.valuesGrid || exportingMode !== null}
+                  onClick={() => void handleGeoTiffExport('temp-float32')}
                   className="text-left p-3.5 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] border border-[#252f3d] hover:border-[#e59a24]/60 transition disabled:opacity-40 cursor-pointer space-y-1.5"
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-[12.5px] font-semibold text-[#eef2f6] flex items-center gap-1.5">
                       <FileSpreadsheet className="w-4 h-4 text-[#e59a24]" />
-                      Calibrated Float32 GeoTIFF
+                      {exportingMode === 'temp-float32'
+                        ? 'Streaming 30 m COG…'
+                        : 'Calibrated Float32 GeoTIFF'}
                     </span>
                     <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-[2px] bg-[#0c1016] text-[#e59a24] border border-[#252f3d]">
-                      .TIF ({aoiBbox ? 'AOI' : 'Scene'})
+                      {aoiBbox ? '30 m AOI' : 'Scene .TIF'}
                     </span>
                   </div>
                   <p className="text-[11.5px] text-[#9aa7b8] leading-snug">
@@ -223,25 +251,19 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 {/* Raw 16-bit DN GeoTIFF */}
                 <button
                   type="button"
-                  disabled={!rendered || !rendered.primaryRawDn}
-                  onClick={() =>
-                    rendered &&
-                    exportCalibratedGeoTiff({
-                      item,
-                      rendered,
-                      mode: 'raw-uint16',
-                      aoiBbox,
-                    })
-                  }
+                  disabled={!rendered || !rendered.primaryRawDn || exportingMode !== null}
+                  onClick={() => void handleGeoTiffExport('raw-uint16')}
                   className="text-left p-3.5 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] border border-[#252f3d] hover:border-[#e59a24]/60 transition disabled:opacity-40 cursor-pointer space-y-1.5"
                 >
                   <div className="flex items-center justify-between">
                     <span className="text-[12.5px] font-semibold text-[#eef2f6] flex items-center gap-1.5">
                       <FileSpreadsheet className="w-4 h-4 text-[#9aa7b8]" />
-                      16-Bit Raw DN GeoTIFF
+                      {exportingMode === 'raw-uint16'
+                        ? 'Streaming 30 m COG…'
+                        : '16-Bit Raw DN GeoTIFF'}
                     </span>
                     <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-[2px] bg-[#0c1016] text-[#9aa7b8] border border-[#252f3d]">
-                      UINT16 .TIF
+                      {aoiBbox ? '30 m UINT16' : 'UINT16 .TIF'}
                     </span>
                   </div>
                   <p className="text-[11.5px] text-[#9aa7b8] leading-snug">

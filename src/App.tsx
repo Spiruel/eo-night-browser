@@ -56,6 +56,7 @@ import { ExportModal } from './components/ExportModal';
 import { TutorialModal } from './components/TutorialModal';
 import { FeedbackModal } from './components/FeedbackModal';
 import { TimeSeriesModal } from './components/TimeSeriesModal';
+import { TimelapseModal } from './components/TimelapseModal';
 
 const DEFAULT_SEARCH_FILTERS: SearchFilters = {
   orbitMode: 'night-only',
@@ -334,12 +335,12 @@ export const App: React.FC = () => {
   );
   const [showEffects, setShowEffects] = useState(INITIAL_SHOW_EFFECTS);
   const [basemap, setBasemap] = useState<EsriBasemapId>(INITIAL_BASEMAP);
-  const [hdMode, setHdMode] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState<boolean>(
     () => !hasTutorialDismissedCookie()
   );
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [timeSeriesOpen, setTimeSeriesOpen] = useState(false);
+  const [timelapseOpen, setTimelapseOpen] = useState(false);
   const [timeSeriesPinId, setTimeSeriesPinId] = useState<string | null>(null);
   const [findingLatestDate, setFindingLatestDate] = useState(false);
   const [gpuPrimaryActive, setGpuPrimaryActive] = useState(false);
@@ -637,9 +638,9 @@ export const App: React.FC = () => {
         setMosaicFromDate(shiftIsoDay(sceneDay, -16));
         setMosaicToDate(shiftIsoDay(sceneDay, 16));
       }
-      void loadSceneData(item, p, customMath, hdMode, true);
+      void loadSceneData(item, p, customMath, false, true);
     },
-    [preset, customMath, hdMode, dateMode, loadSceneData, cacheScenes]
+    [preset, customMath, dateMode, loadSceneData, cacheScenes]
   );
 
   // Run STAC search over bbox
@@ -717,10 +718,10 @@ export const App: React.FC = () => {
     [filters, preset, handleSelectScene, cacheScenes]
   );
 
-  // Initial load on mount: respect URL deep links (?highlight= / ?sceneId= / ?lat=&lng=) or load Kīlauea
+  // Initial load on mount: respect URL deep links (?highlight= / ?sceneId= / ?lat=&lng=) or load random fresh highlight by exact sceneId
   useEffect(() => {
     const targetSceneId = URL_SCENE_PARAM || INITIAL_HIGHLIGHT.sceneId;
-    if (URL_HIGHLIGHT_PARAM || URL_SCENE_PARAM) {
+    if (URL_HIGHLIGHT_PARAM || URL_SCENE_PARAM || IS_FRESH_LOAD) {
       void (async () => {
         setLoadingStatus('Loading scene…');
         try {
@@ -730,7 +731,7 @@ export const App: React.FC = () => {
             cacheScenes([sc]);
             setResults([sc]);
             const [w, s, e, n] = sc.bbox;
-            if (!URL_HIGHLIGHT_PARAM && !URL_HAS_COORDS) {
+            if (!URL_HIGHLIGHT_PARAM && !IS_FRESH_LOAD && !URL_HAS_COORDS) {
               setViewTarget((prev) => ({
                 center: [(w + e) / 2, (s + n) / 2],
                 zoom: 9.2,
@@ -740,9 +741,9 @@ export const App: React.FC = () => {
             handleSelectScene(
               sc,
               INITIAL_PRESET,
-              Boolean(URL_HIGHLIGHT_PARAM && INITIAL_HIGHLIGHT.aoiBbox)
+              Boolean((URL_HIGHLIGHT_PARAM || IS_FRESH_LOAD) && INITIAL_HIGHLIGHT.aoiBbox)
             );
-            if (URL_HIGHLIGHT_PARAM && INITIAL_HIGHLIGHT.aoiBbox) {
+            if ((URL_HIGHLIGHT_PARAM || IS_FRESH_LOAD) && INITIAL_HIGHLIGHT.aoiBbox) {
               setAoiBbox(INITIAL_HIGHLIGHT.aoiBbox);
             }
             return;
@@ -752,6 +753,13 @@ export const App: React.FC = () => {
         } finally {
           setLoadingStatus(null);
         }
+        void runSearch(
+          INITIAL_HIGHLIGHT.bbox,
+          undefined,
+          true,
+          INITIAL_PRESET,
+          INITIAL_HIGHLIGHT.sceneId
+        );
       })();
       return;
     }
@@ -760,14 +768,6 @@ export const App: React.FC = () => {
       void runSearch(INITIAL_BBOX, undefined, true, INITIAL_PRESET);
       return;
     }
-
-    void runSearch(
-      INITIAL_HIGHLIGHT.bbox,
-      undefined,
-      true,
-      INITIAL_PRESET,
-      INITIAL_HIGHLIGHT.sceneId
-    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -777,17 +777,10 @@ export const App: React.FC = () => {
     const needed = getRequiredBands(preset, customMath);
     const missing = needed.filter((bk) => !loadedBands[bk]);
     if (missing.length > 0) {
-      void loadSceneData(activeScene, preset, customMath, hdMode, false);
+      void loadSceneData(activeScene, preset, customMath, false, false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset, customMath]);
-
-  useEffect(() => {
-    if (!activeScene) return;
-    setLoadedBands({});
-    void loadSceneData(activeScene, preset, customMath, hdMode, false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hdMode]);
 
   // Synchronous Canvas Rendering whenever bands or visual sliders change
   useEffect(() => {
@@ -905,7 +898,7 @@ export const App: React.FC = () => {
               Promise.all(
                 needed.map(
                   async (bk) =>
-                    [bk, await fetchBandOverview(tileScene, bk, hdMode)] as const
+                    [bk, await fetchBandOverview(tileScene, bk, false)] as const
                 )
               ),
             ]);
@@ -977,7 +970,6 @@ export const App: React.FC = () => {
     thresholdMask,
     customMath,
     upsampling,
-    hdMode,
   ]);
 
   // Copernicus-style permalink builder and live debounced URL sync
@@ -1405,6 +1397,11 @@ export const App: React.FC = () => {
 
       if (second.kind === 'scene' && second.scene) {
         const rightScene = second.scene;
+        const isDayMosaic = second.id.startsWith('cmp-day-mosaic-');
+        if (!isDayMosaic) {
+          setAutoCompositeDaytime(false);
+          setCompareCompositeInfo(null);
+        }
         setCompareScene(rightScene);
         setComparePreset(second.preset);
         setJuxtaposeMode(
@@ -1686,7 +1683,7 @@ export const App: React.FC = () => {
     setColormap(VISUALIZATION_PRESETS[nextPreset].defaultColormap);
     autoStretchNextRenderRef.current = true;
     if (activeScene) {
-      void loadSceneData(activeScene, nextPreset, customMath, hdMode, true);
+      void loadSceneData(activeScene, nextPreset, customMath, false, true);
     }
   };
 
@@ -2326,6 +2323,7 @@ export const App: React.FC = () => {
           isLoading={
             Boolean(loadingStatus) ||
             searching ||
+            findingLatestDate ||
             primaryMosaicLoading
           }
           loadingProgress={loadingProgress}
@@ -2411,10 +2409,9 @@ export const App: React.FC = () => {
             setTimeSeriesPinId(null);
             setTimeSeriesOpen(true);
           }}
+          onOpenTimelapse={() => setTimelapseOpen(true)}
           thresholdEnabled={thresholdMask.enabled}
           thresholdTempC={thresholdMask.minTempC}
-          hdMode={hdMode}
-          onToggleHdMode={() => setHdMode((v) => !v)}
           onOpenExport={() => setExportOpen(true)}
           swipeEnabled={swipeEnabled}
           compareMode={compareMode}
@@ -2495,6 +2492,25 @@ export const App: React.FC = () => {
         activeScene={activeScene}
         activePreset={preset}
         onSelectScene={(item) => {
+          unlockUrlSync();
+          setActiveHighlightId(null);
+          handleSelectScene(item);
+          setActiveTab('visualize');
+        }}
+      />
+
+      <TimelapseModal
+        open={timelapseOpen}
+        onClose={() => setTimelapseOpen(false)}
+        aoiBbox={aoiBbox}
+        pinnedMarkers={pinnedMarkers}
+        savedPins={savedPins}
+        mapCamera={mapCamera}
+        activeScene={activeScene}
+        activePreset={preset}
+        activeColormap={colormap}
+        onSelectScene={(item) => {
+          unlockUrlSync();
           setActiveHighlightId(null);
           handleSelectScene(item);
           setActiveTab('visualize');

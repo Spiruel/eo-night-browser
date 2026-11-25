@@ -15,6 +15,7 @@ const Layers = UI_ICONS.layers;
 const Eye = UI_ICONS.visibility;
 const BarChart2 = UI_ICONS.histogram;
 const TrendingUp = UI_ICONS.timeSeries;
+const Film = UI_ICONS.timelapse;
 const Download = UI_ICONS.download;
 const Info = UI_ICONS.info;
 import type {
@@ -105,10 +106,9 @@ interface MapWorkspaceProps {
   histogramOpen: boolean;
   onToggleHistogram: () => void;
   onOpenTimeSeries?: () => void;
+  onOpenTimelapse?: () => void;
   thresholdEnabled: boolean;
   thresholdTempC: number;
-  hdMode: boolean;
-  onToggleHdMode: () => void;
   onOpenExport: () => void;
   // Compare (Split / Opacity) mode
   swipeEnabled: boolean;
@@ -213,10 +213,29 @@ function buildMeasureGeoJson(
   return { type: 'FeatureCollection', features };
 }
 
+const XYZ_PLACEHOLDER_RE = /\{-?[xyz]\}/i;
+
+function upgradeInsecureOverlayUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (
+    typeof window !== 'undefined' &&
+    window.location.protocol === 'https:' &&
+    /^http:\/\//i.test(trimmed) &&
+    !/^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(trimmed)
+  ) {
+    return trimmed.replace(/^http:\/\//i, 'https://');
+  }
+  return trimmed;
+}
+
 function buildCustomOverlayTileUrl(overlay: CustomOverlayLayer): string {
-  const raw = overlay.url.trim();
-  if (overlay.type === 'wmts' || raw.includes('{bbox-epsg-3857}')) {
-    return raw;
+  const raw = upgradeInsecureOverlayUrl(overlay.url);
+  if (
+    overlay.type === 'wmts' ||
+    raw.includes('{bbox-epsg-3857}') ||
+    XYZ_PLACEHOLDER_RE.test(raw)
+  ) {
+    return raw.replace(/\{(-?[xyz])\}/gi, (_, token: string) => `{${token.toLowerCase()}}`);
   }
   const sep = raw.includes('?') ? '&' : '?';
   const version = overlay.version ?? '1.3.0';
@@ -230,7 +249,10 @@ function syncCustomWmsOverlaysOnMap(
   overlays: CustomOverlayLayer[],
   prevIdsRef: React.MutableRefObject<string[]>
 ) {
-  const nextIds = new Set(overlays.map((o) => `custom-overlay-${o.id}`));
+  const layerIdFor = (ov: CustomOverlayLayer) =>
+    `custom-overlay-${ov.id}${ov.enlargePoints ? '-2x' : ''}`;
+
+  const nextIds = new Set(overlays.map(layerIdFor));
   for (const prevId of prevIdsRef.current) {
     if (!nextIds.has(prevId)) {
       if (map.getLayer(prevId)) map.removeLayer(prevId);
@@ -242,16 +264,20 @@ function syncCustomWmsOverlaysOnMap(
   const activeIds: string[] = [];
 
   for (const ov of overlays) {
-    const id = `custom-overlay-${ov.id}`;
+    const id = layerIdFor(ov);
     activeIds.push(id);
     const tileUrl = buildCustomOverlayTileUrl(ov);
+    const enlarge = Boolean(ov.enlargePoints && ov.type === 'wms');
 
     if (!map.getSource(id)) {
       try {
         map.addSource(id, {
           type: 'raster',
           tiles: [tileUrl],
-          tileSize: 256,
+          // 512px display footprint for 256px WMS tiles doubles point marker size (2× width / 4× area)
+          // and capping maxzoom at 11 overzooms crisply at z12–16 instead of shrinking dots.
+          tileSize: enlarge ? 512 : 256,
+          ...(enlarge ? { maxzoom: 11 } : {}),
         });
       } catch {
         continue;
@@ -266,6 +292,7 @@ function syncCustomWmsOverlaysOnMap(
             source: id,
             paint: {
               'raster-opacity': ov.visible ? ov.opacity : 0,
+              'raster-resampling': enlarge ? 'nearest' : 'linear',
             },
           },
           beforeId
@@ -524,21 +551,33 @@ function useDeterminateProgress(active: boolean, targetProgress: number | null) 
   const [progress, setProgress] = useState(0);
   const [visible, setVisible] = useState(false);
   const visibleRef = useRef(false);
+  const wasActiveRef = useRef(false);
+  const targetRef = useRef<number | null>(targetProgress);
+  targetRef.current = targetProgress;
 
   useEffect(() => {
+    const risingEdge = active && !wasActiveRef.current;
+    wasActiveRef.current = active;
+
     if (active) {
       visibleRef.current = true;
       setVisible(true);
-      setProgress((prev) => {
-        const floor = targetProgress !== null ? Math.max(10, targetProgress) : 12;
-        return prev > floor && prev < 98 ? prev : floor;
-      });
+      const initialFloor =
+        targetRef.current !== null ? Math.max(8, Math.min(94, targetRef.current)) : 12;
+      setProgress((prev) =>
+        risingEdge || prev >= 98 ? initialFloor : Math.max(prev, initialFloor)
+      );
+
       const id = window.setInterval(() => {
         setProgress((prev) => {
-          if (prev >= 92) return prev;
-          return Math.min(92, prev + Math.max(0.7, (92 - prev) * 0.08));
+          const ceiling =
+            targetRef.current !== null
+              ? Math.min(95, Math.max(prev, targetRef.current + 8))
+              : 92;
+          if (prev >= ceiling) return prev;
+          return Math.min(ceiling, prev + Math.max(0.5, (ceiling - prev) * 0.09));
         });
-      }, 160);
+      }, 150);
       return () => window.clearInterval(id);
     }
 
@@ -547,10 +586,10 @@ function useDeterminateProgress(active: boolean, targetProgress: number | null) 
       const hideTimer = window.setTimeout(() => {
         visibleRef.current = false;
         setVisible(false);
-      }, 260);
+      }, 280);
       const resetTimer = window.setTimeout(() => {
         setProgress(0);
-      }, 580);
+      }, 600);
       return () => {
         window.clearTimeout(hideTimer);
         window.clearTimeout(resetTimer);
@@ -560,7 +599,8 @@ function useDeterminateProgress(active: boolean, targetProgress: number | null) 
 
   useEffect(() => {
     if (active && targetProgress !== null) {
-      setProgress((prev) => Math.max(prev, Math.min(96, targetProgress)));
+      const clamped = Math.max(8, Math.min(96, targetProgress));
+      setProgress((prev) => (prev >= 98 ? clamped : Math.max(prev, clamped)));
     }
   }, [active, targetProgress]);
 
@@ -626,10 +666,9 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   histogramOpen,
   onToggleHistogram,
   onOpenTimeSeries,
+  onOpenTimelapse,
   thresholdEnabled,
   thresholdTempC,
-  hdMode,
-  onToggleHdMode,
   onOpenExport,
   swipeEnabled,
   compareMode,
@@ -678,6 +717,12 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   const layersPopoverRef = useRef<HTMLDivElement>(null);
   const placeBoxRef = useRef<HTMLDivElement>(null);
   const [layersOpen, setLayersOpen] = useState(false);
+  const [openToolGroup, setOpenToolGroup] = useState<'draw' | 'analysis' | null>(null);
+  const [compactRail, setCompactRail] = useState(() =>
+    typeof window !== 'undefined'
+      ? window.innerWidth < 640 || window.innerHeight < 590
+      : false
+  );
   const [peekingBasemap, setPeekingBasemap] = useState(false);
   const [measureMode, setMeasureMode] = useState(false);
   const [measurePoints, setMeasurePoints] = useState<[number, number][]>([]);
@@ -688,20 +733,73 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   } | null>(null);
 
   const [compareMapTilesLoading, setCompareMapTilesLoading] = useState(false);
+  const [gpuPrimaryOpening, setGpuPrimaryOpening] = useState(false);
+  const [gpuPrimaryTilesPending, setGpuPrimaryTilesPending] = useState(false);
+  const [gpuCompareOpening, setGpuCompareOpening] = useState(false);
+  const [gpuCompareTilesPending, setGpuCompareTilesPending] = useState(false);
+
+  // Safety watchdogs so stalled network tiles can never leave progress bars stuck
+  useEffect(() => {
+    if (!gpuPrimaryTilesPending) return;
+    const t = window.setTimeout(() => setGpuPrimaryTilesPending(false), 14000);
+    return () => window.clearTimeout(t);
+  }, [gpuPrimaryTilesPending]);
+
+  useEffect(() => {
+    if (!gpuCompareTilesPending) return;
+    const t = window.setTimeout(() => setGpuCompareTilesPending(false), 14000);
+    return () => window.clearTimeout(t);
+  }, [gpuCompareTilesPending]);
+
+  useEffect(() => {
+    if (!compareMapTilesLoading) return;
+    const t = window.setTimeout(() => setCompareMapTilesLoading(false), 12000);
+    return () => window.clearTimeout(t);
+  }, [compareMapTilesLoading]);
 
   const isSplitCompare = swipeEnabled && compareMode === 'split';
+  const lhsLoading = Boolean(
+    isLoading || gpuPrimaryOpening || gpuPrimaryTilesPending
+  );
+  const lhsTargetProgress: number | null = isLoading
+    ? loadingProgress !== null
+      ? Math.round(loadingProgress * 0.65)
+      : 16
+    : gpuPrimaryOpening
+      ? 76
+      : gpuPrimaryTilesPending
+        ? 88
+        : null;
+
   const rhsLoading = Boolean(
     compareLoading ||
       findingDaytime ||
+      gpuCompareOpening ||
+      gpuCompareTilesPending ||
       (swipeEnabled && juxtaposeMode === 'esri-day-satellite' && compareMapTilesLoading)
   );
+  const rhsTargetProgress: number | null =
+    juxtaposeMode === 'esri-day-satellite'
+      ? null
+      : findingDaytime
+        ? 22
+        : compareLoading
+          ? compareLoadingProgress !== null
+            ? Math.round(22 + compareLoadingProgress * 0.48)
+            : 36
+          : gpuCompareOpening
+            ? 78
+            : gpuCompareTilesPending
+              ? 89
+              : null;
+
   const lhsBar = useDeterminateProgress(
-    isSplitCompare ? isLoading : isLoading || rhsLoading,
-    isSplitCompare ? loadingProgress : isLoading ? loadingProgress : compareLoadingProgress
+    isSplitCompare ? lhsLoading : lhsLoading || rhsLoading,
+    isSplitCompare ? lhsTargetProgress : lhsLoading ? lhsTargetProgress : rhsTargetProgress
   );
   const rhsBar = useDeterminateProgress(
     isSplitCompare ? rhsLoading : false,
-    juxtaposeMode === 'esri-day-satellite' ? null : compareLoadingProgress
+    rhsTargetProgress
   );
   const [placeOpen, setPlaceOpen] = useState(false);
   const [wmsOpen, setWmsOpen] = useState(false);
@@ -732,14 +830,14 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
   const [gpuPrimary, setGpuPrimary] = useState<{
     key: string;
-    source: MultiCOGSource;
+    sources: Array<{ scene: StacItem; source: MultiCOGSource }>;
   } | null>(null);
   const [gpuPrimaryReadyKey, setGpuPrimaryReadyKey] = useState<string | null>(null);
   const [primaryStyleEpoch, setPrimaryStyleEpoch] = useState(0);
 
   const [gpuCompare, setGpuCompare] = useState<{
     key: string;
-    source: MultiCOGSource;
+    sources: Array<{ scene: StacItem; source: MultiCOGSource }>;
   } | null>(null);
   const [gpuCompareReadyKey, setGpuCompareReadyKey] = useState<string | null>(null);
   const [compareStyleEpoch, setCompareStyleEpoch] = useState(0);
@@ -748,13 +846,23 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     () => getPresetBandComposite(preset, customMath),
     [preset, customMath]
   );
+  const primaryTargetScenes = useMemo(
+    () =>
+      primaryMosaicTiles.length > 0
+        ? primaryMosaicTiles.map((t) => t.scene)
+        : activeScene
+          ? [activeScene]
+          : [],
+    [primaryMosaicTiles, activeScene]
+  );
   const primaryGpuKey =
-    activeScene && primaryMosaicTiles.length === 0
-      ? `${activeScene.id}:${primaryBandSpec.bands.join(',')}`
+    primaryTargetScenes.length > 0
+      ? `${primaryTargetScenes.map((s) => s.id).join('+')}:${primaryBandSpec.bands.join(',')}`
       : null;
   const gpuPrimaryActive = Boolean(
     primaryGpuKey &&
       gpuPrimary?.key === primaryGpuKey &&
+      gpuPrimary.sources.length > 0 &&
       gpuPrimaryReadyKey === primaryGpuKey
   );
 
@@ -762,16 +870,21 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     () => getPresetBandComposite(comparePreset, customMath),
     [comparePreset, customMath]
   );
+  const compareTargetScenes = useMemo(() => {
+    if (!swipeEnabled || juxtaposeMode === 'esri-day-satellite') return [];
+    if (compareRenderedTiles.length > 0) {
+      return compareRenderedTiles.map((t) => t.scene);
+    }
+    return compareScene ? [compareScene] : [];
+  }, [swipeEnabled, juxtaposeMode, compareRenderedTiles, compareScene]);
   const compareGpuKey =
-    swipeEnabled &&
-    juxtaposeMode !== 'esri-day-satellite' &&
-    compareScene &&
-    compareRenderedTiles.length <= 1
-      ? `${compareScene.id}:${compareBandSpec.bands.join(',')}`
+    compareTargetScenes.length > 0
+      ? `${compareTargetScenes.map((s) => s.id).join('+')}:${compareBandSpec.bands.join(',')}`
       : null;
   const gpuCompareActive = Boolean(
     compareGpuKey &&
       gpuCompare?.key === compareGpuKey &&
+      gpuCompare.sources.length > 0 &&
       gpuCompareReadyKey === compareGpuKey
   );
 
@@ -880,6 +993,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       const target = e.target as Node;
       if (layersPopoverRef.current && !layersPopoverRef.current.contains(target)) {
         setLayersOpen(false);
+        setOpenToolGroup(null);
         setPlaceOpen(false);
       }
       if (placeBoxRef.current && !placeBoxRef.current.contains(target)) {
@@ -888,6 +1002,17 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // Collapse RHS tool groups into 2 flyouts on narrow (mobile) or short viewports; expand all when space permits
+  useEffect(() => {
+    const onResize = () => {
+      const compact = window.innerWidth < 640 || window.innerHeight < 590;
+      setCompactRail(compact);
+      if (!compact) setOpenToolGroup(null);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
   }, []);
 
   // Spacebar Hold-to-Peek Basemap shortcut
@@ -1500,6 +1625,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     if (involvesVector || !mapLoadedRef.current) {
       mapLoadedRef.current = false;
       lastActiveSceneIdRef.current = null;
+      deckOverlayRef.current?.setProps({ layers: [] });
       let cancelled = false;
       const handleStyleLoad = () => {
         if (cancelled) return;
@@ -1582,7 +1708,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   }, [customOverlays, basemap]);
 
   const handleFetchWmsCapabilities = async () => {
-    const raw = wmsUrl.trim();
+    const raw = upgradeInsecureOverlayUrl(wmsUrl);
     if (!raw) return;
     setWmsCapsLoading(true);
     setWmsError(null);
@@ -1613,18 +1739,20 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
   const handleAddWmsSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanUrl = wmsUrl.trim();
+    const cleanUrl = upgradeInsecureOverlayUrl(wmsUrl);
     if (!cleanUrl) {
       setWmsError('Enter a WMS endpoint or WMTS/XYZ tile URL.');
       return;
     }
-    if (wmsType === 'wms' && !wmsLayers.trim() && !cleanUrl.includes('{bbox-epsg-3857}')) {
+    const isXyzTemplate = XYZ_PLACEHOLDER_RE.test(cleanUrl);
+    const effectiveType = isXyzTemplate ? 'wmts' : wmsType;
+    if (effectiveType === 'wms' && !wmsLayers.trim() && !cleanUrl.includes('{bbox-epsg-3857}')) {
       setWmsError('Enter a WMS layer name (e.g. from GetCapabilities).');
       return;
     }
     let derivedName = wmsName.trim();
     if (!derivedName) {
-      if (wmsLayers.trim()) {
+      if (effectiveType === 'wms' && wmsLayers.trim()) {
         derivedName = wmsLayers.trim().split(',')[0];
       } else {
         try {
@@ -1634,15 +1762,18 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         }
       }
     }
+    const isFirmsPointWms =
+      effectiveType === 'wms' && cleanUrl.toLowerCase().includes('firms.modaps.eosdis.nasa.gov');
     onAddCustomOverlay?.({
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name: derivedName,
-      type: wmsType,
+      type: effectiveType,
       url: cleanUrl,
-      layers: wmsType === 'wms' ? wmsLayers.trim() : undefined,
-      version: wmsType === 'wms' ? wmsVersion : undefined,
+      layers: effectiveType === 'wms' ? wmsLayers.trim() : undefined,
+      version: effectiveType === 'wms' ? wmsVersion : undefined,
       visible: true,
       opacity: 0.85,
+      enlargePoints: isFirmsPointWms,
     });
     setWmsName('');
     setWmsUrl('');
@@ -1681,28 +1812,43 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     applyPrimaryRaster(map);
   }, [activeScene, rendered, primaryMosaicTiles, fallbackPrimaryOpacity, upsampling, applyPrimaryRaster]);
 
-  // Open deck.gl-raster MultiCOGSource for active scene + preset bands (cached per scene+bands)
+  // Open deck.gl-raster MultiCOGSource(s) for active scene or Date: Timespan mosaic
   useEffect(() => {
-    if (!activeScene || !primaryGpuKey || primaryMosaicTiles.length > 0) {
+    if (!primaryGpuKey || primaryTargetScenes.length === 0) {
       setGpuPrimary(null);
       setGpuPrimaryReadyKey(null);
+      setGpuPrimaryOpening(false);
+      setGpuPrimaryTilesPending(false);
       return;
     }
     let cancelled = false;
-    const promise = openSceneMultiCogSource(activeScene, primaryBandSpec.bands);
-    if (!promise) {
-      setGpuPrimary(null);
-      setGpuPrimaryReadyKey(null);
-      return;
-    }
-    void promise
-      .then((source) => {
-        if (!cancelled) {
-          setGpuPrimary({ key: primaryGpuKey, source });
+    setGpuPrimaryOpening(true);
+    setGpuPrimaryTilesPending(true);
+    const promises = primaryTargetScenes.map(async (scene) => {
+      const p = openSceneMultiCogSource(scene, primaryBandSpec.bands);
+      if (!p) return null;
+      const source = await p;
+      return { scene, source };
+    });
+    void Promise.all(promises)
+      .then((entries) => {
+        if (cancelled) return;
+        setGpuPrimaryOpening(false);
+        const valid = entries.filter(
+          (e): e is { scene: StacItem; source: MultiCOGSource } => Boolean(e)
+        );
+        if (valid.length > 0) {
+          setGpuPrimary({ key: primaryGpuKey, sources: valid });
+        } else {
+          setGpuPrimary(null);
+          setGpuPrimaryReadyKey(null);
+          setGpuPrimaryTilesPending(false);
         }
       })
       .catch(() => {
         if (!cancelled) {
+          setGpuPrimaryOpening(false);
+          setGpuPrimaryTilesPending(false);
           setGpuPrimary(null);
           setGpuPrimaryReadyKey(null);
         }
@@ -1710,19 +1856,19 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [activeScene, primaryGpuKey, primaryBandSpec.bands, primaryMosaicTiles.length]);
+  }, [primaryGpuKey, primaryTargetScenes, primaryBandSpec.bands]);
 
-  // Push 60 fps GPU MultiCOGLayer to Primary MapLibre MapboxOverlay
+  // Push 60 fps GPU MultiCOGLayer stack (single scene or Timespan mosaic) to Primary MapLibre MapboxOverlay
   useEffect(() => {
     const overlay = deckOverlayRef.current;
     const map = mapRef.current;
     if (!overlay || !map || !mapLoadedRef.current) return;
 
     if (
-      !activeScene ||
       !primaryGpuKey ||
       !gpuPrimary ||
       gpuPrimary.key !== primaryGpuKey ||
+      gpuPrimary.sources.length === 0 ||
       effectiveOpacity <= 0
     ) {
       overlay.setProps({ layers: [] });
@@ -1748,21 +1894,29 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       customMath,
     });
 
-    const layer = createNightSightCogLayer({
-      id: `nightsight-gpu-${primaryGpuKey}`,
-      source: gpuPrimary.source,
-      composite: primaryBandSpec.composite,
-      shaderProps,
-      opacity: effectiveOpacity,
-      upsampling,
-      beforeId,
-      onViewportLoad: () => {
-        setGpuPrimaryReadyKey((prev) => (prev === primaryGpuKey ? prev : primaryGpuKey));
-      },
-    });
-    overlay.setProps({ layers: [layer] });
+    // Stack back-to-front so index 0 (newest/anchor pass) sits cleanly on top
+    const layers = [...gpuPrimary.sources].reverse().map((entry, revIdx) =>
+      createNightSightCogLayer({
+        id: `nightsight-gpu-${primaryGpuKey}-${entry.scene.id}-${revIdx}`,
+        source: entry.source,
+        composite: primaryBandSpec.composite,
+        shaderProps,
+        opacity: effectiveOpacity,
+        upsampling,
+        beforeId,
+        onViewportLoad:
+          revIdx === gpuPrimary.sources.length - 1
+            ? () => {
+                setGpuPrimaryTilesPending(false);
+                setGpuPrimaryReadyKey((prev) =>
+                  prev === primaryGpuKey ? prev : primaryGpuKey
+                );
+              }
+            : undefined,
+      })
+    );
+    overlay.setProps({ layers });
   }, [
-    activeScene,
     primaryGpuKey,
     gpuPrimary,
     primaryBandSpec.composite,
@@ -2093,6 +2247,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     if (involvesVector || !compareLoadedRef.current) {
       compareLoadedRef.current = false;
       lastCompareSceneIdRef.current = null;
+      compareDeckOverlayRef.current?.setProps({ layers: [] });
       let cancelled = false;
       const handleStyleLoad = () => {
         if (cancelled) return;
@@ -2148,28 +2303,43 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     applyCompareRaster,
   ]);
 
-  // Open deck.gl-raster MultiCOGSource for Compare RHS scene (single-scene compare)
+  // Open deck.gl-raster MultiCOGSource(s) for Compare RHS scene or multi-tile Daytime Mosaic
   useEffect(() => {
-    if (!compareScene || !compareGpuKey) {
+    if (!compareGpuKey || compareTargetScenes.length === 0) {
       setGpuCompare(null);
       setGpuCompareReadyKey(null);
+      setGpuCompareOpening(false);
+      setGpuCompareTilesPending(false);
       return;
     }
     let cancelled = false;
-    const promise = openSceneMultiCogSource(compareScene, compareBandSpec.bands);
-    if (!promise) {
-      setGpuCompare(null);
-      setGpuCompareReadyKey(null);
-      return;
-    }
-    void promise
-      .then((source) => {
-        if (!cancelled) {
-          setGpuCompare({ key: compareGpuKey, source });
+    setGpuCompareOpening(true);
+    setGpuCompareTilesPending(true);
+    const promises = compareTargetScenes.map(async (scene) => {
+      const p = openSceneMultiCogSource(scene, compareBandSpec.bands);
+      if (!p) return null;
+      const source = await p;
+      return { scene, source };
+    });
+    void Promise.all(promises)
+      .then((entries) => {
+        if (cancelled) return;
+        setGpuCompareOpening(false);
+        const valid = entries.filter(
+          (e): e is { scene: StacItem; source: MultiCOGSource } => Boolean(e)
+        );
+        if (valid.length > 0) {
+          setGpuCompare({ key: compareGpuKey, sources: valid });
+        } else {
+          setGpuCompare(null);
+          setGpuCompareReadyKey(null);
+          setGpuCompareTilesPending(false);
         }
       })
       .catch(() => {
         if (!cancelled) {
+          setGpuCompareOpening(false);
+          setGpuCompareTilesPending(false);
           setGpuCompare(null);
           setGpuCompareReadyKey(null);
         }
@@ -2177,9 +2347,9 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [compareScene, compareGpuKey, compareBandSpec.bands]);
+  }, [compareGpuKey, compareTargetScenes, compareBandSpec.bands]);
 
-  // Push 60 fps GPU MultiCOGLayer to Compare MapLibre MapboxOverlay
+  // Push 60 fps GPU MultiCOGLayer stack to Compare MapLibre MapboxOverlay
   useEffect(() => {
     const overlay = compareDeckOverlayRef.current;
     const cmap = compareMapRef.current;
@@ -2187,10 +2357,10 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
     if (
       !swipeEnabled ||
-      !compareScene ||
       !compareGpuKey ||
       !gpuCompare ||
       gpuCompare.key !== compareGpuKey ||
+      gpuCompare.sources.length === 0 ||
       opacity <= 0
     ) {
       overlay.setProps({ layers: [] });
@@ -2221,22 +2391,29 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       customMath,
     });
 
-    const layer = createNightSightCogLayer({
-      id: `nightsight-gpu-compare-${compareGpuKey}`,
-      source: gpuCompare.source,
-      composite: compareBandSpec.composite,
-      shaderProps,
-      opacity,
-      upsampling,
-      beforeId,
-      onViewportLoad: () => {
-        setGpuCompareReadyKey((prev) => (prev === compareGpuKey ? prev : compareGpuKey));
-      },
-    });
-    overlay.setProps({ layers: [layer] });
+    const layers = [...gpuCompare.sources].reverse().map((entry, revIdx) =>
+      createNightSightCogLayer({
+        id: `nightsight-gpu-compare-${compareGpuKey}-${entry.scene.id}-${revIdx}`,
+        source: entry.source,
+        composite: compareBandSpec.composite,
+        shaderProps,
+        opacity,
+        upsampling,
+        beforeId,
+        onViewportLoad:
+          revIdx === gpuCompare.sources.length - 1
+            ? () => {
+                setGpuCompareTilesPending(false);
+                setGpuCompareReadyKey((prev) =>
+                  prev === compareGpuKey ? prev : compareGpuKey
+                );
+              }
+            : undefined,
+      })
+    );
+    overlay.setProps({ layers });
   }, [
     swipeEnabled,
-    compareScene,
     compareGpuKey,
     gpuCompare,
     compareBandSpec.composite,
@@ -2350,9 +2527,14 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     if (juxtaposeMode === 'dual-night-spectral') {
       return `NIGHT — ${comparePresetMeta.shortLabel}`;
     }
+    const isCompareNight =
+      compareScene !== null &&
+      (compareScene.properties['view:sun_elevation'] ?? 0) < 0;
+    const periodPrefix = isCompareNight ? 'NIGHT' : 'DAY';
     if (findingDaytime) return 'DAY — Matching Nearest L8/9…';
-    if (compareLoading) return 'DAY — Streaming COGs…';
+    if (compareLoading) return `${periodPrefix} — Streaming COGs…`;
     if (
+      !isCompareNight &&
       compareCompositeInfo &&
       compareCompositeInfo.tiles.length > 1 &&
       compareRenderedTiles.length > 1
@@ -2371,7 +2553,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       return `DAY — ${compareRenderedTiles.length}-Tile Mosaic (${span})`;
     }
     return compareScene
-      ? `DAY — ${compareScene.properties.datetime.slice(0, 10)}`
+      ? `${periodPrefix} — ${compareScene.properties.datetime.slice(0, 10)}`
       : 'DAY — Nearest L8/9 Pass';
   })();
 
@@ -2384,9 +2566,9 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(lhsBar.progress)}
-        aria-busy={isSplitCompare ? isLoading : isLoading || rhsLoading}
+        aria-busy={isSplitCompare ? lhsLoading : lhsLoading || rhsLoading}
         style={{ width: isSplitCompare ? `${swipePct}%` : '100%' }}
-        className={`absolute top-0 left-0 h-[3px] z-50 bg-[#0a0d12]/70 pointer-events-none overflow-hidden transition-opacity duration-300 ${
+        className={`absolute top-0 left-0 h-[5px] z-50 pointer-events-none overflow-hidden transition-opacity duration-300 ${
           lhsBar.visible ? 'opacity-100' : 'opacity-0'
         }`}
       >
@@ -2404,7 +2586,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           aria-valuenow={Math.round(rhsBar.progress)}
           aria-busy={rhsLoading}
           style={{ left: `${swipePct}%`, width: `${100 - swipePct}%` }}
-          className={`absolute top-0 h-[3px] z-50 bg-[#0a0d12]/70 pointer-events-none overflow-hidden transition-opacity duration-300 ${
+          className={`absolute top-0 h-[5px] z-50 pointer-events-none overflow-hidden transition-opacity duration-300 ${
             rhsBar.visible ? 'opacity-100' : 'opacity-0'
           }`}
         >
@@ -2663,6 +2845,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             onClick={() => {
               setPlaceOpen((v) => !v);
               setLayersOpen(false);
+              setOpenToolGroup(null);
             }}
             aria-label="Go to Place"
             title="Go to Place"
@@ -2681,6 +2864,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             onClick={() => {
               setLayersOpen((v) => !v);
               setPlaceOpen(false);
+              setOpenToolGroup(null);
             }}
             aria-label="Layers"
             title="Map Layers, Basemap & WMS/WMTS"
@@ -2966,7 +3150,13 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                     <input
                       type="text"
                       value={wmsUrl}
-                      onChange={(e) => setWmsUrl(e.target.value)}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setWmsUrl(next);
+                        if (wmsType === 'wms' && XYZ_PLACEHOLDER_RE.test(next)) {
+                          setWmsType('wmts');
+                        }
+                      }}
                       placeholder={
                         wmsType === 'wms'
                           ? 'https://…/wms'
@@ -3063,6 +3253,24 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                           </span>
                         </label>
                         <div className="flex items-center gap-1.5 shrink-0">
+                          {ov.type === 'wms' && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateCustomOverlay?.(ov.id, {
+                                  enlargePoints: !ov.enlargePoints,
+                                })
+                              }
+                              title="Enlarge small WMS point markers (2× scale + crisp close-zoom overzoom)"
+                              className={`px-1.5 py-0.5 rounded-[2px] border text-[9.5px] font-mono transition-colors cursor-pointer ${
+                                ov.enlargePoints
+                                  ? 'bg-[#e59a24]/15 border-[#e59a24] text-[#e59a24]'
+                                  : 'bg-[#11161d] border-[#283240] text-[#8c9aad] hover:text-[#eef2f6]'
+                              }`}
+                            >
+                              2× Pts
+                            </button>
+                          )}
                           <span className="text-[9.5px] font-mono uppercase text-[#8c9aad]">
                             {ov.type}
                           </span>
@@ -3090,7 +3298,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                           }
                           className="flex-1 accent-[#e59a24] cursor-pointer disabled:opacity-40"
                         />
-                        <span className="text-[10px] font-mono text-[#9aa7b8] w-7 text-right">
+                        <span className="text-[10px] font-mono text-[#9aa7b8] w-9 shrink-0 whitespace-nowrap tabular-nums text-right">
                           {Math.round(ov.opacity * 100)}%
                         </span>
                       </div>
@@ -3136,80 +3344,303 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           )}
 
           <div className="flex flex-col gap-1.5">
-            <button
-              type="button"
-              onClick={() => (aoiBbox ? onClearAoi() : onToggleDrawAoi())}
-              title={
-                aoiBbox
-                  ? 'Clear AOI box'
-                  : drawingAoi
-                    ? 'Cancel AOI drawing'
-                    : 'Draw Area of Interest (AOI)'
-              }
-              aria-label="AOI Tool"
-              className={`group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
-                drawingAoi || aoiBbox
-                  ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
-                  : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
-              }`}
-            >
-              <Crop className="w-4 h-4" />
-              <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
-                {aoiBbox ? 'Clear Area of Interest' : drawingAoi ? 'Cancel AOI Drawing' : 'Draw Area of Interest (AOI)'}
-              </span>
-            </button>
+            {compactRail ? (
+              <>
+                {/* Compact Group 1: Draw & Measure (AOI, POI Pin, Measure) */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLayersOpen(false);
+                      setPlaceOpen(false);
+                      setOpenToolGroup((g) => (g === 'draw' ? null : 'draw'));
+                    }}
+                    title="Draw & Measure Tools"
+                    aria-label="Draw & Measure Tools"
+                    aria-expanded={openToolGroup === 'draw'}
+                    className={`group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
+                      openToolGroup === 'draw' ||
+                      drawingAoi ||
+                      aoiBbox ||
+                      pinMode ||
+                      measureMode ||
+                      measurePoints.length > 0
+                        ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
+                        : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
+                    }`}
+                  >
+                    {drawingAoi || aoiBbox ? (
+                      <Crop className="w-4 h-4" />
+                    ) : pinMode ? (
+                      <MapPin className="w-4 h-4" />
+                    ) : (
+                      <Ruler className="w-4 h-4" />
+                    )}
+                    <span className="absolute bottom-1 right-1 w-1 h-1 rounded-full bg-current opacity-65" />
+                  </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setMeasureMode(false);
-                setPinMode((v) => !v);
-              }}
-              disabled={!activeScene}
-              title={
-                pinMode
-                  ? 'Click map to drop thermal pin (click again to exit)'
-                  : 'Drop Temperature POI Pin on Map'
-              }
-              aria-label="POI Thermal Pin Tool"
-              className={`group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer disabled:opacity-35 ${
-                pinMode
-                  ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
-                  : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
-              }`}
-            >
-              <MapPin className="w-4 h-4" />
-              <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
-                {pinMode ? 'Exit Pin Mode' : 'Drop Temperature POI Pin'}
-              </span>
-            </button>
+                  {openToolGroup === 'draw' && (
+                    <div className="absolute right-[calc(100%+8px)] top-0 z-30 w-52 bg-[#11161d] border border-[#2b3646] rounded-[2px] shadow-2xl py-1 text-[12px]">
+                      <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#667589] border-b border-[#1c2430]">
+                        Draw &amp; Measure
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (aoiBbox) onClearAoi();
+                          else onToggleDrawAoi();
+                          setOpenToolGroup(null);
+                        }}
+                        aria-label="AOI Tool"
+                        className={`w-full px-2.5 py-2 flex items-center gap-2 text-left transition-colors cursor-pointer ${
+                          drawingAoi || aoiBbox
+                            ? 'bg-[#e59a24]/15 text-[#e59a24] font-medium'
+                            : 'text-[#d6dce6] hover:bg-[#1c2430]'
+                        }`}
+                      >
+                        <Crop className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {aoiBbox
+                            ? 'Clear Area of Interest'
+                            : drawingAoi
+                              ? 'Cancel AOI Drawing'
+                              : 'Draw Area of Interest (AOI)'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!activeScene}
+                        onClick={() => {
+                          setMeasureMode(false);
+                          setPinMode((v) => !v);
+                          setOpenToolGroup(null);
+                        }}
+                        aria-label="POI Thermal Pin Tool"
+                        className={`w-full px-2.5 py-2 flex items-center gap-2 text-left transition-colors cursor-pointer disabled:opacity-35 ${
+                          pinMode
+                            ? 'bg-[#e59a24]/15 text-[#e59a24] font-medium'
+                            : 'text-[#d6dce6] hover:bg-[#1c2430]'
+                        }`}
+                      >
+                        <MapPin className="w-3.5 h-3.5 shrink-0" />
+                        <span>{pinMode ? 'Exit POI Pin Mode' : 'Drop POI Pin'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPinMode(false);
+                          setMeasureMode((v) => {
+                            if (v) setMeasurePoints([]);
+                            return !v;
+                          });
+                          setOpenToolGroup(null);
+                        }}
+                        aria-label="Measure Tool"
+                        className={`w-full px-2.5 py-2 flex items-center gap-2 text-left transition-colors cursor-pointer ${
+                          measureMode || measurePoints.length > 0
+                            ? 'bg-[#e59a24]/15 text-[#e59a24] font-medium'
+                            : 'text-[#d6dce6] hover:bg-[#1c2430]'
+                        }`}
+                      >
+                        <Ruler className="w-3.5 h-3.5 shrink-0" />
+                        <span>{measureMode ? 'Exit Measure' : 'Measure Distance / Area'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setPinMode(false);
-                setMeasureMode((v) => {
-                  if (v) setMeasurePoints([]);
-                  return !v;
-                });
-              }}
-              title={
-                measureMode
-                  ? 'Exit Distance / Area Measure'
-                  : 'Measure Distance / Area'
-              }
-              aria-label="Measure Tool"
-              className={`group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
-                measureMode || measurePoints.length > 0
-                  ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
-                  : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
-              }`}
-            >
-              <Ruler className="w-4 h-4" />
-              <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
-                {measureMode ? 'Exit Measure Tool' : 'Measure Distance & Area'}
-              </span>
-            </button>
+                {/* Compact Group 2: Analysis & Temporal (Histogram, Time Series, Timelapse) */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLayersOpen(false);
+                      setPlaceOpen(false);
+                      setOpenToolGroup((g) => (g === 'analysis' ? null : 'analysis'));
+                    }}
+                    title="Analysis & Temporal Tools"
+                    aria-label="Analysis & Temporal Tools"
+                    aria-expanded={openToolGroup === 'analysis'}
+                    className={`group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
+                      openToolGroup === 'analysis' || histogramOpen
+                        ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
+                        : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
+                    }`}
+                  >
+                    <BarChart2 className="w-4 h-4" />
+                    <span className="absolute bottom-1 right-1 w-1 h-1 rounded-full bg-current opacity-65" />
+                  </button>
+
+                  {openToolGroup === 'analysis' && (
+                    <div className="absolute right-[calc(100%+8px)] top-0 z-30 w-52 bg-[#11161d] border border-[#2b3646] rounded-[2px] shadow-2xl py-1 text-[12px]">
+                      <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#667589] border-b border-[#1c2430]">
+                        Analysis &amp; Temporal
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onToggleHistogram();
+                          setOpenToolGroup(null);
+                        }}
+                        aria-label="Histogram Tool"
+                        className={`w-full px-2.5 py-2 flex items-center gap-2 text-left transition-colors cursor-pointer ${
+                          histogramOpen
+                            ? 'bg-[#e59a24]/15 text-[#e59a24] font-medium'
+                            : 'text-[#d6dce6] hover:bg-[#1c2430]'
+                        }`}
+                      >
+                        <BarChart2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>Distribution Histogram</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenToolGroup(null);
+                          onOpenTimeSeries?.();
+                        }}
+                        aria-label="Time Series Tool"
+                        className="w-full px-2.5 py-2 flex items-center gap-2 text-left text-[#d6dce6] hover:bg-[#1c2430] transition-colors cursor-pointer"
+                      >
+                        <TrendingUp className="w-3.5 h-3.5 shrink-0 text-[#e59a24]" />
+                        <span>Statistical Time Series</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenToolGroup(null);
+                          onOpenTimelapse?.();
+                        }}
+                        aria-label="Timelapse Tool"
+                        className="w-full px-2.5 py-2 flex items-center gap-2 text-left text-[#d6dce6] hover:bg-[#1c2430] transition-colors cursor-pointer"
+                      >
+                        <Film className="w-3.5 h-3.5 shrink-0 text-[#e59a24]" />
+                        <span>Animated Timelapse</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="h-px bg-[#252f3d] mx-1 my-0.5" />
+              </>
+            ) : (
+              <>
+                {/* Expanded Group 1: Draw & Measure (AOI, POI Pin, Measure) */}
+                <button
+                  type="button"
+                  onClick={() => (aoiBbox ? onClearAoi() : onToggleDrawAoi())}
+                  title={
+                    aoiBbox
+                      ? 'Clear AOI box'
+                      : drawingAoi
+                        ? 'Cancel AOI drawing'
+                        : 'Draw Area of Interest (AOI)'
+                  }
+                  aria-label="AOI Tool"
+                  className={`group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
+                    drawingAoi || aoiBbox
+                      ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
+                      : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
+                  }`}
+                >
+                  <Crop className="w-4 h-4" />
+                  <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+                    {aoiBbox ? 'Clear Area of Interest' : drawingAoi ? 'Cancel AOI Drawing' : 'Draw Area of Interest (AOI)'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!activeScene}
+                  onClick={() => {
+                    setMeasureMode(false);
+                    setPinMode((v) => !v);
+                  }}
+                  title={pinMode ? 'Exit POI Pin Mode' : 'Drop POI Thermal Pin'}
+                  aria-label="POI Thermal Pin Tool"
+                  className={`group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer disabled:opacity-35 ${
+                    pinMode
+                      ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
+                      : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
+                  }`}
+                >
+                  <MapPin className="w-4 h-4" />
+                  <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+                    {pinMode ? 'Exit POI Pin Mode' : 'Drop POI Pin'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPinMode(false);
+                    setMeasureMode((v) => {
+                      if (v) setMeasurePoints([]);
+                      return !v;
+                    });
+                  }}
+                  title={measureMode ? 'Exit Measure Tool' : 'Measure Distance / Area'}
+                  aria-label="Measure Tool"
+                  className={`group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
+                    measureMode || measurePoints.length > 0
+                      ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
+                      : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
+                  }`}
+                >
+                  <Ruler className="w-4 h-4" />
+                  <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+                    {measureMode ? 'Exit Measure' : 'Measure Distance / Area'}
+                  </span>
+                </button>
+
+                <div className="h-px bg-[#252f3d] mx-1 my-0.5" />
+
+                {/* Expanded Group 2: Analysis & Temporal (Histogram, Time Series, Timelapse) */}
+                <button
+                  type="button"
+                  onClick={onToggleHistogram}
+                  title="Distribution Histogram"
+                  aria-label="Histogram Tool"
+                  className={`group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
+                    histogramOpen
+                      ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
+                      : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
+                  }`}
+                >
+                  <BarChart2 className="w-4 h-4" />
+                  <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+                    Distribution Histogram
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenTimeSeries?.()}
+                  title="Statistical Time Series"
+                  aria-label="Time Series Tool"
+                  className="group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] bg-[#11161d] border border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6] shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer"
+                >
+                  <TrendingUp className="w-4 h-4 text-[#e59a24]" />
+                  <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+                    Statistical Time Series
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenTimelapse?.()}
+                  title="Animated Timelapse"
+                  aria-label="Timelapse Tool"
+                  className="group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] bg-[#11161d] border border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6] shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer"
+                >
+                  <Film className="w-4 h-4 text-[#e59a24]" />
+                  <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+                    Animated Timelapse
+                  </span>
+                </button>
+
+                <div className="h-px bg-[#252f3d] mx-1 my-0.5" />
+              </>
+            )}
 
             <button
               type="button"
@@ -3252,36 +3683,6 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
             <button
               type="button"
-              onClick={onToggleHistogram}
-              title="Toggle Distribution Histogram"
-              aria-label="Histogram Tool"
-              className={`group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
-                histogramOpen
-                  ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
-                  : 'bg-[#11161d] border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6]'
-              }`}
-            >
-              <BarChart2 className="w-4 h-4" />
-              <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
-                Distribution Histogram
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenTimeSeries}
-              title="Statistical Time Series (AOI / POI / Map Centre)"
-              aria-label="Time Series Tool"
-              className="group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] bg-[#11161d] border border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6] shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer"
-            >
-              <TrendingUp className="w-4 h-4" />
-              <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
-                Statistical Time Series
-              </span>
-            </button>
-
-            <button
-              type="button"
               onClick={onOpenExport}
               disabled={!rendered}
               title="Download / Export Imagery & Script"
@@ -3291,27 +3692,6 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               <Download className="w-4 h-4" />
               <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
                 Download / Export
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleHdMode}
-              title={
-                hdMode
-                  ? 'HD Mode Active (higher COG overview resolution)'
-                  : 'Standard Fast Streaming (click for HD resolution)'
-              }
-              aria-label="Toggle HD Resolution"
-              className={`group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border text-[11px] font-mono font-semibold shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${
-                hdMode
-                  ? 'bg-[#e59a24] border-[#e59a24] text-[#0a0d12]'
-                  : 'bg-[#11161d] border-[#283240] text-[#9aa7b8] hover:bg-[#1f2937] hover:text-[#eef2f6]'
-              }`}
-            >
-              HD
-              <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] font-sans text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
-                {hdMode ? 'HD Resolution Active' : 'Switch to HD Resolution'}
               </span>
             </button>
           </div>
