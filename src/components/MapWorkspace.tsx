@@ -16,9 +16,11 @@ const Eye = UI_ICONS.visibility;
 const BarChart2 = UI_ICONS.histogram;
 const TrendingUp = UI_ICONS.timeSeries;
 const Film = UI_ICONS.timelapse;
+const CalendarPlus = UI_ICONS.requestAcq;
 const Download = UI_ICONS.download;
 const Info = UI_ICONS.info;
 import type {
+  BandKey,
   ColormapName,
   CompareMode,
   CompareRenderedTile,
@@ -50,6 +52,7 @@ import {
   getPresetBandComposite,
   openSceneMultiCogSource,
 } from '../services/deckRasterPipeline';
+import { useProxyState } from '../services/proxyHealth';
 import { HistogramChart } from './HistogramChart';
 
 interface MapWorkspaceProps {
@@ -107,6 +110,7 @@ interface MapWorkspaceProps {
   onToggleHistogram: () => void;
   onOpenTimeSeries?: () => void;
   onOpenTimelapse?: () => void;
+  onOpenRequestAcquisition?: () => void;
   thresholdEnabled: boolean;
   thresholdTempC: number;
   onOpenExport: () => void;
@@ -137,6 +141,57 @@ interface MapWorkspaceProps {
   onAddCustomOverlay?: (overlay: CustomOverlayLayer) => void;
   onUpdateCustomOverlay?: (id: string, patch: Partial<CustomOverlayLayer>) => void;
   onRemoveCustomOverlay?: (id: string) => void;
+}
+
+type GpuSourceEntry = { scene: StacItem; source: MultiCOGSource };
+
+/**
+ * Open deck.gl-raster sources for each scene independently. `onProgress` fires
+ * with the sources opened so far (in scene order) as each one resolves, so one
+ * slow or failing mosaic tile never blocks or discards the others. `onDone`
+ * reports whether every scene opened. Returns a cancel function.
+ */
+function openGpuSourcesProgressively(
+  scenes: StacItem[],
+  bands: BandKey[],
+  onProgress: (sources: GpuSourceEntry[]) => void,
+  onDone: (result: { opened: number; failed: number }) => void
+): () => void {
+  let cancelled = false;
+  const slots: Array<GpuSourceEntry | null> = scenes.map(() => null);
+  let settled = 0;
+  let failed = 0;
+  const settle = () => {
+    settled += 1;
+    if (settled === scenes.length && !cancelled) {
+      onDone({ opened: slots.filter(Boolean).length, failed });
+    }
+  };
+  scenes.forEach((scene, idx) => {
+    const p = openSceneMultiCogSource(scene, bands);
+    if (!p) {
+      failed += 1;
+      settle();
+      return;
+    }
+    p.then(
+      (source) => {
+        if (cancelled) return;
+        slots[idx] = { scene, source };
+        onProgress(slots.filter((e): e is GpuSourceEntry => Boolean(e)));
+        settle();
+      },
+      (err) => {
+        if (cancelled) return;
+        console.warn(`[NightSight] GPU source failed for ${scene.id}:`, err);
+        failed += 1;
+        settle();
+      }
+    );
+  });
+  return () => {
+    cancelled = true;
+  };
 }
 
 function haversineKm(a: [number, number], b: [number, number]): number {
@@ -667,6 +722,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   onToggleHistogram,
   onOpenTimeSeries,
   onOpenTimelapse,
+  onOpenRequestAcquisition,
   thresholdEnabled,
   thresholdTempC,
   onOpenExport,
@@ -720,10 +776,11 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   const [openToolGroup, setOpenToolGroup] = useState<'draw' | 'analysis' | null>(null);
   const [compactRail, setCompactRail] = useState(() =>
     typeof window !== 'undefined'
-      ? window.innerWidth < 640 || window.innerHeight < 590
+      ? window.innerWidth < 640 || window.innerHeight < 630
       : false
   );
   const [peekingBasemap, setPeekingBasemap] = useState(false);
+  const [hudCopied, setHudCopied] = useState(false);
   const [measureMode, setMeasureMode] = useState(false);
   const [measurePoints, setMeasurePoints] = useState<[number, number][]>([]);
   const [hoverCoords, setHoverCoords] = useState<{
@@ -833,6 +890,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     sources: Array<{ scene: StacItem; source: MultiCOGSource }>;
   } | null>(null);
   const [gpuPrimaryReadyKey, setGpuPrimaryReadyKey] = useState<string | null>(null);
+  // Set once every scene's GPU source opened; only then may the CPU fallback hide.
+  const [gpuPrimaryCompleteKey, setGpuPrimaryCompleteKey] = useState<string | null>(null);
   const [primaryStyleEpoch, setPrimaryStyleEpoch] = useState(0);
 
   const [gpuCompare, setGpuCompare] = useState<{
@@ -840,6 +899,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     sources: Array<{ scene: StacItem; source: MultiCOGSource }>;
   } | null>(null);
   const [gpuCompareReadyKey, setGpuCompareReadyKey] = useState<string | null>(null);
+  const [gpuCompareCompleteKey, setGpuCompareCompleteKey] = useState<string | null>(null);
   const [compareStyleEpoch, setCompareStyleEpoch] = useState(0);
 
   const primaryBandSpec = useMemo(
@@ -859,11 +919,14 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     primaryTargetScenes.length > 0
       ? `${primaryTargetScenes.map((s) => s.id).join('+')}:${primaryBandSpec.bands.join(',')}`
       : null;
+  const proxyState = useProxyState();
   const gpuPrimaryActive = Boolean(
+    proxyState !== 'unreachable' &&
     primaryGpuKey &&
       gpuPrimary?.key === primaryGpuKey &&
       gpuPrimary.sources.length > 0 &&
-      gpuPrimaryReadyKey === primaryGpuKey
+      gpuPrimaryReadyKey === primaryGpuKey &&
+      gpuPrimaryCompleteKey === primaryGpuKey
   );
 
   const compareBandSpec = useMemo(
@@ -882,10 +945,12 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       ? `${compareTargetScenes.map((s) => s.id).join('+')}:${compareBandSpec.bands.join(',')}`
       : null;
   const gpuCompareActive = Boolean(
+    proxyState !== 'unreachable' &&
     compareGpuKey &&
       gpuCompare?.key === compareGpuKey &&
       gpuCompare.sources.length > 0 &&
-      gpuCompareReadyKey === compareGpuKey
+      gpuCompareReadyKey === compareGpuKey &&
+      gpuCompareCompleteKey === compareGpuKey
   );
 
   const effectiveOpacity = !showImageryLayer || peekingBasemap ? 0 : opacity;
@@ -1007,12 +1072,26 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   // Collapse RHS tool groups into 2 flyouts on narrow (mobile) or short viewports; expand all when space permits
   useEffect(() => {
     const onResize = () => {
-      const compact = window.innerWidth < 640 || window.innerHeight < 590;
+      const compact = window.innerWidth < 640 || window.innerHeight < 630;
       setCompactRail(compact);
       if (!compact) setOpenToolGroup(null);
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Escape exits active map drawing/pin/measure modes and closes popovers
+  useEffect(() => {
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setPinMode(false);
+      setMeasureMode(false);
+      setLayersOpen(false);
+      setOpenToolGroup(null);
+      setPlaceOpen(false);
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
   }, []);
 
   // Spacebar Hold-to-Peek Basemap shortcut
@@ -1817,45 +1896,29 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     if (!primaryGpuKey || primaryTargetScenes.length === 0) {
       setGpuPrimary(null);
       setGpuPrimaryReadyKey(null);
+      setGpuPrimaryCompleteKey(null);
       setGpuPrimaryOpening(false);
       setGpuPrimaryTilesPending(false);
       return;
     }
-    let cancelled = false;
     setGpuPrimaryOpening(true);
     setGpuPrimaryTilesPending(true);
-    const promises = primaryTargetScenes.map(async (scene) => {
-      const p = openSceneMultiCogSource(scene, primaryBandSpec.bands);
-      if (!p) return null;
-      const source = await p;
-      return { scene, source };
-    });
-    void Promise.all(promises)
-      .then((entries) => {
-        if (cancelled) return;
+    setGpuPrimaryCompleteKey(null);
+    return openGpuSourcesProgressively(
+      primaryTargetScenes,
+      primaryBandSpec.bands,
+      (sources) => setGpuPrimary({ key: primaryGpuKey, sources }),
+      ({ opened, failed }) => {
         setGpuPrimaryOpening(false);
-        const valid = entries.filter(
-          (e): e is { scene: StacItem; source: MultiCOGSource } => Boolean(e)
-        );
-        if (valid.length > 0) {
-          setGpuPrimary({ key: primaryGpuKey, sources: valid });
-        } else {
+        if (opened === 0) {
           setGpuPrimary(null);
           setGpuPrimaryReadyKey(null);
           setGpuPrimaryTilesPending(false);
+        } else if (failed === 0) {
+          setGpuPrimaryCompleteKey(primaryGpuKey);
         }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setGpuPrimaryOpening(false);
-          setGpuPrimaryTilesPending(false);
-          setGpuPrimary(null);
-          setGpuPrimaryReadyKey(null);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
+      }
+    );
   }, [primaryGpuKey, primaryTargetScenes, primaryBandSpec.bands]);
 
   // Push 60 fps GPU MultiCOGLayer stack (single scene or Timespan mosaic) to Primary MapLibre MapboxOverlay
@@ -1897,7 +1960,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     // Stack back-to-front so index 0 (newest/anchor pass) sits cleanly on top
     const layers = [...gpuPrimary.sources].reverse().map((entry, revIdx) =>
       createNightSightCogLayer({
-        id: `nightsight-gpu-${primaryGpuKey}-${entry.scene.id}-${revIdx}`,
+        id: `nightsight-gpu-${primaryGpuKey}-${entry.scene.id}`,
         source: entry.source,
         composite: primaryBandSpec.composite,
         shaderProps,
@@ -2308,45 +2371,29 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     if (!compareGpuKey || compareTargetScenes.length === 0) {
       setGpuCompare(null);
       setGpuCompareReadyKey(null);
+      setGpuCompareCompleteKey(null);
       setGpuCompareOpening(false);
       setGpuCompareTilesPending(false);
       return;
     }
-    let cancelled = false;
     setGpuCompareOpening(true);
     setGpuCompareTilesPending(true);
-    const promises = compareTargetScenes.map(async (scene) => {
-      const p = openSceneMultiCogSource(scene, compareBandSpec.bands);
-      if (!p) return null;
-      const source = await p;
-      return { scene, source };
-    });
-    void Promise.all(promises)
-      .then((entries) => {
-        if (cancelled) return;
+    setGpuCompareCompleteKey(null);
+    return openGpuSourcesProgressively(
+      compareTargetScenes,
+      compareBandSpec.bands,
+      (sources) => setGpuCompare({ key: compareGpuKey, sources }),
+      ({ opened, failed }) => {
         setGpuCompareOpening(false);
-        const valid = entries.filter(
-          (e): e is { scene: StacItem; source: MultiCOGSource } => Boolean(e)
-        );
-        if (valid.length > 0) {
-          setGpuCompare({ key: compareGpuKey, sources: valid });
-        } else {
+        if (opened === 0) {
           setGpuCompare(null);
           setGpuCompareReadyKey(null);
           setGpuCompareTilesPending(false);
+        } else if (failed === 0) {
+          setGpuCompareCompleteKey(compareGpuKey);
         }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setGpuCompareOpening(false);
-          setGpuCompareTilesPending(false);
-          setGpuCompare(null);
-          setGpuCompareReadyKey(null);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
+      }
+    );
   }, [compareGpuKey, compareTargetScenes, compareBandSpec.bands]);
 
   // Push 60 fps GPU MultiCOGLayer stack to Compare MapLibre MapboxOverlay
@@ -2393,7 +2440,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
     const layers = [...gpuCompare.sources].reverse().map((entry, revIdx) =>
       createNightSightCogLayer({
-        id: `nightsight-gpu-compare-${compareGpuKey}-${entry.scene.id}-${revIdx}`,
+        id: `nightsight-gpu-compare-${compareGpuKey}-${entry.scene.id}`,
         source: entry.source,
         composite: compareBandSpec.composite,
         shaderProps,
@@ -3113,6 +3160,72 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                   onSubmit={handleAddWmsSubmit}
                   className="space-y-2 p-2.5 bg-[#0c1016] border border-[#252f3d] rounded-[2px]"
                 >
+                  {/* 1-Click Overlay Presets */}
+                  <div className="space-y-1">
+                    <div className="text-[9.5px] font-semibold uppercase tracking-wider text-[#667589]">
+                      Quick Presets
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onAddCustomOverlay?.({
+                            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                            name: 'Google Terrain',
+                            type: 'wmts',
+                            url: 'https://mt0.google.com/vt/lyrs=p&hl=en&x={x}&y={y}&z={z}',
+                            visible: true,
+                            opacity: 0.75,
+                          });
+                          setWmsOpen(false);
+                          setWmsError(null);
+                        }}
+                        title="Add Google Maps Terrain XYZ overlay (1-click)"
+                        className="px-1.5 py-0.5 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] border border-[#283240] hover:border-[#e59a24] text-[10px] text-[#d6dce6] cursor-pointer"
+                      >
+                        + Google Terrain
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onAddCustomOverlay?.({
+                            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                            name: 'Google Hybrid',
+                            type: 'wmts',
+                            url: 'https://mt0.google.com/vt/lyrs=y&hl=en&x={x}&y={y}&z={z}',
+                            visible: true,
+                            opacity: 0.75,
+                          });
+                          setWmsOpen(false);
+                          setWmsError(null);
+                        }}
+                        title="Add Google Maps Hybrid Satellite + Labels XYZ overlay (1-click)"
+                        className="px-1.5 py-0.5 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] border border-[#283240] hover:border-[#e59a24] text-[10px] text-[#d6dce6] cursor-pointer"
+                      >
+                        + Google Hybrid
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWmsType('wms');
+                          setWmsName('NASA FIRMS VIIRS 24h');
+                          setWmsUrl(
+                            'https://firms.modaps.eosdis.nasa.gov/mapserver/wms/fires/<MAP_KEY>/'
+                          );
+                          setWmsLayers('fires_viirs_snpp_24');
+                          setWmsVersion('1.3.0');
+                          setWmsError(
+                            'Replace <MAP_KEY> with your free NASA FIRMS MAP_KEY, then click Add Overlay.'
+                          );
+                        }}
+                        title="Pre-fill NASA FIRMS VIIRS 24h Active Fire WMS (requires free MAP_KEY)"
+                        className="px-1.5 py-0.5 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] border border-[#283240] hover:border-[#e59a24] text-[10px] text-[#e59a24] cursor-pointer"
+                      >
+                        + NASA FIRMS 24h
+                      </button>
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-2 border border-[#252f3d] bg-[#11161d] text-[11px] font-medium">
                     <button
                       type="button"
@@ -3377,6 +3490,11 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                       <Ruler className="w-4 h-4" />
                     )}
                     <span className="absolute bottom-1 right-1 w-1 h-1 rounded-full bg-current opacity-65" />
+                    {openToolGroup !== 'draw' && (
+                      <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+                        Draw &amp; Measure (AOI, POI, Measure)
+                      </span>
+                    )}
                   </button>
 
                   {openToolGroup === 'draw' && (
@@ -3469,6 +3587,11 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                   >
                     <BarChart2 className="w-4 h-4" />
                     <span className="absolute bottom-1 right-1 w-1 h-1 rounded-full bg-current opacity-65" />
+                    {openToolGroup !== 'analysis' && (
+                      <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+                        Analysis &amp; Temporal (Histogram, Time Series, Timelapse, DAR)
+                      </span>
+                    )}
                   </button>
 
                   {openToolGroup === 'analysis' && (
@@ -3516,11 +3639,21 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                         <Film className="w-3.5 h-3.5 shrink-0 text-[#e59a24]" />
                         <span>Animated Timelapse</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenToolGroup(null);
+                          onOpenRequestAcquisition?.();
+                        }}
+                        aria-label="Request Acquisition Tool"
+                        className="w-full px-2.5 py-2 flex items-center gap-2 text-left text-[#d6dce6] hover:bg-[#1c2430] transition-colors cursor-pointer border-t border-[#1c2430]"
+                      >
+                        <CalendarPlus className="w-3.5 h-3.5 shrink-0 text-[#e59a24]" />
+                        <span>USGS Acquisition Request</span>
+                      </button>
                     </div>
                   )}
                 </div>
-
-                <div className="h-px bg-[#252f3d] mx-1 my-0.5" />
               </>
             ) : (
               <>
@@ -3592,9 +3725,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                   </span>
                 </button>
 
-                <div className="h-px bg-[#252f3d] mx-1 my-0.5" />
-
-                {/* Expanded Group 2: Analysis & Temporal (Histogram, Time Series, Timelapse) */}
+                {/* Expanded Group 2: Analysis & Temporal (Histogram, Time Series, Timelapse, Acquisition Request) */}
                 <button
                   type="button"
                   onClick={onToggleHistogram}
@@ -3638,7 +3769,18 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                   </span>
                 </button>
 
-                <div className="h-px bg-[#252f3d] mx-1 my-0.5" />
+                <button
+                  type="button"
+                  onClick={() => onOpenRequestAcquisition?.()}
+                  title="USGS Data Acquisition Request (Nighttime)"
+                  aria-label="Request Acquisition Tool"
+                  className="group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] bg-[#11161d] border border-[#283240] text-[#d6dce6] hover:bg-[#1f2937] hover:text-[#eef2f6] shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer"
+                >
+                  <CalendarPlus className="w-4 h-4 text-[#e59a24]" />
+                  <span className="hidden sm:block pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute right-[calc(100%+8px)] top-1/2 -translate-y-1/2 z-30 whitespace-nowrap bg-[#0c1016] border border-[#2b3646] text-[#eef2f6] text-[11px] font-medium px-2 py-1 rounded-[2px] shadow-lg">
+                    USGS Acquisition Request
+                  </span>
+                </button>
               </>
             )}
 
@@ -3715,6 +3857,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           type="button"
           onClick={triggerSearchHere}
           disabled={searching}
+          title="Search USGS STAC for nighttime Landsat 8 & 9 scenes in the current map view"
           className={`h-[36px] px-2.5 sm:px-3 rounded-[2px] bg-[#11161d] hover:bg-[#18202b] border text-[12px] font-medium text-[#eef2f6] shadow-[0_1px_4px_rgba(0,0,0,0.45)] flex items-center gap-1.5 sm:gap-2 transition-colors cursor-pointer disabled:opacity-60 ${
             mapMovedFromScene
               ? 'border-[#e59a24]'
@@ -3809,21 +3952,62 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               <span>DN {cursorReadout.rawDn}</span>
             </div>
           </div>
-        ) : hoverCoords ? (
-          <div className="hidden sm:flex pointer-events-none bg-[#11161d]/90 border border-[#283240] rounded-[2px] px-2.5 py-1 shadow-[0_1px_4px_rgba(0,0,0,0.45)] w-[252px] items-center justify-between font-mono text-[10.5px] text-[#9aa7b8]">
-            <span>
-              {hoverCoords.lat.toFixed(4)}°, {hoverCoords.lng.toFixed(4)}°
-            </span>
-            <span className="text-[#667589]">Z{hoverCoords.zoom.toFixed(1)}</span>
-          </div>
-        ) : null}
+        ) : (() => {
+          const coordLat = hoverCoords?.lat ?? mapRef.current?.getCenter().lat;
+          const coordLng = hoverCoords?.lng ?? mapRef.current?.getCenter().lng;
+          const coordZoom = hoverCoords?.zoom ?? mapRef.current?.getZoom();
+          if (coordLat === undefined || coordLng === undefined || coordZoom === undefined) {
+            return null;
+          }
+          const wrsLabel =
+            activeScene?.properties['landsat:wrs_path'] &&
+            activeScene?.properties['landsat:wrs_row']
+              ? `${activeScene.properties['landsat:wrs_path']}/${activeScene.properties['landsat:wrs_row']}`
+              : null;
+          const copyText = wrsLabel
+            ? `${coordLat.toFixed(4)}, ${coordLng.toFixed(4)} (WRS-2 ${wrsLabel})`
+            : `${coordLat.toFixed(4)}, ${coordLng.toFixed(4)}`;
+          return (
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard.writeText(copyText).then(() => {
+                  setHudCopied(true);
+                  window.setTimeout(() => setHudCopied(false), 1400);
+                });
+              }}
+              title={`Click to copy: ${copyText}`}
+              className="hidden sm:flex pointer-events-auto bg-[#11161d]/90 hover:bg-[#18202b] border border-[#283240] hover:border-[#e59a24] rounded-[2px] px-2.5 py-1 shadow-[0_1px_4px_rgba(0,0,0,0.45)] w-[252px] items-center justify-between gap-1.5 font-mono text-[10.5px] text-[#9aa7b8] transition-colors cursor-pointer"
+            >
+              {hudCopied ? (
+                <span className="text-[#e59a24] font-semibold">Copied coordinates &amp; WRS</span>
+              ) : (
+                <>
+                  <span className="truncate">
+                    {coordLat.toFixed(3)}°, {coordLng.toFixed(3)}°
+                  </span>
+                  <span className="text-[#667589] shrink-0 whitespace-nowrap">
+                    {wrsLabel ? `WRS ${wrsLabel} ` : ''}Z{coordZoom.toFixed(1)}
+                  </span>
+                </>
+              )}
+            </button>
+          );
+        })()}
 
         {rendered &&
           (presetMeta.isSingleBand || preset === 'swir-thermal-fusion' || preset === 'custom-math') && (
             <div className="pointer-events-auto bg-[#11161d]/95 border border-[#283240] rounded-[2px] px-2.5 py-1.5 shadow-[0_1px_4px_rgba(0,0,0,0.45)] w-[180px] sm:w-[252px]">
               <div className="flex items-center justify-between gap-2 text-[10.5px] text-[#d6dce6] mb-1">
                 <span className="font-medium truncate">{presetMeta.shortLabel}</span>
-                <span className="font-mono text-[9.5px] text-[#8c9aad] shrink-0">
+                <span
+                  title={
+                    calibration.loadedFromMtl
+                      ? 'MTL: Calibrated using scene-specific MTL.json Planck thermal (K1/K2) & radiance constants'
+                      : 'L1: Using standard USGS Landsat Collection 2 Level-1 calibration constants'
+                  }
+                  className="font-mono text-[9.5px] text-[#8c9aad] shrink-0 cursor-help"
+                >
                   {calibration.loadedFromMtl ? 'MTL' : 'L1'}
                 </span>
               </div>

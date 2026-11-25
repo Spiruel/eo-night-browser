@@ -537,6 +537,7 @@ export const TimelapseModal: React.FC<TimelapseModalProps> = ({
               type="button"
               onClick={() => void buildTimelapse(metric, span)}
               disabled={loading}
+              title="Rebuild timelapse frames"
               aria-label="Refresh timelapse"
               className="p-1.5 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] disabled:opacity-40 border border-[#2b3646] text-[#d6dce6] cursor-pointer"
             >
@@ -545,6 +546,7 @@ export const TimelapseModal: React.FC<TimelapseModalProps> = ({
             <button
               type="button"
               onClick={onClose}
+              title="Close (Esc)"
               aria-label="Close timelapse"
               className="p-1.5 rounded-[2px] text-[#8c9aad] hover:text-[#eef2f6] hover:bg-[#1f2937] cursor-pointer"
             >
@@ -636,6 +638,7 @@ export const TimelapseModal: React.FC<TimelapseModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setPlaying((p) => !p)}
+                  title={playing ? 'Pause playback' : 'Play timelapse'}
                   aria-label={playing ? 'Pause timelapse' : 'Play timelapse'}
                   className="p-1.5 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] border border-[#283240] text-[#e59a24] cursor-pointer"
                 >
@@ -647,6 +650,7 @@ export const TimelapseModal: React.FC<TimelapseModalProps> = ({
                     setPlaying(false);
                     setFrameIdx((i) => (i - 1 + frames.length) % frames.length);
                   }}
+                  title="Previous frame"
                   aria-label="Previous frame"
                   className="p-1.5 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] border border-[#283240] text-[#d6dce6] cursor-pointer"
                 >
@@ -669,6 +673,7 @@ export const TimelapseModal: React.FC<TimelapseModalProps> = ({
                     setPlaying(false);
                     setFrameIdx((i) => (i + 1) % frames.length);
                   }}
+                  title="Next frame"
                   aria-label="Next frame"
                   className="p-1.5 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] border border-[#283240] text-[#d6dce6] cursor-pointer"
                 >

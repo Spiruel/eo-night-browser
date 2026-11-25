@@ -21,7 +21,7 @@ import type {
   UpsamplingMode,
   VisualizationPresetId,
 } from '../types/landsat';
-import { API_BASE, USE_LIVE_API } from './stacService';
+import { API_BASE, USE_LIVE_API, isProxyUnreachable } from './proxyHealth';
 import { parseHexColor } from '../utils/colormaps';
 import { aoiBboxToPixelBounds, getSceneGeoExtent } from '../utils/projection';
 
@@ -101,7 +101,8 @@ export function getBandCogProxyUrl(
   item: StacItem,
   bandKey: BandKey
 ): string | null {
-  if (!USE_LIVE_API) return null;
+  // GPU tiles stream through the proxy; if it's blocked, keep the CPU overview layer visible.
+  if (!USE_LIVE_API || isProxyUnreachable()) return null;
   const s3Url = getS3AssetHref(item, bandKey);
   if (!s3Url) return null;
   return `${API_BASE}/api/s3-asset?s3Url=${encodeURIComponent(s3Url)}`;

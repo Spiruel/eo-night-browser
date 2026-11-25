@@ -52,11 +52,19 @@ import {
 } from './services/rasterProcessor';
 import { Sidebar } from './components/Sidebar';
 import { MapWorkspace } from './components/MapWorkspace';
+import { MapNotice } from './components/MapNotice';
+import {
+  isProxyUnreachable,
+  preserveDebugParam,
+  PROXY_HOST,
+} from './services/proxyHealth';
 import { ExportModal } from './components/ExportModal';
 import { TutorialModal } from './components/TutorialModal';
 import { FeedbackModal } from './components/FeedbackModal';
 import { TimeSeriesModal } from './components/TimeSeriesModal';
 import { TimelapseModal } from './components/TimelapseModal';
+import { AcquisitionRequestModal } from './components/AcquisitionRequestModal';
+import { ShortcutsModal } from './components/ShortcutsModal';
 
 const DEFAULT_SEARCH_FILTERS: SearchFilters = {
   orbitMode: 'night-only',
@@ -341,6 +349,8 @@ export const App: React.FC = () => {
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [timeSeriesOpen, setTimeSeriesOpen] = useState(false);
   const [timelapseOpen, setTimelapseOpen] = useState(false);
+  const [requestAcqOpen, setRequestAcqOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [timeSeriesPinId, setTimeSeriesPinId] = useState<string | null>(null);
   const [findingLatestDate, setFindingLatestDate] = useState(false);
   const [gpuPrimaryActive, setGpuPrimaryActive] = useState(false);
@@ -1034,7 +1044,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!urlSyncUnlocked) return;
     const timer = window.setTimeout(() => {
-      const params = buildShareUrlParams();
+      const params = preserveDebugParam(buildShareUrlParams());
       const nextUrl = `${window.location.pathname}?${params.toString()}`;
       if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
         window.history.replaceState(null, '', nextUrl);
@@ -1490,7 +1500,11 @@ export const App: React.FC = () => {
 
         const primary = await resolveSceneById(hl.sceneId);
         if (!primary) {
-          setSearchError(`Scene ${hl.sceneId} not found in USGS STAC.`);
+          const msg = isProxyUnreachable()
+            ? `Couldn't load "${hl.title}": the NightSight data proxy (${PROXY_HOST}) is unreachable from your browser and this scene isn't in the offline cache.`
+            : `Couldn't load "${hl.title}": scene ${hl.sceneId} wasn't returned by USGS STAC. Please try again shortly.`;
+          setSearchError(msg);
+          setRenderError(msg);
           setLoadingStatus(null);
           return;
         }
@@ -1579,7 +1593,16 @@ export const App: React.FC = () => {
       const rcx = (rw + re) / 2;
       const rcy = (rs + rn) / 2;
       if (Math.abs(rcx - cx) < 2.2 && Math.abs(rcy - cy) < 2.2) {
-        map.set(r.id, r);
+        const cc = r.properties['eo:cloud_cover'];
+        const passesCloud =
+          filters.maxCloudCover >= 100 ||
+          cc === undefined ||
+          cc === null ||
+          cc < 0 ||
+          cc <= filters.maxCloudCover;
+        if (passesCloud) {
+          map.set(r.id, r);
+        }
       }
     }
     map.set(activeScene.id, activeScene);
@@ -1587,7 +1610,7 @@ export const App: React.FC = () => {
     return Array.from(map.values()).sort((a, b) =>
       a.properties.datetime.localeCompare(b.properties.datetime)
     );
-  }, [activeScene, results]);
+  }, [activeScene, results, filters.maxCloudCover]);
 
   const currentTimelineIdx = activeScene
     ? timelineScenes.findIndex((s) => s.id === activeScene.id)
@@ -1677,6 +1700,67 @@ export const App: React.FC = () => {
       handleSelectScene(target, nextPreset);
     }
   };
+
+  // Global keyboard shortcuts (?, Left/Right pass stepping, C compare toggle, Esc cancel AOI)
+  const stepSceneRef = useRef(handleStepSceneDate);
+  stepSceneRef.current = handleStepSceneDate;
+  useEffect(() => {
+    const isEditable = (el: Element | null) =>
+      Boolean(
+        el &&
+          (el.tagName === 'INPUT' ||
+            el.tagName === 'TEXTAREA' ||
+            el.tagName === 'SELECT' ||
+            (el as HTMLElement).isContentEditable)
+      );
+    const anyModalOpen =
+      tutorialOpen ||
+      exportOpen ||
+      feedbackOpen ||
+      timeSeriesOpen ||
+      timelapseOpen ||
+      requestAcqOpen;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isEditable(document.activeElement)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === '?' && !anyModalOpen) {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+        return;
+      }
+      if (anyModalOpen || shortcutsOpen) return;
+
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        unlockUrlSync();
+        stepSceneRef.current(-1);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        unlockUrlSync();
+        stepSceneRef.current(1);
+      } else if (e.key === 'c' || e.key === 'C') {
+        e.preventDefault();
+        unlockUrlSync();
+        setSwipeEnabled((v) => !v);
+      } else if (e.key === 'Escape' && drawingAoi) {
+        setDrawingAoi(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    tutorialOpen,
+    exportOpen,
+    feedbackOpen,
+    timeSeriesOpen,
+    timelapseOpen,
+    requestAcqOpen,
+    shortcutsOpen,
+    drawingAoi,
+    unlockUrlSync,
+  ]);
 
   const handleChangePreset = (nextPreset: VisualizationPresetId) => {
     setPreset(nextPreset);
@@ -2025,10 +2109,16 @@ export const App: React.FC = () => {
 
   const handleCopyShareLink = async (): Promise<boolean> => {
     const params = buildShareUrlParams();
-    const nextUrl = `${window.location.pathname}?${params.toString()}`;
-    window.history.replaceState(null, '', nextUrl);
+    // Shared links never carry the debug flag; the address bar keeps it.
+    const shareUrl = `${window.location.origin}${window.location.pathname}?${params.toString()}`;
+    const addressParams = preserveDebugParam(new URLSearchParams(params));
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}?${addressParams.toString()}`
+    );
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      await navigator.clipboard.writeText(shareUrl);
       return true;
     } catch {
       return false;
@@ -2297,13 +2387,30 @@ export const App: React.FC = () => {
           )
         }
         onClearPins={() => setSavedPins([])}
+        onImportPins={(incoming) => {
+          const existingIds = new Set(savedPins.map((p) => p.id));
+          const unique = incoming.filter((p) => !existingIds.has(p.id));
+          if (unique.length > 0) {
+            setSavedPins((prev) => {
+              const prevIds = new Set(prev.map((p) => p.id));
+              return [...unique.filter((p) => !prevIds.has(p.id)), ...prev];
+            });
+          }
+          return unique.length;
+        }}
         onCopyShareLink={handleCopyShareLink}
         onOpenAbout={() => setTutorialOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
         onOpenFeedback={() => setFeedbackOpen(true)}
         onGoHome={() => {
           setUrlSyncUnlocked(false);
           if (window.location.search) {
-            window.history.replaceState(null, '', window.location.pathname);
+            const debugQs = preserveDebugParam(new URLSearchParams()).toString();
+            window.history.replaceState(
+              null,
+              '',
+              debugQs ? `${window.location.pathname}?${debugQs}` : window.location.pathname
+            );
           }
           setActiveTab('search');
           setSearchSubTab('highlights');
@@ -2410,6 +2517,7 @@ export const App: React.FC = () => {
             setTimeSeriesOpen(true);
           }}
           onOpenTimelapse={() => setTimelapseOpen(true)}
+          onOpenRequestAcquisition={() => setRequestAcqOpen(true)}
           thresholdEnabled={thresholdMask.enabled}
           thresholdTempC={thresholdMask.minTempC}
           onOpenExport={() => setExportOpen(true)}
@@ -2447,6 +2555,10 @@ export const App: React.FC = () => {
           onRemoveCustomOverlay={(id) =>
             setCustomOverlays((prev) => prev.filter((o) => o.id !== id))
           }
+        />
+        <MapNotice
+          renderError={renderError}
+          onDismissRenderError={() => setRenderError(null)}
         />
       </div>
 
@@ -2515,6 +2627,19 @@ export const App: React.FC = () => {
           handleSelectScene(item);
           setActiveTab('visualize');
         }}
+      />
+
+      <AcquisitionRequestModal
+        open={requestAcqOpen}
+        onClose={() => setRequestAcqOpen(false)}
+        aoiBbox={aoiBbox}
+        mapCamera={mapCamera}
+        activeScene={activeScene}
+      />
+
+      <ShortcutsModal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
       />
     </div>
   );

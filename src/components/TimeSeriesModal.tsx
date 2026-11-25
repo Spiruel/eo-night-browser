@@ -576,6 +576,7 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
               type="button"
               onClick={() => void runAnalysis(metric, span)}
               disabled={loading}
+              title="Re-fetch time series samples"
               aria-label="Refresh time series"
               className="p-1.5 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] disabled:opacity-40 border border-[#2b3646] text-[#d6dce6] cursor-pointer"
             >
@@ -584,6 +585,7 @@ export const TimeSeriesModal: React.FC<TimeSeriesModalProps> = ({
             <button
               type="button"
               onClick={onClose}
+              title="Close (Esc)"
               aria-label="Close time series"
               className="p-1.5 rounded-[2px] text-[#8c9aad] hover:text-[#eef2f6] hover:bg-[#1f2937] cursor-pointer"
             >

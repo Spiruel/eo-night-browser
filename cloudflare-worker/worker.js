@@ -44,10 +44,32 @@ async function fetchWithRetry(url, init, attempts = 3) {
   throw lastErr ?? new Error('Upstream fetch failed');
 }
 
+// Per-isolate cache of presigned URLs. Each deck.gl tile is a separate Range
+// request, so without this every tile triggers its own USGS sign call.
+// USGS signatures last >1 h; reuse them for 40 min.
+// Only resolved strings are cached: Workers forbid awaiting a promise created
+// by another request ("This promise was created by a request that has since
+// ended"), so in-flight sign calls must not be shared across requests.
+const SIGN_TTL_MS = 40 * 60 * 1000;
+const SIGN_CACHE_MAX = 2000;
+const signCache = new Map(); // s3Url -> { signed, expiresAt }
+
 async function signS3Url(s3Url) {
   if (!s3Url || !s3Url.startsWith('s3://usgs-landsat/')) {
     throw new Error(`Disallowed S3 URL: ${s3Url}`);
   }
+  const cached = signCache.get(s3Url);
+  if (cached && cached.expiresAt > Date.now()) return cached.signed;
+
+  const signed = await signS3UrlUncached(s3Url);
+  signCache.set(s3Url, { signed, expiresAt: Date.now() + SIGN_TTL_MS });
+  if (signCache.size > SIGN_CACHE_MAX) {
+    signCache.delete(signCache.keys().next().value);
+  }
+  return signed;
+}
+
+async function signS3UrlUncached(s3Url) {
   const resp = await fetchWithRetry(USGS_SIGN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

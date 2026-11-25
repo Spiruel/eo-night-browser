@@ -22,17 +22,22 @@ export interface DaytimeCompositeResult {
   allCandidates: StacItem[];
 }
 import { getDefaultCalibration, parseMtlJson } from '../utils/calibration';
+import {
+  API_BASE,
+  USE_LIVE_API,
+  isProxyUnreachable,
+  proxyFetch,
+  PROXY_HOST,
+  ProxyUnreachableError,
+} from './proxyHealth';
 
-const DEFAULT_WORKER_URL = 'https://nightsight-usgs-proxy.spiruel.workers.dev';
+export { API_BASE, USE_LIVE_API };
 
-export const API_BASE = (
-  (import.meta.env.VITE_API_BASE_URL as string | undefined) ??
-  (import.meta.env.DEV ? '' : DEFAULT_WORKER_URL)
-)
-  .trim()
-  .replace(/\/$/, '');
+/** Live proxy configured and not known to be blocked. */
+function canUseProxy(): boolean {
+  return USE_LIVE_API && !isProxyUnreachable();
+}
 
-export const USE_LIVE_API = Boolean(API_BASE) || import.meta.env.DEV;
 const PREFER_STATIC_CACHE =
   !API_BASE &&
   !import.meta.env.DEV &&
@@ -84,7 +89,7 @@ async function postStacSearchWithRetry(
   let lastError: unknown = null;
   for (let i = 0; i < attempts; i++) {
     try {
-      const resp = await fetch(`${API_BASE}/api/stac/search`, {
+      const resp = await proxyFetch('/api/stac/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -105,6 +110,7 @@ async function postStacSearchWithRetry(
       }
       return (await resp.json()) as StacSearchResponse;
     } catch (err) {
+      if (err instanceof ProxyUnreachableError) throw err;
       lastError = err;
       if (i < attempts - 1) {
         await new Promise((r) => setTimeout(r, 350 * (i + 1)));
@@ -358,9 +364,9 @@ export async function fetchScenesByIds(ids: string[]): Promise<StacItem[]> {
     missing = ids.filter((id) => !itemCache.has(id));
   }
 
-  if (missing.length > 0 && USE_LIVE_API) {
+  if (missing.length > 0 && canUseProxy()) {
     try {
-      const resp = await fetch(`${API_BASE}/api/stac/search`, {
+      const resp = await proxyFetch('/api/stac/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -414,7 +420,38 @@ export async function searchLandsatScenes(
 ): Promise<StacSearchResponse> {
   const normBbox = normalizeBbox(bbox);
 
-  if (USE_LIVE_API) {
+  if (canUseProxy()) {
+    try {
+      return await searchLandsatScenesLive(normBbox, filters);
+    } catch (err) {
+      // Blocked proxy: fall through to the bundled Highlights catalog below.
+      if (!(err instanceof ProxyUnreachableError)) throw err;
+    }
+  }
+
+  // Static GitHub Pages fallback using pre-cached Highlights STAC catalog
+  const allStatic = await loadStaticCatalog();
+  const matched = filterStaticItems(allStatic, normBbox, filters);
+  if (matched.length === 0) {
+    throw new Error(
+      USE_LIVE_API
+        ? `Live search needs the NightSight data proxy (${PROXY_HOST}), which your browser can't reach. Only the curated Highlights are available offline — see the notice on the map.`
+        : 'Static build includes the curated Highlight scenes. Select a Highlight or configure VITE_API_BASE_URL (Cloudflare Worker) for live arbitrary STAC search.'
+    );
+  }
+  return {
+    type: 'FeatureCollection',
+    numberMatched: matched.length,
+    numberReturned: matched.length,
+    features: matched,
+  };
+}
+
+async function searchLandsatScenesLive(
+  normBbox: [number, number, number, number],
+  filters: SearchFilters
+): Promise<StacSearchResponse> {
+  {
     const centerLng = (normBbox[0] + normBbox[2]) / 2;
     const centerLat = (normBbox[1] + normBbox[3]) / 2;
 
@@ -521,21 +558,6 @@ export async function searchLandsatScenes(
       features: sorted,
     };
   }
-
-  // Static GitHub Pages fallback using pre-cached Highlights STAC catalog
-  const allStatic = await loadStaticCatalog();
-  const matched = filterStaticItems(allStatic, normBbox, filters);
-  if (matched.length === 0) {
-    throw new Error(
-      'Static build includes the curated Highlight scenes. Select a Highlight or configure VITE_API_BASE_URL (Cloudflare Worker) for live arbitrary STAC search.'
-    );
-  }
-  return {
-    type: 'FeatureCollection',
-    numberMatched: matched.length,
-    numberReturned: matched.length,
-    features: matched,
-  };
 }
 
 function pointInRing(pt: [number, number], ring: number[][]): boolean {
@@ -722,7 +744,7 @@ export async function findMatchingDaytimeComposite(
     it.id !== nightItem.id &&
     requiredBands.every((bk) => Boolean(it.assets?.[bk]));
 
-  if (USE_LIVE_API) {
+  if (canUseProxy()) {
     const querySwathWindow = async (
       daysHalfWindow: number | null,
       maxCloud: number | null,
@@ -750,7 +772,7 @@ export async function findMatchingDaytimeComposite(
         ).toISOString();
         body.datetime = `${startIso}/${endIso}`;
       }
-      const resp = await fetch(`${API_BASE}/api/stac/search`, {
+      const resp = await proxyFetch('/api/stac/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
@@ -859,7 +881,7 @@ export async function findMosaicScenesInRange(
   const requiredKey: BandKey = isNight ? 'lwir11' : 'red';
   let candidates: StacItem[] = [];
 
-  if (USE_LIVE_API) {
+  if (canUseProxy()) {
     try {
       const resp = await postStacSearchWithRetry({
         collections: ['landsat-c2l1'],
@@ -932,12 +954,12 @@ export function fetchSceneMtl(item: StacItem): Promise<MtlCalibration> {
 
   const promise = (async () => {
     // 1. Try local/worker proxy if configured
-    if (USE_LIVE_API) {
+    if (canUseProxy()) {
       const s3Url = getS3AssetHref(item, 'MTL.json');
       if (s3Url) {
         try {
-          const resp = await fetch(
-            `${API_BASE}/api/s3-asset?s3Url=${encodeURIComponent(s3Url)}`
+          const resp = await proxyFetch(
+            `/api/s3-asset?s3Url=${encodeURIComponent(s3Url)}`
           );
           if (resp.ok && (resp.headers.get('content-type') ?? '').includes('json')) {
             const json = await resp.json();
@@ -984,7 +1006,7 @@ async function fetchBandBuffer(
     }
   }
 
-  if (USE_LIVE_API) {
+  if (canUseProxy()) {
     const s3Url = getS3AssetHref(item, bandKey);
     if (!s3Url) {
       throw new Error(
@@ -992,12 +1014,18 @@ async function fetchBandBuffer(
       );
     }
     const maxBytes = hdMode ? 5_800_000 : 1_650_000;
-    const resp = await fetch(
-      `${API_BASE}/api/cog-overview?s3Url=${encodeURIComponent(s3Url)}&maxBytes=${maxBytes}`
-    );
-    const ct = resp.headers.get('content-type') ?? '';
-    if (resp.ok && !ct.includes('text/html')) {
-      return await resp.arrayBuffer();
+    try {
+      const resp = await proxyFetch(
+        `/api/cog-overview?s3Url=${encodeURIComponent(s3Url)}&maxBytes=${maxBytes}`,
+        {},
+        45_000
+      );
+      if (resp.ok) {
+        return await resp.arrayBuffer();
+      }
+    } catch (err) {
+      // Blocked proxy: try the bundled static overview below.
+      if (!(err instanceof ProxyUnreachableError)) throw err;
     }
   }
 
@@ -1011,6 +1039,11 @@ async function fetchBandBuffer(
     }
   }
 
+  if (isProxyUnreachable()) {
+    throw new Error(
+      `Can't load ${bandKey} for ${item.id}: the NightSight data proxy (${PROXY_HOST}) is unreachable from your browser, and this scene/band isn't in the offline Highlights cache. See the notice on the map.`
+    );
+  }
   throw new Error(
     `Unable to stream ${bandKey} overview for ${item.id} without a CORS proxy/static cache.`
   );

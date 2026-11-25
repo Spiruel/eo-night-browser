@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -19,6 +19,7 @@ import {
   Compass,
   Crop,
   Crosshair,
+  Download,
   Eye,
   EyeOff,
   Layers,
@@ -33,6 +34,7 @@ import {
   Share2,
   SlidersHorizontal,
   Sun,
+  Upload,
   Trash2,
   Wand2,
   AlertTriangle,
@@ -194,8 +196,10 @@ interface SidebarProps {
   onRemovePin: (id: string) => void;
   onRenamePin: (id: string, title: string) => void;
   onClearPins: () => void;
+  onImportPins?: (pins: SavedPin[]) => number;
   onCopyShareLink: () => Promise<boolean> | void;
   onOpenAbout?: () => void;
+  onOpenShortcuts?: () => void;
   onOpenFeedback?: () => void;
   onGoHome?: () => void;
 }
@@ -352,8 +356,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onRemovePin,
   onRenamePin,
   onClearPins,
+  onImportPins,
   onCopyShareLink,
   onOpenAbout,
+  onOpenShortcuts,
   onOpenFeedback,
   onGoHome,
 }) => {
@@ -381,6 +387,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
     return map;
   }, [timelineScenes, activeScene]);
+
+  const [pinTransferNote, setPinTransferNote] = useState<string | null>(null);
+  const pinFileInputRef = useRef<HTMLInputElement>(null);
 
   const openAcquisitionCalendar = () => {
     if (!calendarOpen && activeScene) {
@@ -821,10 +830,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                   </span>
                                 </span>
                                 <div className="flex items-center gap-1 shrink-0">
-                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-[2px] bg-[#1c2430] text-[#e59a24]">
+                                  <span
+                                    title={
+                                      satShort === 'L9'
+                                        ? 'Landsat 9 (OLI-2 / TIRS-2)'
+                                        : 'Landsat 8 (OLI / TIRS)'
+                                    }
+                                    className="text-[10px] font-mono px-1.5 py-0.5 rounded-[2px] bg-[#1c2430] text-[#e59a24] cursor-help"
+                                  >
                                     {satShort}
                                   </span>
-                                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-[2px] bg-[#1c2430] text-slate-300">
+                                  <span
+                                    title={
+                                      (item.properties['landsat:collection_category'] ?? 'T2') === 'T1'
+                                        ? 'Tier 1 (T1): Precision terrain-corrected scenes (≤12 m RMSE) using optical ground control points'
+                                        : (item.properties['landsat:collection_category'] ?? 'T2') === 'RT'
+                                          ? 'Real-Time (RT): Newly acquired scene awaiting final Tier 1/2 processing'
+                                          : 'Tier 2 (T2): Systematic terrain-corrected scenes — standard for nighttime passes where optical ground control points are not visible'
+                                    }
+                                    className="text-[10px] font-mono px-1.5 py-0.5 rounded-[2px] bg-[#1c2430] text-slate-300 cursor-help"
+                                  >
                                     {item.properties['landsat:collection_category'] ??
                                       'T2'}
                                   </span>
@@ -837,7 +862,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                               <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                                 <span
-                                  className={`px-1.5 py-0.5 rounded-[2px] font-mono flex items-center gap-1 ${
+                                  title="Solar elevation angle at scene centre (< 0° = sun below the horizon / nighttime; more negative = deeper night)"
+                                  className={`px-1.5 py-0.5 rounded-[2px] font-mono flex items-center gap-1 cursor-help ${
                                     isNight
                                       ? 'bg-[#18202b] text-[#e59a24] border border-[#2b3646]'
                                       : 'bg-[#18202b] text-[#7ea8be] border border-[#2b3646]'
@@ -845,11 +871,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 >
                                   {isNight ? 'Night' : 'Day'} {sun.toFixed(1)}°
                                 </span>
-                                <span className="text-slate-400 font-mono">
+                                <span
+                                  title="Worldwide Reference System-2 (WRS-2) Path / Row grid cell (ascending nighttime passes use Rows 123–248)"
+                                  className="text-slate-400 font-mono cursor-help"
+                                >
                                   WRS {pathRow}
                                 </span>
                                 {hasCloud && (
-                                  <span className="text-[#7ea8be] font-mono flex items-center gap-0.5">
+                                  <span
+                                    title="Reported optical cloud cover percentage for this scene"
+                                    className="text-[#7ea8be] font-mono flex items-center gap-0.5 cursor-help"
+                                  >
                                     <Cloud className="w-2.5 h-2.5" />
                                     {cc.toFixed(0)}%
                                   </span>
@@ -863,30 +895,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               onClick={(e) => e.stopPropagation()}
                               className="mt-2 pt-2 border-t border-[#1c2430] grid grid-cols-2 gap-x-2 gap-y-1 text-[10px] font-mono text-slate-300"
                             >
-                              <div>
+                              <div title="Scene acquisition timestamp in Coordinated Universal Time (UTC)">
                                 <span className="text-slate-500">UTC:</span>{' '}
                                 {dt.slice(0, 19).replace('T', ' ')}
                               </div>
-                              <div>
+                              <div title="Solar azimuth angle at scene centre (degrees clockwise from true north)">
                                 <span className="text-slate-500">Sun Az:</span>{' '}
                                 {(item.properties['view:sun_azimuth'] ?? 0).toFixed(1)}°
                               </div>
-                              <div>
+                              <div title="Level-1 geometric processing: L1TP (Precision Terrain), L1GT (Systematic Terrain, standard for night), plus Collection Tier (T1/T2)">
                                 <span className="text-slate-500">Product:</span>{' '}
                                 {item.properties['landsat:correction'] ?? 'L1'} (
                                 {item.properties['landsat:collection_category'] ?? 'T2'})
                               </div>
-                              <div>
+                              <div title="Optical cloud cover is typically omitted on nighttime L1GT passes because visible bands are dark">
                                 <span className="text-slate-500">Cloud:</span>{' '}
                                 {hasCloud
                                   ? `${cc.toFixed(1)}%`
                                   : 'Omitted (Night L1GT)'}
                               </div>
-                              <div>
+                              <div title="Native map projection EPSG code (UTM zone or Antarctic Polar Stereographic EPSG:3031)">
                                 <span className="text-slate-500">EPSG:</span>{' '}
                                 {item.properties['proj:epsg']}
                               </div>
-                              <div>
+                              <div title="Worldwide Reference System-2 (WRS-2) Path / Row tile coordinates">
                                 <span className="text-slate-500">Path/Row:</span>{' '}
                                 {pathRow}
                               </div>
@@ -1121,7 +1153,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8c9aad]">
                           Data Source &amp; Orbit
                         </span>
-                        <span className="text-[10px] font-mono text-slate-400">
+                        <span
+                          title="USGS Landsat Collection 2 (C2) Level-1 (L1): calibrated top-of-atmosphere radiance & thermal bands (Level-2 surface reflectance is daytime-only)"
+                          className="text-[10px] font-mono text-slate-400 cursor-help"
+                        >
                           Landsat 8/9 C2 L1
                         </span>
                       </div>
@@ -1410,17 +1445,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             <div className="grid grid-cols-3 gap-1">
                               {(
                                 [
-                                  { id: 'all', label: 'All Tiers' },
-                                  { id: 'T1', label: 'Tier 1' },
-                                  { id: 'T2', label: 'Tier 2 (Night)' },
+                                  {
+                                    id: 'all',
+                                    label: 'All Tiers',
+                                    tip: 'Include both Tier 1 (precision terrain) and Tier 2 (nighttime systematic terrain) scenes',
+                                  },
+                                  {
+                                    id: 'T1',
+                                    label: 'Tier 1',
+                                    tip: 'Tier 1 (T1): Precision terrain-corrected scenes (≤12 m RMSE); mainly daytime passes with optical ground control points',
+                                  },
+                                  {
+                                    id: 'T2',
+                                    label: 'Tier 2 (Night)',
+                                    tip: 'Tier 2 (T2): Systematic terrain-corrected scenes — standard for nighttime Landsat 8/9 acquisitions',
+                                  },
                                 ] as {
                                   id: CollectionTierFilter;
                                   label: string;
+                                  tip: string;
                                 }[]
                               ).map((t) => (
                                 <button
                                   key={t.id}
                                   type="button"
+                                  title={t.tip}
                                   onClick={() =>
                                     onChangeFilters({
                                       ...filters,
@@ -1556,6 +1605,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <button
                           type="button"
                           onClick={() => onChangeDateMode('SINGLE')}
+                          title="Inspect a single nighttime Landsat pass"
                           className={`px-2 py-0.5 rounded-[2px] transition cursor-pointer ${
                             dateMode === 'SINGLE'
                               ? 'bg-[#e59a24]/15 text-[#e59a24] border border-[#e59a24]/60'
@@ -1567,6 +1617,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         <button
                           type="button"
                           onClick={() => onChangeDateMode('MOSAIC')}
+                          title="Composite up to 4 overlapping nighttime passes across a date range"
                           className={`px-2 py-0.5 rounded-[2px] transition cursor-pointer ${
                             dateMode === 'MOSAIC'
                               ? 'bg-[#e59a24]/15 text-[#e59a24] border border-[#e59a24]/60'
@@ -1634,7 +1685,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                     {/* Compact Acquisition Metadata Line */}
                     <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-[#8c9aad]">
-                      <span className="truncate">
+                      <span
+                        title="Acquisition time (UTC) and Worldwide Reference System-2 (WRS-2) Path / Row grid cell"
+                        className="truncate cursor-help"
+                      >
                         {activeScene.properties.datetime.slice(11, 16)} UTC, WRS{' '}
                         {activeScene.properties['landsat:wrs_path']}/
                         {activeScene.properties['landsat:wrs_row']}
@@ -1642,7 +1696,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           ? `, ${timelinePosition.current}/${timelinePosition.total} passes`
                           : ''}
                       </span>
-                      <span className="shrink-0 text-[#e59a24]">
+                      <span
+                        title="Solar elevation angle at scene centre (< 0° = sun below the horizon / nighttime; more negative = deeper night)"
+                        className="shrink-0 text-[#e59a24] cursor-help"
+                      >
                         {(activeScene.properties['view:sun_elevation'] ?? 0) < 0
                           ? 'Night'
                           : 'Day'}{' '}
@@ -1875,6 +1932,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       )}
                     </div>
                   )}
+
+                  {/* Copernicus-Style Visualise Cloud Cover Filter */}
+                  <div
+                    title="Filter stepped dates, calendar passes, and searches by maximum reported cloud cover (night scenes without optical cloud metadata remain included)"
+                    className="flex items-center gap-2 px-2 py-1.5 bg-[#0c1016] border border-[#252f3d] rounded-[2px]"
+                  >
+                    <Cloud className="w-3.5 h-3.5 text-[#8c9aad] shrink-0" />
+                    <span className="text-[10.5px] font-medium text-[#9aa7b8] whitespace-nowrap shrink-0">
+                      Max Cloud
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={filters.maxCloudCover}
+                      onChange={(e) =>
+                        onChangeFilters({
+                          ...filters,
+                          maxCloudCover: Number(e.target.value),
+                        })
+                      }
+                      aria-label="Maximum cloud cover filter"
+                      className="flex-1 min-w-0 accent-[#e59a24] cursor-pointer"
+                    />
+                    <span className="w-10 text-right font-mono text-[10.5px] tabular-nums whitespace-nowrap shrink-0 text-[#e59a24]">
+                      {filters.maxCloudCover >= 100 ? 'Any' : `≤${filters.maxCloudCover}%`}
+                    </span>
+                  </div>
 
                   {/* Copernicus VisualizationPanelHeaderActions 6-icon Toolbar */}
                   <div className="grid grid-cols-6 gap-1 pt-0.5">
@@ -2152,6 +2238,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             <button
                               type="button"
                               onClick={() => onChangeUpsampling('bicubic')}
+                              title="Smooth 2× Catmull-Rom interpolation for cleaner thermal gradients"
                               className={`py-1.5 px-2 rounded-[2px] text-[11px] font-medium border transition cursor-pointer ${
                                 upsampling === 'bicubic'
                                   ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24]'
@@ -2163,6 +2250,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             <button
                               type="button"
                               onClick={() => onChangeUpsampling('nearest')}
+                              title="Raw nearest-neighbour 30 m pixel grid without interpolation"
                               className={`py-1.5 px-2 rounded-[2px] text-[11px] font-medium border transition cursor-pointer ${
                                 upsampling === 'nearest'
                                   ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24]'
@@ -2512,6 +2600,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     type="button"
                     onClick={() => onChangeCompareMode('split')}
+                    title="Drag a vertical swipe curtain between left and right imagery"
                     className={`px-2.5 py-1 rounded-[2px] transition cursor-pointer ${
                       compareMode === 'split'
                         ? 'bg-[#e59a24]/15 text-[#e59a24] border border-[#e59a24]/60'
@@ -2523,6 +2612,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     type="button"
                     onClick={() => onChangeCompareMode('opacity')}
+                    title="Cross-fade transparency between the two comparison layers"
                     className={`px-2.5 py-1 rounded-[2px] transition cursor-pointer ${
                       compareMode === 'opacity'
                         ? 'bg-[#e59a24]/15 text-[#e59a24] border border-[#e59a24]/60'
@@ -2582,6 +2672,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => onChangeJuxtaposeMode('landsat-day-pass')}
+                  title="Auto-match the nearest cloud-free daytime Landsat 8/9 pass (or composite)"
                   className={`py-1.5 px-1.5 rounded-[2px] border font-medium transition cursor-pointer ${
                     juxtaposeMode === 'landsat-day-pass' && swipeEnabled
                       ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24]'
@@ -2593,6 +2684,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => onChangeJuxtaposeMode('dual-night-spectral')}
+                  title="Compare two different spectral band presets of the same nighttime scene"
                   className={`py-1.5 px-1.5 rounded-[2px] border font-medium transition cursor-pointer ${
                     juxtaposeMode === 'dual-night-spectral' && swipeEnabled
                       ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24]'
@@ -2604,6 +2696,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   onClick={onAddEsriDayToCompare}
+                  title="Compare against high-resolution Esri World Imagery daytime satellite basemap"
                   className={`py-1.5 px-1.5 rounded-[2px] border font-medium transition cursor-pointer ${
                     juxtaposeMode === 'esri-day-satellite' && swipeEnabled
                       ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24]'
@@ -3000,33 +3093,126 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {activeTab === 'pins' && (
           <div className="p-3 space-y-3">
             {/* Copernicus PinPanel header actions */}
-            <div className="flex items-center justify-between gap-1.5 pb-2 border-b border-[#252f3d] text-[11px]">
-              <button
-                type="button"
-                disabled={!activeScene}
-                onClick={onSaveCurrentPin}
-                className="px-2.5 py-1 rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] disabled:opacity-40 text-[#0a0d12] font-semibold flex items-center gap-1 cursor-pointer"
-              >
-                <BookmarkPlus className="w-3.5 h-3.5" />
-                <span>Pin Current</span>
-              </button>
-              <div className="flex items-center gap-1.5">
+            <div className="space-y-1.5 pb-2 border-b border-[#252f3d] text-[11px]">
+              <div className="flex items-center justify-between gap-1.5">
                 <button
                   type="button"
-                  disabled={savedPins.length === 0}
-                  onClick={onAddAllPinsToCompare}
-                  className="px-2 py-1 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] disabled:opacity-40 border border-[#283240] text-slate-200 cursor-pointer"
+                  disabled={!activeScene}
+                  onClick={onSaveCurrentPin}
+                  title="Bookmark current scene, spectral preset, stretch, and camera position"
+                  className="px-2.5 py-1 rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] disabled:opacity-40 text-[#0a0d12] font-semibold flex items-center gap-1 cursor-pointer"
                 >
-                  Compare all
+                  <BookmarkPlus className="w-3.5 h-3.5" />
+                  <span>Pin Current</span>
                 </button>
-                <button
-                  type="button"
-                  disabled={savedPins.length === 0}
-                  onClick={onClearPins}
-                  className="px-2 py-1 rounded-[2px] bg-[#18202b] hover:bg-[#2a1517] disabled:opacity-40 border border-[#283240] hover:border-[#d9534f]/60 text-slate-300 hover:text-[#f3b3b1] cursor-pointer"
-                >
-                  Clear
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={savedPins.length === 0}
+                    onClick={onAddAllPinsToCompare}
+                    title="Send all saved pins to the Compare queue"
+                    className="px-2 py-1 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] disabled:opacity-40 border border-[#283240] text-slate-200 cursor-pointer"
+                  >
+                    Compare all
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savedPins.length === 0}
+                    onClick={onClearPins}
+                    title="Remove all saved pins"
+                    className="px-2 py-1 rounded-[2px] bg-[#18202b] hover:bg-[#2a1517] disabled:opacity-40 border border-[#283240] hover:border-[#d9534f]/60 text-slate-300 hover:text-[#f3b3b1] cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+
+              {/* Export / Import Saved Pins JSON */}
+              <div className="flex items-center justify-between gap-1.5 text-[10.5px]">
+                <span className="text-[#8c9aad]">
+                  {pinTransferNote ?? `${savedPins.length} saved pin${savedPins.length === 1 ? '' : 's'}`}
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={savedPins.length === 0}
+                    onClick={() => {
+                      const payload = {
+                        app: 'NightSight',
+                        version: 1,
+                        exportedAt: new Date().toISOString(),
+                        pins: savedPins,
+                      };
+                      const blob = new Blob([JSON.stringify(payload, null, 2)], {
+                        type: 'application/json',
+                      });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `nightsight-pins-${new Date().toISOString().slice(0, 10)}.json`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                      setPinTransferNote(`Exported ${savedPins.length} pin${savedPins.length === 1 ? '' : 's'}`);
+                      window.setTimeout(() => setPinTransferNote(null), 2500);
+                    }}
+                    title="Export saved pins to a JSON file for backup or sharing"
+                    className="px-2 py-0.5 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] disabled:opacity-40 border border-[#283240] text-slate-300 flex items-center gap-1 cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>Export</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => pinFileInputRef.current?.click()}
+                    title="Import saved pins from a NightSight JSON file"
+                    className="px-2 py-0.5 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] border border-[#283240] text-slate-300 flex items-center gap-1 cursor-pointer"
+                  >
+                    <Upload className="w-3 h-3" />
+                    <span>Import</span>
+                  </button>
+                  <input
+                    ref={pinFileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      void file.text().then((text) => {
+                        try {
+                          const parsed = JSON.parse(text) as unknown;
+                          const rawList = Array.isArray(parsed)
+                            ? parsed
+                            : parsed && typeof parsed === 'object' && Array.isArray((parsed as { pins?: unknown }).pins)
+                              ? (parsed as { pins: unknown[] }).pins
+                              : null;
+                          if (!rawList) throw new Error('Invalid format');
+                          const valid = rawList.filter(
+                            (p): p is SavedPin =>
+                              Boolean(
+                                p &&
+                                  typeof p === 'object' &&
+                                  typeof (p as SavedPin).id === 'string' &&
+                                  typeof (p as SavedPin).title === 'string' &&
+                                  (p as SavedPin).scene &&
+                                  typeof (p as SavedPin).scene.id === 'string'
+                              )
+                          );
+                          const added = onImportPins?.(valid) ?? 0;
+                          setPinTransferNote(
+                            added > 0
+                              ? `Imported ${added} pin${added === 1 ? '' : 's'}`
+                              : 'No new pins in file'
+                          );
+                        } catch {
+                          setPinTransferNote('Invalid pins JSON file');
+                        }
+                        window.setTimeout(() => setPinTransferNote(null), 3000);
+                      });
+                    }}
+                  />
+                </div>
               </div>
             </div>
 
@@ -3082,8 +3268,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Institutional Grounded Footer (Copernicus Browser pattern: attribution + About / Feedback) */}
       <div className="px-3.5 py-2 bg-[#0c1016] border-t border-[#252f3d] flex items-center justify-between text-[11px] text-[#667589] shrink-0">
-        <span className="font-mono text-[10.5px]">USGS Landsat C2 L1</span>
+        <span
+          title="USGS Landsat Collection 2 (C2) Level-1 (L1): calibrated top-of-atmosphere radiance & thermal bands (Level-2 surface reflectance is daytime-only)"
+          className="font-mono text-[10.5px] cursor-help"
+        >
+          USGS Landsat C2 L1
+        </span>
         <div className="flex items-center gap-3">
+          {onOpenShortcuts && (
+            <button
+              type="button"
+              onClick={onOpenShortcuts}
+              title="Keyboard shortcuts (?)"
+              className="text-[#8c9aad] hover:text-[#eef2f6] font-mono transition-colors cursor-pointer"
+            >
+              ?
+            </button>
+          )}
           {onOpenAbout && (
             <button
               type="button"

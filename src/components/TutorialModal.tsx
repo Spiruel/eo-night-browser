@@ -100,6 +100,13 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
           <span>2026-07-24</span>
           <ChevronRight className="w-3 h-3 text-[#8c9aad]" />
         </div>
+        <div className="flex items-center justify-between gap-2 px-2 py-1 bg-[#11161d] border border-[#252f3d] rounded-[2px] text-[10px]">
+          <span className="text-[#8c9aad] shrink-0">Max Cloud</span>
+          <div className="flex-1 h-1 bg-[#252f3d] rounded-[1px] overflow-hidden">
+            <div className="h-full w-[30%] bg-[#e59a24]" />
+          </div>
+          <span className="font-mono text-[#e59a24] shrink-0">≤30%</span>
+        </div>
         <div className="grid grid-cols-5 gap-1 text-[9.5px] text-[#9aa7b8]">
           {[
             { Icon: UI_ICONS.bookmark, label: 'Pin' },
@@ -125,8 +132,8 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
         detail: 'Step individual passes, click the date to open the acquisition calendar, or click Show latest date.',
       },
       {
-        label: 'Timespan Mosaic',
-        detail: 'Composite up to four overlapping passes across a From / To date window.',
+        label: 'Timespan & Max Cloud',
+        detail: 'Composite up to four passes across a date window and filter passes with the Max Cloud slider.',
       },
       {
         label: 'Effects & Calibration',
@@ -281,30 +288,34 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     lead: 'Add external OGC WMS, WMTS, or XYZ tile services directly onto the map.',
     graphic: (
       <div className="p-2.5 bg-[#0c1016] border border-[#252f3d] rounded-[2px] space-y-1.5">
-        <div className="flex items-center justify-between text-[10.5px]">
+        <div className="flex items-center justify-between text-[10px]">
           <span className="font-semibold uppercase tracking-wider text-[#8c9aad]">
-            WMS / WMTS Overlays
+            Template URLs (Layers → + Add Layer)
           </span>
-          <span className="text-[#e59a24] font-medium">+ Add Layer</span>
+          <span className="px-1.5 py-0.5 rounded-[2px] bg-[#e59a24]/15 border border-[#e59a24] text-[#e59a24] font-mono text-[9.5px]">
+            2× Pts
+          </span>
         </div>
-        <div className="flex items-center gap-1.5 text-[10.5px] font-mono">
-          <span className="flex-1 px-2 py-1 bg-[#11161d] border border-[#283240] text-[#9aa7b8] truncate">
-            https://…/wms  or  …/&#123;z&#125;/&#123;x&#125;/&#123;y&#125;.png
-          </span>
-          <span className="px-2 py-1 bg-[#18202b] border border-[#2b3646] text-[#eef2f6]">
-            Fetch
-          </span>
+        <div className="space-y-1 font-mono text-[9.5px]">
+          <div className="px-2 py-1 bg-[#11161d] border border-[#283240] text-[#d6dce6] overflow-x-auto whitespace-nowrap select-all">
+            <span className="text-[#e59a24] mr-1.5">FIRMS WMS:</span>
+            https://firms.modaps.eosdis.nasa.gov/mapserver/wms/fires/&lt;MAP_KEY&gt;/
+          </div>
+          <div className="px-2 py-1 bg-[#11161d] border border-[#283240] text-[#d6dce6] overflow-x-auto whitespace-nowrap select-all">
+            <span className="text-[#e59a24] mr-1.5">Google XYZ:</span>
+            https://mt0.google.com/vt/lyrs=p&amp;hl=en&amp;x=&#123;x&#125;&amp;y=&#123;y&#125;&amp;z=&#123;z&#125;
+          </div>
         </div>
       </div>
     ),
     items: [
       {
-        label: 'Open Layers Popover',
-        detail: 'Click the top-right Layers icon and select + Add Layer under WMS / WMTS Overlays.',
+        label: 'NASA FIRMS WMS',
+        detail: 'Paste the FIRMS URL with your MAP_KEY, click Fetch for fire layers, and use 2× Pts (auto-enabled) for crisp close-zoom hotspots.',
       },
       {
-        label: 'WMS GetCapabilities',
-        detail: 'Paste a WMS endpoint and click Fetch to list layers, or enter a layer name manually.',
+        label: 'Google Maps XYZ',
+        detail: 'Paste the Google Terrain/Hybrid XYZ template (http:// auto-upgrades to https://) to overlay roads, terrain, or labels.',
       },
       {
         label: 'Per-Layer Controls',
@@ -384,16 +395,13 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
   },
   {
     id: 'aoi',
-    title: 'Area of Interest (AOI)',
-    lead: 'Draw a bounding box on the map to scope histograms, STAC searches, and GeoTIFF crops.',
+    title: 'Area of Interest & Tools',
+    lead: 'Draw an AOI, measure distances, plot multi-year trends, build timelapses, or prepare USGS acquisition requests.',
     graphic: (
-      <div className="flex items-center justify-between gap-3 px-3 py-2 bg-[#0c1016] border border-[#252f3d] rounded-[2px]">
-        <div className="flex items-center gap-1.5">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#0c1016] border border-[#252f3d] rounded-[2px]">
+        <div className="flex items-center gap-1 flex-wrap">
           <MiniTile active>
             <UI_ICONS.aoi className="w-4 h-4" />
-          </MiniTile>
-          <MiniTile>
-            <UI_ICONS.tools className="w-4 h-4 text-[#e59a24]" />
           </MiniTile>
           <MiniTile>
             <UI_ICONS.pin className="w-4 h-4" />
@@ -402,13 +410,19 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
             <UI_ICONS.measure className="w-4 h-4" />
           </MiniTile>
           <MiniTile>
-            <UI_ICONS.timeSeries className="w-4 h-4" />
+            <UI_ICONS.histogram className="w-4 h-4" />
           </MiniTile>
           <MiniTile>
-            <UI_ICONS.timelapse className="w-4 h-4" />
+            <UI_ICONS.timeSeries className="w-4 h-4 text-[#e59a24]" />
+          </MiniTile>
+          <MiniTile>
+            <UI_ICONS.timelapse className="w-4 h-4 text-[#e59a24]" />
+          </MiniTile>
+          <MiniTile>
+            <UI_ICONS.requestAcq className="w-4 h-4 text-[#e59a24]" />
           </MiniTile>
         </div>
-        <div className="flex items-end gap-0.5 h-7 px-2 py-1 bg-[#11161d] border border-[#283240] rounded-[2px]">
+        <div className="hidden sm:flex items-end gap-0.5 h-7 px-2 py-1 bg-[#11161d] border border-[#283240] rounded-[2px] shrink-0">
           {[25, 45, 70, 95, 80, 55, 40, 65, 30].map((h, i) => (
             <span
               key={i}
@@ -421,20 +435,16 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     ),
     items: [
       {
-        label: 'Draw AOI Box',
-        detail: 'Click the crop icon on the right tool rail and drag a rectangle over your target region.',
-      },
-      {
-        label: 'Regional Stats & Crop',
-        detail: 'Histogram stats and Float32 / UInt16 GeoTIFF exports automatically restrict to your AOI.',
-      },
-      {
-        label: 'Measure & POI Pins',
-        detail: 'Measure distances/areas on the map or drop persistent °C / DN readout markers.',
+        label: 'Draw & Measure',
+        detail: 'Draw an AOI box (scopes histograms & GeoTIFF crops), drop °C/DN POI pins, or measure distance/area.',
       },
       {
         label: 'Time Series & Timelapse',
-        detail: 'Plot 3M–5Y 30 m native trends or generate animated WebM timelapses over your AOI, POI, or Saved Pins.',
+        detail: 'Plot 3M–5Y 30 m native trends or export animated WebM/MP4 timelapses over your AOI, POI, or Saved Pins.',
+      },
+      {
+        label: 'USGS Acquisition Request',
+        detail: 'Auto-detects Ascending (Nighttime) WRS-2 Path/Row and next L8/L9 overpass dates for USGS DAR form or email.',
       },
     ],
   },
@@ -534,6 +544,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            title="Close (Esc)"
             aria-label="Close tutorial"
             className="p-1 rounded-[2px] text-[#8c9aad] hover:text-[#eef2f6] hover:bg-[#1f2937] cursor-pointer shrink-0"
           >
@@ -600,6 +611,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
               type="button"
               disabled={isFirst}
               onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
+              title="Previous slide (Left Arrow)"
               aria-label="Previous slide"
               className="w-8 h-8 shrink-0 flex items-center justify-center rounded-[2px] border border-[#2b3646] bg-[#18202b] hover:bg-[#202a38] disabled:opacity-35 text-[#eef2f6] cursor-pointer"
             >
@@ -609,6 +621,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
               <button
                 type="button"
                 onClick={onDontShowAgain}
+                title="Finish tutorial and don't show again"
                 className="w-[72px] h-8 shrink-0 whitespace-nowrap flex items-center justify-center rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] text-[12px] font-semibold text-[#0a0d12] cursor-pointer"
               >
                 Finish
@@ -619,6 +632,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
                 onClick={() =>
                   setStepIdx((i) => Math.min(TUTORIAL_SLIDES.length - 1, i + 1))
                 }
+                title="Next slide (Right Arrow)"
                 aria-label="Next slide"
                 className="w-[72px] h-8 shrink-0 whitespace-nowrap flex items-center justify-center gap-0.5 rounded-[2px] bg-[#e59a24] hover:bg-[#f0a830] text-[12px] font-semibold text-[#0a0d12] cursor-pointer"
               >
