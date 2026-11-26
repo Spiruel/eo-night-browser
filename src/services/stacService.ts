@@ -23,7 +23,7 @@ export interface DaytimeCompositeResult {
 }
 import { getDefaultCalibration, parseMtlJson } from '../utils/calibration';
 import {
-  API_BASE,
+  getApiBase,
   USE_LIVE_API,
   isProxyUnreachable,
   proxyFetch,
@@ -31,7 +31,7 @@ import {
   ProxyUnreachableError,
 } from './proxyHealth';
 
-export { API_BASE, USE_LIVE_API };
+export { getApiBase, USE_LIVE_API };
 
 /** Live proxy configured and not known to be blocked. */
 function canUseProxy(): boolean {
@@ -39,8 +39,7 @@ function canUseProxy(): boolean {
 }
 
 const PREFER_STATIC_CACHE =
-  !API_BASE &&
-  !import.meta.env.DEV &&
+  !USE_LIVE_API &&
   import.meta.env.VITE_STATIC_PAGES === 'true';
 
 const USGS_CORS_SIGN_URL = 'https://landsatlook.usgs.gov/dynamic-tiler/sign';
@@ -411,7 +410,7 @@ export function getBrowseThumbnailProxyUrl(
   const key = large ? 'reduced_resolution_browse' : 'thumbnail';
   const s3Url = getS3AssetHref(item, key) ?? getS3AssetHref(item, 'thumbnail');
   if (!s3Url) return null;
-  return `${API_BASE}/api/s3-asset?s3Url=${encodeURIComponent(s3Url)}`;
+  return `${getApiBase()}/api/s3-asset?s3Url=${encodeURIComponent(s3Url)}`;
 }
 
 export async function searchLandsatScenes(
@@ -1014,18 +1013,25 @@ async function fetchBandBuffer(
       );
     }
     const maxBytes = hdMode ? 5_800_000 : 1_650_000;
-    try {
-      const resp = await proxyFetch(
-        `/api/cog-overview?s3Url=${encodeURIComponent(s3Url)}&maxBytes=${maxBytes}`,
-        {},
-        45_000
-      );
-      if (resp.ok) {
-        return await resp.arrayBuffer();
+    // One retry on transient upstream errors (5xx, incl. Cloudflare 520) or a
+    // body that drops mid-stream.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const resp = await proxyFetch(
+          `/api/cog-overview?s3Url=${encodeURIComponent(s3Url)}&maxBytes=${maxBytes}`,
+          {},
+          45_000
+        );
+        if (resp.ok) {
+          return await resp.arrayBuffer();
+        }
+        if (resp.status < 500) break;
+      } catch (err) {
+        // Blocked proxy: try the bundled static overview below.
+        if (err instanceof ProxyUnreachableError) break;
+        if (attempt === 1) throw err;
       }
-    } catch (err) {
-      // Blocked proxy: try the bundled static overview below.
-      if (!(err instanceof ProxyUnreachableError)) throw err;
+      await new Promise((r) => setTimeout(r, 400));
     }
   }
 

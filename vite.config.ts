@@ -2,10 +2,18 @@ import { defineConfig, type Plugin, type Connect } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { readFile } from 'node:fs/promises';
 
 const USGS_STAC_SEARCH_URL = 'https://landsatlook.usgs.gov/stac-server/search';
 const USGS_SIGN_URL = 'https://landsatlook.usgs.gov/dynamic-tiler/sign';
-const SIGN_CACHE_TTL_MS = 40 * 60 * 1000; // 40 minutes (USGS tokens last >1 hr)
+// USGS signatures can expire within minutes; cache each until its own Expires minus a margin.
+const SIGN_EXPIRY_MARGIN_MS = 60 * 1000;
+const SIGN_FALLBACK_TTL_MS = 3 * 60 * 1000;
+
+function signedUrlUsableUntil(signed: string): number {
+  const m = /[?&]Expires=(\d+)/.exec(signed);
+  return m ? Number(m[1]) * 1000 - SIGN_EXPIRY_MARGIN_MS : Date.now() + SIGN_FALLBACK_TTL_MS;
+}
 
 interface CachedSignEntry {
   signedUrl: string;
@@ -75,7 +83,7 @@ async function signS3Urls(urls: string[]): Promise<string[]> {
       }
       signCache.set(urls[idx], {
         signedUrl: sUrl,
-        expiresAt: now + SIGN_CACHE_TTL_MS,
+        expiresAt: signedUrlUsableUntil(sUrl),
       });
       results[idx] = sUrl;
     }
@@ -244,6 +252,41 @@ function attachMiddleware(middlewares: Connect.Server): void {
   });
 }
 
+/**
+ * Patch a MapLibre 5.x race (fixed upstream in 6.x): ImageSource.load() reads
+ * `this._request` *after* awaiting transformRequest, by which time a removed or
+ * superseded load may have set it to null, so the image request queue throws
+ * "Cannot read properties of null (reading 'signal')". Capture the
+ * AbortController before the await instead. Fails the build if the code no
+ * longer matches (e.g. after a MapLibre upgrade), so the patch can't silently rot.
+ */
+const MAPLIBRE_RACE_TARGET =
+  /const (\w+)=yield (\w+)\.getImage\(yield this\.map\._requestManager\.transformRequest\(this\.url,"Image"\),this\._request\)/;
+const MAPLIBRE_RACE_REPLACEMENT =
+  'const __nsReq=this._request,$1=yield $2.getImage(yield this.map._requestManager.transformRequest(this.url,"Image"),__nsReq)';
+const MAPLIBRE_RACE_MISMATCH =
+  'maplibre-image-source-race-patch: ImageSource.load() no longer matches. ' +
+  'If MapLibre was upgraded to 6.x (which fixes the race), remove this patch.';
+
+function maplibreImageSourceRacePatch(): Plugin {
+  const TARGET = MAPLIBRE_RACE_TARGET;
+  return {
+    name: 'maplibre-image-source-race-patch',
+    enforce: 'pre',
+    transform(code, id) {
+      // Only the real file: skip virtual wrappers such as `...maplibre-gl.js?commonjs-es-import`.
+      if (!/[\\/]maplibre-gl[\\/]dist[\\/]maplibre-gl\.js$/.test(id)) return null;
+      if (!TARGET.test(code)) {
+        this.error(MAPLIBRE_RACE_MISMATCH);
+      }
+      return {
+        code: code.replace(TARGET, MAPLIBRE_RACE_REPLACEMENT),
+        map: null,
+      };
+    },
+  };
+}
+
 function usgsNighttimeProxyPlugin(): Plugin {
   return {
     name: 'usgs-nighttime-proxy',
@@ -258,7 +301,7 @@ function usgsNighttimeProxyPlugin(): Plugin {
 
 export default defineConfig({
   base: './',
-  plugins: [react(), tailwindcss(), usgsNighttimeProxyPlugin()],
+  plugins: [react(), tailwindcss(), usgsNighttimeProxyPlugin(), maplibreImageSourceRacePatch()],
   build: {
     target: 'esnext',
     rollupOptions: {
@@ -284,6 +327,19 @@ export default defineConfig({
   optimizeDeps: {
     esbuildOptions: {
       target: 'esnext',
+      // Dev pre-bundling bypasses Vite transforms, so apply the same MapLibre patch here.
+      plugins: [
+        {
+          name: 'maplibre-image-source-race-patch',
+          setup(build) {
+            build.onLoad({ filter: /[\\/]maplibre-gl[\\/]dist[\\/]maplibre-gl\.js$/ }, async (args) => {
+              const code = await readFile(args.path, 'utf8');
+              if (!MAPLIBRE_RACE_TARGET.test(code)) throw new Error(MAPLIBRE_RACE_MISMATCH);
+              return { contents: code.replace(MAPLIBRE_RACE_TARGET, MAPLIBRE_RACE_REPLACEMENT), loader: 'js' };
+            });
+          },
+        },
+      ],
     },
   },
   server: {

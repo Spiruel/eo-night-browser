@@ -52,7 +52,12 @@ import {
   getPresetBandComposite,
   openSceneMultiCogSource,
 } from '../services/deckRasterPipeline';
-import { useProxyState } from '../services/proxyHealth';
+import { useActiveProxyIndex, useProxyState } from '../services/proxyHealth';
+import {
+  loadStaticFullresManifest,
+  useStaticFullresReady,
+} from '../services/staticFullres';
+import { trackEventOnce } from '../services/telemetry';
 import { HistogramChart } from './HistogramChart';
 
 interface MapWorkspaceProps {
@@ -143,6 +148,99 @@ interface MapWorkspaceProps {
   onRemoveCustomOverlay?: (id: string) => void;
 }
 
+type ImageCoords = [[number, number], [number, number], [number, number], [number, number]];
+
+/**
+ * MapLibre 5.x ImageSource races when updateImage() is called while a previous
+ * load is still in flight: the aborted load's catch nulls the new load's
+ * AbortController, which then throws "Cannot read properties of null (reading
+ * 'signal')" and the new image never appears. So: skip no-op updates, and while
+ * a load is in flight remember only the latest request and apply it once the
+ * source has finished loading.
+ */
+const imageSourceState = new WeakMap<
+  maplibregl.Map,
+  Map<
+    string,
+    {
+      appliedUrl?: string;
+      appliedCoords?: string;
+      pending?: { url: string; coordinates: ImageCoords };
+      timer?: number;
+    }
+  >
+>();
+
+const coordsKey = (c: ImageCoords) => c.flat().join(',');
+
+function sourceStateFor(map: maplibregl.Map, sourceId: string) {
+  let byId = imageSourceState.get(map);
+  if (!byId) {
+    byId = new Map();
+    imageSourceState.set(map, byId);
+  }
+  let st = byId.get(sourceId);
+  if (!st) {
+    st = {};
+    byId.set(sourceId, st);
+  }
+  return st;
+}
+
+/** Record what a freshly added image source is loading, so identical updates are skipped. */
+function noteImageSourceAdded(map: maplibregl.Map, sourceId: string, url: string, coordinates: ImageCoords): void {
+  const st = sourceStateFor(map, sourceId);
+  if (st.timer) window.clearTimeout(st.timer);
+  st.timer = undefined;
+  st.pending = undefined;
+  st.appliedUrl = url;
+  st.appliedCoords = coordsKey(coordinates);
+}
+
+function updateImageSafely(map: maplibregl.Map, sourceId: string, url: string, coordinates: ImageCoords): void {
+  const st = sourceStateFor(map, sourceId);
+  const cKey = coordsKey(coordinates);
+  // Full string compare: data URLs of same-size renders can share long suffixes.
+  if (st.appliedUrl === url && st.appliedCoords === cKey && !st.pending) return;
+  const src = map.getSource(sourceId) as ImageSource | undefined;
+  if (!src) return;
+  if (!src.loaded()) {
+    st.pending = { url, coordinates };
+    if (!st.timer) {
+      st.timer = window.setTimeout(() => {
+        st.timer = undefined;
+        const next = st.pending;
+        st.pending = undefined;
+        if (next) updateImageSafely(map, sourceId, next.url, next.coordinates);
+      }, 50);
+    }
+    return;
+  }
+  st.pending = undefined;
+  st.appliedUrl = url;
+  st.appliedCoords = cKey;
+  src.updateImage({ url, coordinates });
+}
+
+/**
+ * Map error handler. Registering any 'error' listener stops MapLibre printing
+ * every map error with console.error. One known-harmless MapLibre 5.x race
+ * (an ImageSource load that was superseded or torn down mid-flight reads a
+ * nulled AbortController: "Cannot read properties of null (reading 'signal')")
+ * is logged at debug level; everything else stays visible as a warning.
+ */
+function handleMapError(label: string) {
+  return (e: { error?: unknown; sourceId?: string }) => {
+    const err = e.error as Error | undefined;
+    const msg = err?.message ?? String(e.error);
+    if (err instanceof TypeError && msg.includes("reading 'signal'")) {
+      console.debug(`[NightSight] ${label}: ignored superseded image load`, e.sourceId ?? '');
+      return;
+    }
+    console.warn(`[NightSight] ${label} error${e.sourceId ? ` (${e.sourceId})` : ''}:`, e.error);
+  };
+}
+
 type GpuSourceEntry = { scene: StacItem; source: MultiCOGSource };
 
 /**
@@ -184,6 +282,9 @@ function openGpuSourcesProgressively(
       (err) => {
         if (cancelled) return;
         console.warn(`[NightSight] GPU source failed for ${scene.id}:`, err);
+        trackEventOnce(`gpu_source_failed:${scene.id}`, 'gpu_source_failed', {
+          message: String((err as Error)?.message ?? err).slice(0, 200),
+        });
         failed += 1;
         settle();
       }
@@ -375,6 +476,29 @@ function getMapStyleForBasemap(basemapId: EsriBasemapId): StyleSpecification | s
     return cfg.vectorStyleUrl;
   }
   return buildEsriStyle(basemapId);
+}
+
+// Scene outlines sit directly beneath imagery: visible over the bare basemap
+// while searching, but never drawn across a visualised swath.
+const FOOTPRINT_LAYER_IDS = ['footprints-fill', 'footprints-line', 'compare-lhs-footprint-line'];
+const IMAGERY_LAYER_PREFIXES = [
+  'active-raster-layer',
+  'compare-raster-layer',
+  'nightsight-gpu-', // deck.gl MultiCOGLayers (interleaved into the MapLibre style)
+  'custom-overlay-',
+];
+
+function keepFootprintsBelowImagery(map: maplibregl.Map): void {
+  const order = map.getLayersOrder();
+  const firstImagery = order.findIndex((id) =>
+    IMAGERY_LAYER_PREFIXES.some((prefix) => id.startsWith(prefix))
+  );
+  if (firstImagery < 0) return;
+  const anchor = order[firstImagery];
+  for (const id of FOOTPRINT_LAYER_IDS) {
+    // Only move when out of place, so the resulting styledata event is a no-op.
+    if (order.indexOf(id) > firstImagery) map.moveLayer(id, anchor);
+  }
 }
 
 function getVectorLabelInsertBeforeId(map: maplibregl.Map): string | undefined {
@@ -915,11 +1039,25 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           : [],
     [primaryMosaicTiles, activeScene]
   );
+  const proxyState = useProxyState();
+  const activeProxyIndex = useActiveProxyIndex();
+  const staticFullresReady = useStaticFullresReady();
+  useEffect(() => {
+    if (proxyState === 'unreachable') void loadStaticFullresManifest();
+  }, [proxyState]);
+  // Sources reopen when the app fails over to another proxy. With every proxy
+  // blocked they switch to the full-res highlight crops on github.io, which
+  // cover only part of each scene, so the CPU overview stays visible beneath.
+  const gpuSourceMode =
+    proxyState !== 'unreachable'
+      ? `live${activeProxyIndex}`
+      : staticFullresReady
+        ? 'static'
+        : 'none';
   const primaryGpuKey =
     primaryTargetScenes.length > 0
-      ? `${primaryTargetScenes.map((s) => s.id).join('+')}:${primaryBandSpec.bands.join(',')}`
+      ? `${primaryTargetScenes.map((s) => s.id).join('+')}:${primaryBandSpec.bands.join(',')}:${gpuSourceMode}`
       : null;
-  const proxyState = useProxyState();
   const gpuPrimaryActive = Boolean(
     proxyState !== 'unreachable' &&
     primaryGpuKey &&
@@ -942,7 +1080,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   }, [swipeEnabled, juxtaposeMode, compareRenderedTiles, compareScene]);
   const compareGpuKey =
     compareTargetScenes.length > 0
-      ? `${compareTargetScenes.map((s) => s.id).join('+')}:${compareBandSpec.bands.join(',')}`
+      ? `${compareTargetScenes.map((s) => s.id).join('+')}:${compareBandSpec.bands.join(',')}:${gpuSourceMode}`
       : null;
   const gpuCompareActive = Boolean(
     proxyState !== 'unreachable' &&
@@ -1281,6 +1419,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           url: tile.rendered.mapDataUrl ?? tile.rendered.dataUrl,
           coordinates: coords,
         });
+        noteImageSourceAdded(map, sourceId, tile.rendered.mapDataUrl ?? tile.rendered.dataUrl, coords);
         map.addLayer(
           {
             id: layerId,
@@ -1303,12 +1442,13 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       for (let rev = 0; rev < primaryLayerIdsRef.current.length; rev++) {
         const tileIdx = tilesToRender.length - 1 - rev;
         const tile = tilesToRender[tileIdx];
-        const src = map.getSource(`active-raster-source-${tileIdx}`) as ImageSource | undefined;
-        if (src && tile) {
-          src.updateImage({
-            url: tile.rendered.mapDataUrl ?? tile.rendered.dataUrl,
-            coordinates: tile.rendered.mapCoordinates ?? getSceneCornerCoordinates(tile.scene),
-          });
+        if (tile) {
+          updateImageSafely(
+            map,
+            `active-raster-source-${tileIdx}`,
+            tile.rendered.mapDataUrl ?? tile.rendered.dataUrl,
+            tile.rendered.mapCoordinates ?? getSceneCornerCoordinates(tile.scene)
+          );
         }
       }
     }
@@ -1516,6 +1656,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       attributionControl: false,
     });
 
+    map.on('error', handleMapError('map'));
+    map.on('styledata', () => keepFootprintsBelowImagery(map));
     map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
     map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-left');
     map.addControl(
@@ -2100,6 +2242,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           url: tile.rendered.mapDataUrl ?? tile.rendered.dataUrl,
           coordinates: coords,
         });
+        noteImageSourceAdded(cmap, sourceId, tile.rendered.mapDataUrl ?? tile.rendered.dataUrl, coords);
         cmap.addLayer(
           {
             id: layerId,
@@ -2122,12 +2265,13 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       for (let rev = 0; rev < compareLayerIdsRef.current.length; rev++) {
         const tileIdx = tilesToRender.length - 1 - rev;
         const tile = tilesToRender[tileIdx];
-        const src = cmap.getSource(`compare-raster-source-${tileIdx}`) as ImageSource | undefined;
-        if (src && tile) {
-          src.updateImage({
-            url: tile.rendered.mapDataUrl ?? tile.rendered.dataUrl,
-            coordinates: tile.rendered.mapCoordinates ?? getSceneCornerCoordinates(tile.scene),
-          });
+        if (tile) {
+          updateImageSafely(
+            cmap,
+            `compare-raster-source-${tileIdx}`,
+            tile.rendered.mapDataUrl ?? tile.rendered.dataUrl,
+            tile.rendered.mapCoordinates ?? getSceneCornerCoordinates(tile.scene)
+          );
         }
       }
     }
@@ -2227,6 +2371,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       zoom: initZoom,
       attributionControl: false,
     });
+    cmap.on('error', handleMapError('compare map'));
+    cmap.on('styledata', () => keepFootprintsBelowImagery(cmap));
 
     const compareDeckOverlay = new MapboxOverlay({ interleaved: true, layers: [] });
     cmap.addControl(compareDeckOverlay as unknown as maplibregl.IControl);

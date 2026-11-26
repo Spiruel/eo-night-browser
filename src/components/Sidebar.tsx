@@ -2824,7 +2824,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           }}
                           className="flex-1 min-w-0 bg-[#0a0d12] border border-[#283240] rounded-[2px] px-2 py-1 text-[11px] font-mono text-[#eef2f6]"
                         >
-                          {daytimeCandidates.map((c) => {
+                          {/* Chronological for display; daytimeCandidates itself stays best-match-first */}
+                          {[...daytimeCandidates]
+                            .sort(
+                              (a, b) =>
+                                a.properties.datetime
+                                  .slice(0, 10)
+                                  .localeCompare(b.properties.datetime.slice(0, 10)) ||
+                                `${a.properties['landsat:wrs_path']}/${a.properties['landsat:wrs_row']}`.localeCompare(
+                                  `${b.properties['landsat:wrs_path']}/${b.properties['landsat:wrs_row']}`
+                                )
+                            )
+                            .map((c) => {
                             const cc = c.properties['eo:cloud_cover'];
                             const ccStr =
                               cc !== undefined ? `${cc.toFixed(0)}% cld` : 'Scene';

@@ -68,13 +68,14 @@ export const MapNotice: React.FC<MapNoticeProps> = ({
               <span className="font-mono break-all">{PROXY_HOST}</span>, which
               streams Landsat data from USGS. This is usually a workplace,
               university or VPN web filter, or a browser privacy extension,
-              blocking <span className="font-mono">*.workers.dev</span>.
+              blocking those domains.
             </p>
             <p>
-              Curated Highlights still load at preview resolution. Live search
-              and full-resolution streaming need the proxy: try another network
-              (e.g. a phone hotspot), turn off your VPN, or allow that domain in
-              your blocker.
+              Curated Highlights still load: full resolution around each
+              highlight, preview resolution elsewhere. Live search and other
+              scenes need the proxy: try another network
+              (e.g. a phone hotspot), turn off your VPN, or allow those domains
+              in your blocker.
             </p>
             <button
               type="button"

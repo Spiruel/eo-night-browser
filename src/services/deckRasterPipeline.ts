@@ -21,7 +21,8 @@ import type {
   UpsamplingMode,
   VisualizationPresetId,
 } from '../types/landsat';
-import { API_BASE, USE_LIVE_API, isProxyUnreachable } from './proxyHealth';
+import { getApiBase, USE_LIVE_API, isProxyUnreachable } from './proxyHealth';
+import { getStaticFullresUrl } from './staticFullres';
 import { parseHexColor } from '../utils/colormaps';
 import { aoiBboxToPixelBounds, getSceneGeoExtent } from '../utils/projection';
 
@@ -105,7 +106,17 @@ export function getBandCogProxyUrl(
   if (!USE_LIVE_API || isProxyUnreachable()) return null;
   const s3Url = getS3AssetHref(item, bandKey);
   if (!s3Url) return null;
-  return `${API_BASE}/api/s3-asset?s3Url=${encodeURIComponent(s3Url)}`;
+  return `${getApiBase()}/api/s3-asset?s3Url=${encodeURIComponent(s3Url)}`;
+}
+
+/**
+ * GPU tile source: the proxy for any scene, or the full-res highlight crop on
+ * github.io when the proxy is blocked. Crops cover only part of the scene, so
+ * windowed reads that assume the full scene grid must keep using
+ * getBandCogProxyUrl.
+ */
+function getGpuBandUrl(item: StacItem, bandKey: BandKey): string | null {
+  return getBandCogProxyUrl(item, bandKey) ?? getStaticFullresUrl(item.id, bandKey);
 }
 
 export function getPresetBandComposite(
@@ -501,12 +512,12 @@ export function openSceneMultiCogSource(
 
   const inputs: Record<string, string> = {};
   for (const bk of unique) {
-    const url = getBandCogProxyUrl(scene, bk);
+    const url = getGpuBandUrl(scene, bk);
     if (!url) return null;
     inputs[bk] = url;
   }
 
-  const key = `${scene.id}:${unique.join(',')}`;
+  const key = unique.map((bk) => inputs[bk]).join('|');
   const existing = multiCogSourceCache.get(key);
   if (existing) {
     // Refresh LRU position

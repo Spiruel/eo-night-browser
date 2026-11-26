@@ -10,7 +10,7 @@ import type {
 import { BAND_METADATA, VISUALIZATION_PRESETS } from '../constants/basemaps';
 import { getColormapLut } from './colormaps';
 import {
-  API_BASE,
+  getApiBase,
   USE_LIVE_API,
   getS3AssetHref,
   signS3UrlDirect,
@@ -548,7 +548,7 @@ export function getFullBandDownloadUrl(item: StacItem, bandKey: BandKey | 'MTL.j
   }
   const ext = bandKey === 'MTL.json' ? 'MTL.json' : `${BAND_METADATA[bandKey].name.split(' ')[0]}.TIF`;
   const filename = `${item.id}_${ext}`;
-  return `${API_BASE}/api/s3-asset?s3Url=${encodeURIComponent(s3Url)}&download=${encodeURIComponent(filename)}`;
+  return `${getApiBase()}/api/s3-asset?s3Url=${encodeURIComponent(s3Url)}&download=${encodeURIComponent(filename)}`;
 }
 
 export async function downloadNativeAsset(

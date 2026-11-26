@@ -6,3 +6,5 @@ dist/
 .env.*
 public/static-cache/
 .wrangler/
+__pycache__/
+cloud-run/worker.js

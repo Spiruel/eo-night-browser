@@ -46,6 +46,8 @@ export interface HighlightPin {
   zoom: number;
   bbox: [number, number, number, number];
   aoiBbox?: [number, number, number, number];
+  /** Fixed display range for the highlight's preset, instead of the auto-stretch. */
+  displayRange?: [number, number];
   thumbnailUrl?: string;
   comparePartnerSceneId?: string;
   comparePartnerPreset?: VisualizationPresetId;
@@ -191,10 +193,11 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     dateStr: '2022-07-02',
     sceneId: 'LC08_L1GT_040216_20220702_20220707_02_T2',
     orbitMode: 'night',
-    preset: 'swir-b7-osint',
+    preset: 'thermal-b10',
     colormap: 'ember-glow',
     basemap: 'dark-osm',
     opacity: 0.96,
+    displayRange: [19.5, 22],
     footprintMode: 'active-only',
     showLabelsOverlay: true,
     compareEnabled: false,
@@ -203,7 +206,7 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     bbox: [29.5, 44.97, 32.47, 47.09],
     thumbnailUrl: './highlight-thumbs/ukraine-boyko-towers-2022.jpg',
     telemetry:
-      'SWIR B7: 10,553 DN, B10: 25.8 °C at [30.927, 45.375] in open Black Sea',
+      'B10: 25.8 °C at [30.927, 45.375] vs ~21 °C open Black Sea, SWIR B7: 10,553 DN',
     description:
       'Landsat 8 nighttime pass over the Chornomornaftohaz offshore drilling platforms (“Boyko Towers”) east of Snake Island, resolving persistent nocturnal gas well fire signatures against cold open-sea waters.',
   },
@@ -415,10 +418,10 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
       'Cloud-free Landsat 8 ascending nighttime pass (04:08 UTC / 23:08 local, sun −55.5°) over Cheniere’s Sabine Pass LNG liquefaction and export terminal on the Louisiana–Texas border, isolating glowing 2.2 µm SWIR Band 7 flare stacks as a transparent overlay directly atop satellite imagery.',
   },
   {
-    id: 'ras-tanura-refinery',
+    id: 'ras-laffan-lng',
     themeId: 'industrial',
-    title: 'Ras Tanura Refinery & Terminal',
-    subtitle: 'Eastern Province, Saudi Arabia',
+    title: 'Ras Laffan LNG Flares',
+    subtitle: 'Ras Laffan Industrial City, Qatar',
     dateStr: '2026-11-03',
     sceneId: 'LC08_L1GT_031202_20261103_20261116_02_T2',
     orbitMode: 'night',
@@ -432,14 +435,14 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     compareMode: 'split',
     juxtaposeMode: 'esri-day-satellite',
     swipePct: 54,
-    center: [50.11, 26.68],
-    zoom: 11.2,
-    bbox: [49.90, 26.50, 50.35, 26.85],
-    thumbnailUrl: './highlight-thumbs/ras-tanura-refinery.jpg',
+    center: [51.657, 25.901],
+    zoom: 11,
+    bbox: [51.45, 25.75, 51.85, 26.05],
+    thumbnailUrl: './highlight-thumbs/ras-laffan-lng.jpg',
     telemetry:
-      'SWIR B7 max: 16,849 DN, 16 flare px >6,000 DN, Clear coastal B10: 19.3–27.0 °C',
+      'SWIR B7 max: 65,535 DN (saturated), 1,586 flare px >6,000 DN, B10: 21.5–27.6 °C (peak 43.0 °C)',
     description:
-      'Cloud-free Landsat 8 ascending nighttime pass (18:32 UTC / 21:32 local, sun −62.8°) over Saudi Aramco’s Ras Tanura Refinery and Persian Gulf export terminal, resolving intense 2.2 µm SWIR flare stacks at [50.111, 26.684] atop warm coastal waters and cooler desert sands.',
+      'Landsat 8 ascending nighttime pass (18:32 UTC / 21:32 local, sun −62.8°) over Ras Laffan Industrial City, Qatar’s LNG export hub on the Gulf coast, resolving saturated 2.2 µm SWIR flare stacks at [51.550, 25.904] with Band 10 brightness temperatures up to 43 °C.',
   },
   {
     id: 'basra-oil-flares',

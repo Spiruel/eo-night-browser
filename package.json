@@ -8,7 +8,8 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "prefetch:highlights": "node scripts/prefetch-static-highlights.mjs",
-    "build:pages": "node scripts/prefetch-static-highlights.mjs && VITE_STATIC_PAGES=true tsc -b && VITE_STATIC_PAGES=true vite build",
+    "prefetch:fullres": "uv run --no-project --with rasterio python scripts/prefetch_fullres_highlights.py",
+    "build:pages": "node scripts/prefetch-static-highlights.mjs && npm run prefetch:fullres && VITE_STATIC_PAGES=true tsc -b && VITE_STATIC_PAGES=true vite build",
     "deploy:pages": "npm run build:pages && node scripts/deploy-gh-pages.mjs",
     "preview": "vite preview"
   },

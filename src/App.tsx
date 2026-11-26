@@ -53,6 +53,7 @@ import {
 import { Sidebar } from './components/Sidebar';
 import { MapWorkspace } from './components/MapWorkspace';
 import { MapNotice } from './components/MapNotice';
+import { trackEventOnce } from './services/telemetry';
 import {
   isProxyUnreachable,
   preserveDebugParam,
@@ -424,6 +425,22 @@ export const App: React.FC = () => {
   const [loadingProgress, setLoadingProgress] = useState<number | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
 
+  // Aggregate error telemetry (deduped per message, no personal data).
+  useEffect(() => {
+    if (renderError) {
+      trackEventOnce(`imagery_error:${renderError}`, 'imagery_error', {
+        message: renderError.slice(0, 200),
+      });
+    }
+  }, [renderError]);
+  useEffect(() => {
+    if (searchError) {
+      trackEventOnce(`search_error:${searchError}`, 'search_error', {
+        message: searchError.slice(0, 200),
+      });
+    }
+  }, [searchError]);
+
   // Visualization parameters
   const [preset, setPreset] = useState<VisualizationPresetId>(INITIAL_PRESET);
   const [colormap, setColormap] = useState<ColormapName>(INITIAL_COLORMAP);
@@ -473,6 +490,8 @@ export const App: React.FC = () => {
     {}
   );
   const autoStretchNextRenderRef = useRef<boolean>(true);
+  const activeHighlightIdRef = useRef(activeHighlightId);
+  activeHighlightIdRef.current = activeHighlightId;
 
   // Map layer visibility & ordering
   const [showImageryLayer, setShowImageryLayer] = useState(true);
@@ -824,10 +843,11 @@ export const App: React.FC = () => {
         skipMapWarp: true,
       });
       if (probe) {
-        const [recMin, recMax] = getRecommendedRangeForPreset(
-          probe.stats,
-          preset
-        );
+        const hl = HIGHLIGHT_PINS.find((h) => h.id === activeHighlightIdRef.current);
+        const [recMin, recMax] =
+          hl?.displayRange && hl.sceneId === activeScene.id && hl.preset === preset
+            ? hl.displayRange
+            : getRecommendedRangeForPreset(probe.stats, preset);
         effectiveMin = recMin;
         effectiveMax = recMax;
         setMinVal(recMin);

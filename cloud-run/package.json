@@ -1,0 +1,5 @@
+{
+  "name": "nightsight-usgs-proxy-cloud-run",
+  "private": true,
+  "type": "module"
+}
