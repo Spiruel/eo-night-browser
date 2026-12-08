@@ -26,7 +26,7 @@ interface CubicAxisTable {
   nearest: Int32Array;
 }
 
-function sampleBandRange(band: Uint16Array): { p2: number; p98: number } {
+function sampleBandRange(band: Uint16Array | Float32Array): { p2: number; p98: number } {
   const step = Math.max(1, Math.floor(band.length / 12000));
   const samples: number[] = [];
   for (let i = 0; i < band.length; i += step) {
@@ -79,7 +79,8 @@ function upsampleBandGrid(
 ): Uint16Array {
   const srcW = band.width;
   const srcH = band.height;
-  const data = band.data;
+  const data =
+    band.data instanceof Uint16Array ? band.data : new Uint16Array(band.data);
 
   if (srcW === outW && srcH === outH) {
     return data;
@@ -300,10 +301,42 @@ export function computeStats(
   };
 }
 
+function upsampleFloatBandGrid(
+  band: RasterOverview,
+  outW: number,
+  outH: number
+): Float32Array {
+  const srcW = band.width;
+  const srcH = band.height;
+  const data =
+    band.data instanceof Float32Array ? band.data : new Float32Array(band.data);
+  if (srcW === outW && srcH === outH) return data;
+
+  const out = new Float32Array(outW * outH);
+  const xMap = new Int32Array(outW);
+  for (let x = 0; x < outW; x++) {
+    xMap[x] = Math.min(srcW - 1, Math.floor((x / outW) * srcW));
+  }
+  for (let y = 0; y < outH; y++) {
+    const srcRow = Math.min(srcH - 1, Math.floor((y / outH) * srcH)) * srcW;
+    const dstRow = y * outW;
+    for (let x = 0; x < outW; x++) {
+      out[dstRow + x] = data[srcRow + xMap[x]];
+    }
+  }
+  return out;
+}
+
 export function getRecommendedRangeForPreset(
   stats: RasterStats,
   preset: VisualizationPresetId
 ): [number, number] {
+  if (preset === 's2-night-lights') return [0.068, 0.45];
+  if (preset === 's2-true-color-rgb') return [0.055, 0.45];
+  if (preset === 's2-swir-rgb') return [0.012, 1.4];
+  if (preset === 's2-swir-flares') return [0.012, 1.2];
+  if (preset === 's2-night-fusion') return [0.068, 0.45];
+  if (preset === 's2-nir-urban') return [0.048, 0.65];
   if (stats.validCount === 0) return [0, 30];
   if (preset === 'thermal-b10' || preset === 'thermal-b11') {
     const lo = Math.floor(stats.p2 * 10) / 10;
@@ -349,9 +382,9 @@ export interface TrueColorBalance {
 }
 
 export function computeTrueColorBalance(
-  rBand: Uint16Array,
-  gBand: Uint16Array,
-  bBand: Uint16Array,
+  rBand: Uint16Array | Float32Array,
+  gBand: Uint16Array | Float32Array,
+  bBand: Uint16Array | Float32Array,
   minVal: number,
   maxVal: number,
   sunElevationDeg = 35
@@ -385,9 +418,9 @@ export function computeTrueColorBalance(
  */
 export function computeMultiTileTrueColorBalance(
   tiles: Array<{
-    rBand: Uint16Array;
-    gBand: Uint16Array;
-    bBand: Uint16Array;
+    rBand: Uint16Array | Float32Array;
+    gBand: Uint16Array | Float32Array;
+    bBand: Uint16Array | Float32Array;
     sunElevationDeg?: number;
   }>,
   fallbackMin: number,
@@ -650,9 +683,21 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
               ? ['swir22', 'swir16', 'lwir11']
               : preset === 'true-color'
                 ? ['red', 'green', 'blue']
-                : customMath.mode === 'rgb'
-                  ? [customMath.rBand, customMath.gBand, customMath.bBand]
-                  : [customMath.indexA, customMath.indexB];
+                : preset === 's2-night-lights'
+                  ? ['green']
+                  : preset === 's2-true-color-rgb'
+                    ? ['red', 'green', 'blue']
+                    : preset === 's2-swir-rgb'
+                      ? ['swir22', 'swir16', 'nir08']
+                      : preset === 's2-swir-flares'
+                        ? ['swir22']
+                        : preset === 's2-night-fusion'
+                          ? ['green', 'swir22']
+                          : preset === 's2-nir-urban'
+                            ? ['nir08']
+                      : customMath.mode === 'rgb'
+                        ? [customMath.rBand, customMath.gBand, customMath.bBand]
+                        : [customMath.indexA, customMath.indexB];
 
   const activeBands = presetBandKeys
     .map((k) => bands[k])
@@ -674,12 +719,21 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
   const totalPixels = width * height;
 
   const resampled: Partial<Record<BandKey, Uint16Array>> = {};
+  const resampledFloat: Partial<Record<BandKey, Float32Array>> = {};
   const getGrid = (key: BandKey): Uint16Array | null => {
     if (resampled[key]) return resampled[key] ?? null;
     const raw = bands[key];
     if (!raw) return null;
     const grid = upsampleBandGrid(raw, width, height, upsampling);
     resampled[key] = grid;
+    return grid;
+  };
+  const getFloatGrid = (key: BandKey): Float32Array | null => {
+    if (resampledFloat[key]) return resampledFloat[key] ?? null;
+    const raw = bands[key];
+    if (!raw) return null;
+    const grid = upsampleFloatBandGrid(raw, width, height);
+    resampledFloat[key] = grid;
     return grid;
   };
 
@@ -916,6 +970,132 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
       rgba[pIdx] = Math.round(Math.pow(clamp01((eqR - bal.minR) / bal.spanR), invGamma) * 255);
       rgba[pIdx + 1] = Math.round(Math.pow(clamp01((eqG - bal.minG) / bal.spanG), invGamma) * 255);
       rgba[pIdx + 2] = Math.round(Math.pow(clamp01((eqB - bal.minB) / bal.spanB), invGamma) * 255);
+      rgba[pIdx + 3] = 255;
+    }
+  } else if (preset === 's2-night-lights' || preset === 's2-nir-urban') {
+    thresholdValueForStats = null;
+    const bandKey: BandKey = preset === 's2-nir-urban' ? 'nir08' : 'green';
+    const bGrid = getFloatGrid(bandKey);
+    if (!bGrid) return null;
+    unit = 'W/m²/sr/µm';
+
+    for (let i = 0; i < totalPixels; i++) {
+      const v = bGrid[i];
+      if (!Number.isFinite(v) || v > 60000) continue;
+      valuesGrid[i] = v;
+      const t = Math.pow(clamp01((v - minVal) / safeSpan), 0.62 * invGamma);
+      const cIdx = Math.min(255, Math.max(0, Math.round(t * 255))) * 3;
+      const pIdx = i * 4;
+      rgba[pIdx] = lut[cIdx];
+      rgba[pIdx + 1] = lut[cIdx + 1];
+      rgba[pIdx + 2] = lut[cIdx + 2];
+      rgba[pIdx + 3] = 255;
+    }
+  } else if (preset === 's2-true-color-rgb') {
+    thresholdValueForStats = null;
+    const rBand = getFloatGrid('red');
+    const gBand = getFloatGrid('green');
+    const bBand = getFloatGrid('blue');
+    if (!rBand || !gBand || !bBand) return null;
+    unit = 'W/m²/sr/µm';
+
+    for (let i = 0; i < totalPixels; i++) {
+      const vR = rBand[i];
+      const vG = gBand[i];
+      const vB = bBand[i];
+      if (!Number.isFinite(vR) || !Number.isFinite(vG) || !Number.isFinite(vB) || vR > 60000 || vG > 60000 || vB > 60000) {
+        continue;
+      }
+      valuesGrid[i] = (vR + vG + vB) / 3;
+      const r = Math.max(0.012, Math.pow(clamp01((vR - minVal) / safeSpan), 0.65 * invGamma));
+      const g = Math.max(0.016, Math.pow(clamp01((vG - (minVal + 0.013)) / safeSpan), 0.65 * invGamma));
+      const b = Math.max(0.028, Math.pow(clamp01((vB - (minVal + 0.027)) / safeSpan), 0.65 * invGamma));
+      const pIdx = i * 4;
+      rgba[pIdx] = Math.round(r * 255);
+      rgba[pIdx + 1] = Math.round(g * 255);
+      rgba[pIdx + 2] = Math.round(b * 255);
+      rgba[pIdx + 3] = 255;
+    }
+  } else if (preset === 's2-swir-rgb') {
+    thresholdValueForStats = null;
+    const rBand = getFloatGrid('swir22');
+    const gBand = getFloatGrid('swir16');
+    const bBand = getFloatGrid('nir08');
+    if (!rBand || !gBand || !bBand) return null;
+    unit = 'W/m²/sr/µm';
+
+    for (let i = 0; i < totalPixels; i++) {
+      const vR = rBand[i];
+      const vG = gBand[i];
+      const vB = bBand[i];
+      if (!Number.isFinite(vR) || !Number.isFinite(vG) || !Number.isFinite(vB) || vR > 60000 || vG > 60000 || vB > 60000) {
+        continue;
+      }
+      valuesGrid[i] = vR;
+      const r = Math.max(0.012, Math.pow(clamp01((vR - minVal) / safeSpan), 0.45 * invGamma));
+      const g = Math.max(0.016, Math.pow(clamp01((vG - Math.max(0.025, minVal * 2)) / (safeSpan * 1.3)), 0.48 * invGamma));
+      const b = Math.max(0.028, Math.pow(clamp01((vB - 0.052) / Math.max(0.35, safeSpan * 0.5)), 0.55 * invGamma));
+      const pIdx = i * 4;
+      rgba[pIdx] = Math.round(r * 255);
+      rgba[pIdx + 1] = Math.round(g * 255);
+      rgba[pIdx + 2] = Math.round(b * 255);
+      rgba[pIdx + 3] = 255;
+    }
+  } else if (preset === 's2-swir-flares') {
+    thresholdValueForStats = null;
+    const s12Band = getFloatGrid('swir22');
+    if (!s12Band) return null;
+    unit = 'W/m²/sr/µm';
+    const emberLut = getColormapLut('ember-glow');
+
+    for (let i = 0; i < totalPixels; i++) {
+      const v12 = s12Band[i];
+      if (!Number.isFinite(v12) || v12 > 60000) continue;
+      valuesGrid[i] = v12;
+      const rawNorm = (v12 - minVal) / safeSpan;
+      if (rawNorm <= 0) continue;
+      const alpha = Math.pow(clamp01(rawNorm / 0.045), 0.52);
+      if (alpha < 0.008) continue;
+      const colorNorm = Math.pow(clamp01(rawNorm), 0.36 * invGamma);
+      const cIdx = Math.min(255, Math.max(0, Math.round(colorNorm * 255))) * 3;
+      const pIdx = i * 4;
+      rgba[pIdx] = emberLut[cIdx];
+      rgba[pIdx + 1] = emberLut[cIdx + 1];
+      rgba[pIdx + 2] = emberLut[cIdx + 2];
+      rgba[pIdx + 3] = Math.round(alpha * 255);
+    }
+  } else if (preset === 's2-night-fusion') {
+    thresholdValueForStats = null;
+    const gBand = getFloatGrid('green');
+    const s12Band = getFloatGrid('swir22');
+    if (!gBand || !s12Band) return null;
+    unit = 'W/m²/sr/µm';
+    const emberLut = getColormapLut('ember-glow');
+
+    for (let i = 0; i < totalPixels; i++) {
+      const vG = gBand[i];
+      const v12 = s12Band[i];
+      if (!Number.isFinite(vG) || vG > 60000) continue;
+      valuesGrid[i] = Number.isFinite(v12) && v12 < 60000 ? v12 : vG;
+      const t = Math.pow(clamp01((vG - minVal) / safeSpan), 0.62 * invGamma);
+      const midBoost = Math.sin(t * Math.PI);
+      let r = clamp01(0.018 + t * 0.962);
+      let g = clamp01(0.028 + t * 0.932 + midBoost * 0.06);
+      let b = clamp01(0.052 + t * 0.828 + midBoost * 0.14);
+
+      if (Number.isFinite(v12) && v12 < 60000 && v12 > 0.012) {
+        const rawNorm = (v12 - 0.012) / 1.188;
+        const alpha = Math.pow(clamp01(rawNorm / 0.045), 0.52);
+        const colorNorm = Math.pow(clamp01(rawNorm), 0.36 * invGamma);
+        const cIdx = Math.min(255, Math.max(0, Math.round(colorNorm * 255))) * 3;
+        r = r * (1 - alpha) + (emberLut[cIdx] / 255) * alpha;
+        g = g * (1 - alpha) + (emberLut[cIdx + 1] / 255) * alpha;
+        b = b * (1 - alpha) + (emberLut[cIdx + 2] / 255) * alpha;
+      }
+      const pIdx = i * 4;
+      rgba[pIdx] = Math.round(clamp01(r) * 255);
+      rgba[pIdx + 1] = Math.round(clamp01(g) * 255);
+      rgba[pIdx + 2] = Math.round(clamp01(b) * 255);
       rgba[pIdx + 3] = 255;
     }
   } else if (preset === 'custom-math') {

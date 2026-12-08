@@ -1,30 +1,32 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import type {
-  BandKey,
-  ColormapName,
-  CompareMode,
-  CompareQueueItem,
-  CompareRenderedTile,
-  CustomMathConfig,
-  CustomOverlayLayer,
-  DateMode,
-  DaytimeCompositeInfo,
-  EsriBasemapId,
-  FootprintDisplayMode,
-  JuxtaposeMode,
-  MapCameraState,
-  MtlCalibration,
-  PinnedMarker,
-  RasterOverview,
-  RenderedSceneOutput,
-  SavedPin,
-  SearchFilters,
-  SearchSubTab,
-  SidebarTabId,
-  StacItem,
-  ThresholdMaskConfig,
-  UpsamplingMode,
-  VisualizationPresetId,
+import {
+  isSentinel2Preset,
+  isSentinel2Scene,
+  type BandKey,
+  type ColormapName,
+  type CompareMode,
+  type CompareQueueItem,
+  type CompareRenderedTile,
+  type CustomMathConfig,
+  type CustomOverlayLayer,
+  type DateMode,
+  type DaytimeCompositeInfo,
+  type EsriBasemapId,
+  type FootprintDisplayMode,
+  type JuxtaposeMode,
+  type MapCameraState,
+  type MtlCalibration,
+  type PinnedMarker,
+  type RasterOverview,
+  type RenderedSceneOutput,
+  type SavedPin,
+  type SearchFilters,
+  type SearchSubTab,
+  type SidebarTabId,
+  type StacItem,
+  type ThresholdMaskConfig,
+  type UpsamplingMode,
+  type VisualizationPresetId,
 } from './types/landsat';
 import { VISUALIZATION_PRESETS } from './constants/basemaps';
 import {
@@ -74,7 +76,7 @@ const DEFAULT_SEARCH_FILTERS: SearchFilters = {
   startDate: '2013-01-01',
   endDate: '2026-12-31',
   selectedMonths: [],
-  platforms: ['LANDSAT_9', 'LANDSAT_8'],
+  platforms: ['LANDSAT_9', 'LANDSAT_8', 'SENTINEL_2A'],
   collectionCategory: 'all',
   wrsPath: '',
   wrsRow: '',
@@ -403,7 +405,9 @@ export const App: React.FC = () => {
         ? ['LANDSAT_8']
         : URL_DATASET_PARAM === 'LANDSAT_9'
           ? ['LANDSAT_9']
-          : DEFAULT_SEARCH_FILTERS.platforms,
+          : URL_DATASET_PARAM === 'SENTINEL_2A'
+            ? ['SENTINEL_2A']
+            : DEFAULT_SEARCH_FILTERS.platforms,
   }));
 
   const [searching, setSearching] = useState(false);
@@ -645,7 +649,19 @@ export const App: React.FC = () => {
       overridePreset?: VisualizationPresetId,
       preserveAoi = false
     ) => {
-      const p = overridePreset ?? preset;
+      const rawP = overridePreset ?? preset;
+      const isS2 = isSentinel2Scene(item);
+      const p: VisualizationPresetId = isS2
+        ? isSentinel2Preset(rawP)
+          ? rawP
+          : 's2-night-fusion'
+        : isSentinel2Preset(rawP)
+          ? 'thermal-b10'
+          : rawP;
+      if (p !== preset) {
+        setPreset(p);
+        setColormap(VISUALIZATION_PRESETS[p].defaultColormap);
+      }
       cacheScenes([item]);
       setActiveScene(item);
       setLoadedBands({});
@@ -1011,7 +1027,7 @@ export const App: React.FC = () => {
     params.set('themeId', selectedThemeId);
     params.set(
       'datasetId',
-      filters.platforms.length === 1 ? filters.platforms[0] : 'LANDSAT_C2_L1'
+      filters.platforms.length === 1 ? filters.platforms[0] : 'EO_NIGHT_ALL'
     );
 
     const activeDay = activeScene?.properties.datetime.slice(0, 10);
@@ -1437,7 +1453,9 @@ export const App: React.FC = () => {
         setJuxtaposeMode(
           rightScene.id === first.scene?.id
             ? 'dual-night-spectral'
-            : 'landsat-day-pass'
+            : isSentinel2Scene(rightScene) !== isSentinel2Scene(first.scene)
+              ? 'cross-sensor-night'
+              : 'landsat-day-pass'
         );
         setDaytimeCandidates((prev) =>
           prev.some((p) => p.id === rightScene.id) ? prev : [rightScene, ...prev]
@@ -1539,20 +1557,32 @@ export const App: React.FC = () => {
         setShowLabelsOverlay(hl.showLabelsOverlay ?? true);
         setAutoSweep(false);
 
-        if (hl.compareEnabled) {
-          setCompareMode(hl.compareMode ?? 'split');
-          setJuxtaposeMode(hl.juxtaposeMode ?? 'esri-day-satellite');
-          setComparePreset(hl.comparePreset ?? 'true-color');
-          setSwipePct(hl.swipePct ?? 55);
-          setSwipeEnabled(true);
-        } else {
-          setSwipeEnabled(false);
-        }
-
         autoStretchNextRenderRef.current = true;
         handleSelectScene(primary, hl.preset, Boolean(hl.aoiBbox));
         if (hl.aoiBbox) {
           setAoiBbox(hl.aoiBbox);
+        }
+
+        if (hl.compareEnabled) {
+          setCompareMode(hl.compareMode ?? 'split');
+          const nextJMode = hl.juxtaposeMode ?? 'esri-day-satellite';
+          setJuxtaposeMode(nextJMode);
+          const nextComparePreset =
+            hl.comparePartnerPreset ?? hl.comparePreset ?? 'true-color';
+          setComparePreset(nextComparePreset);
+          setSwipePct(hl.swipePct ?? 55);
+          if (hl.comparePartnerSceneId) {
+            setAutoCompositeDaytime(false);
+            setCompareCompositeInfo(null);
+            const partner = await resolveSceneById(hl.comparePartnerSceneId);
+            if (partner) {
+              cacheScenes([partner]);
+              setCompareScene(partner);
+            }
+          }
+          setSwipeEnabled(true);
+        } else {
+          setSwipeEnabled(false);
         }
         setShowEffects(false);
         if (switchToVisualize) {
@@ -1885,7 +1915,13 @@ export const App: React.FC = () => {
     }
     setJuxtaposeMode(nextMode);
     if (nextMode === 'dual-night-spectral' && activeScene) {
-      const rightPreset = preset === 'swir-fire' ? 'split-window' : 'swir-fire';
+      const rightPreset: VisualizationPresetId = isSentinel2Scene(activeScene)
+        ? preset === 's2-night-fusion'
+          ? 's2-night-lights'
+          : 's2-night-fusion'
+        : preset === 'swir-fire'
+          ? 'split-window'
+          : 'swir-fire';
       setCompareScene(activeScene);
       setComparePreset(rightPreset);
       setSwipeEnabled(true);
@@ -1899,6 +1935,10 @@ export const App: React.FC = () => {
         colormap: VISUALIZATION_PRESETS[rightPreset].defaultColormap,
         thumbnailUrl: renderedThumbs[activeScene.id],
       });
+    } else if (nextMode === 'cross-sensor-night') {
+      setAutoCompositeDaytime(false);
+      setCompareCompositeInfo(null);
+      setSwipeEnabled(true);
     } else if (nextMode === 'landsat-day-pass' && activeScene) {
       if (daytimeCandidates.length > 0) {
         const leadTile = daytimeCandidates[0];

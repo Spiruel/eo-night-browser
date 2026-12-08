@@ -23,11 +23,13 @@ export interface StacAsset {
   };
 }
 
+export type SensorFamily = 'landsat' | 'sentinel2';
+
 export interface LandsatProperties {
   datetime: string;
   'view:sun_azimuth': number;
   'view:sun_elevation': number;
-  platform: 'LANDSAT_8' | 'LANDSAT_9' | string;
+  platform: 'LANDSAT_8' | 'LANDSAT_9' | 'sentinel-2a' | 'sentinel-2b' | string;
   instruments?: string[];
   'view:off_nadir'?: number;
   'eo:cloud_cover'?: number;
@@ -44,6 +46,12 @@ export interface LandsatProperties {
   'proj:transform': [number, number, number, number, number, number]; // [pxSizeX, 0, originX, 0, -pxSizeY, originY]
   created?: string;
   updated?: string;
+  sensorFamily?: SensorFamily;
+  radiometricUnit?: 'dn' | 'radiance';
+  radiometricUnitLabel?: string;
+  attribution?: string;
+  title?: string;
+  region?: string;
 }
 
 export interface StacItem {
@@ -93,7 +101,31 @@ export type VisualizationPresetId =
   | 'swir-fire'
   | 'swir-thermal-fusion'
   | 'true-color'
-  | 'custom-math';
+  | 'custom-math'
+  | 's2-night-fusion'
+  | 's2-true-color-rgb'
+  | 's2-swir-rgb'
+  | 's2-swir-flares'
+  | 's2-night-lights'
+  | 's2-nir-urban';
+
+export function isSentinel2Scene(item: StacItem | null | undefined): boolean {
+  if (!item) return false;
+  if (item.properties?.sensorFamily === 'sentinel2') return true;
+  const plat = (item.properties?.platform ?? '').toLowerCase();
+  return plat.startsWith('sentinel-2') || item.id.startsWith('S2A_') || item.id.startsWith('S2B_');
+}
+
+export function isSentinel2Preset(preset: VisualizationPresetId): boolean {
+  return (
+    preset === 's2-night-fusion' ||
+    preset === 's2-true-color-rgb' ||
+    preset === 's2-swir-rgb' ||
+    preset === 's2-swir-flares' ||
+    preset === 's2-night-lights' ||
+    preset === 's2-nir-urban'
+  );
+}
 
 export type ColormapName =
   | 'inferno'
@@ -112,7 +144,11 @@ export type FootprintDisplayMode = 'active-only' | 'all' | 'none';
 
 export type UpsamplingMode = 'bicubic' | 'nearest';
 
-export type JuxtaposeMode = 'esri-day-satellite' | 'landsat-day-pass' | 'dual-night-spectral';
+export type JuxtaposeMode =
+  | 'esri-day-satellite'
+  | 'landsat-day-pass'
+  | 'dual-night-spectral'
+  | 'cross-sensor-night';
 
 export interface CustomMathConfig {
   mode: 'rgb' | 'index';
@@ -136,19 +172,21 @@ export interface VisualizationPresetMeta {
   description: string;
   bands: BandKey[];
   isSingleBand: boolean;
-  unit: '°C' | 'Δ°C' | 'DN / Index' | 'RGB';
+  unit: '°C' | 'Δ°C' | 'DN / Index' | 'RGB' | 'W/m²/sr/µm';
   defaultColormap: ColormapName;
   defaultRange: [number, number];
+  sensorFamily?: SensorFamily;
 }
 
 export interface RasterOverview {
-  data: Uint16Array;
+  data: Uint16Array | Float32Array;
   width: number;
   height: number;
   fullWidth: number;
   fullHeight: number;
   ifdIndex: number;
   bandKey: BandKey;
+  isFloat32?: boolean;
 }
 
 export interface RasterStats {
@@ -227,7 +265,7 @@ export interface SearchFilters {
   startDate: string;
   endDate: string;
   selectedMonths: number[];
-  platforms: ('LANDSAT_8' | 'LANDSAT_9')[];
+  platforms: ('LANDSAT_8' | 'LANDSAT_9' | 'SENTINEL_2A')[];
   collectionCategory: CollectionTierFilter;
   wrsPath: string;
   wrsRow: string;

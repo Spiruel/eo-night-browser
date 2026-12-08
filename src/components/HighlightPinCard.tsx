@@ -26,6 +26,8 @@ export interface HighlightPinCardProps {
   center: [number, number];
   zoom: number;
   sceneId: string;
+  sensorFamily?: 'landsat' | 'sentinel2';
+  compareSensorFamily?: 'landsat' | 'sentinel2';
   telemetry?: string;
   description: string;
   thumbnailUrl?: string;
@@ -48,6 +50,8 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
   orbitMode = 'night',
   center,
   sceneId,
+  sensorFamily,
+  compareSensorFamily,
   telemetry,
   description,
   thumbnailUrl,
@@ -74,6 +78,10 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
   }, [active]);
 
   const presetMeta = VISUALIZATION_PRESETS[preset];
+  const isS2 = sensorFamily === 'sentinel2' || sceneId.startsWith('S2A_') || sceneId.startsWith('S2B_');
+  const isCrossSensor =
+    (sensorFamily === 'landsat' && compareSensorFamily === 'sentinel2') ||
+    (sensorFamily === 'sentinel2' && compareSensorFamily === 'landsat');
 
   const handleSaveRename = (e: React.FormEvent) => {
     e.stopPropagation();
@@ -124,11 +132,21 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
             </div>
           )}
           <span
-            title={orbitMode === 'day' ? 'Daytime Landsat' : 'Nighttime Landsat'}
-            className={`absolute bottom-0.5 left-0.5 px-1 py-0.5 rounded-[1px] text-[8px] font-semibold uppercase flex items-center ${
-              orbitMode === 'day'
-                ? 'bg-[#0c1016]/90 text-[#7ea8be]'
-                : 'bg-[#0c1016]/90 text-[#e59a24]'
+            title={
+              isCrossSensor
+                ? 'Cross-Sensor Split: Landsat vs ESA Sentinel-2A'
+                : isS2
+                  ? 'Nighttime ESA Sentinel-2A (10–20 m)'
+                  : orbitMode === 'day'
+                    ? 'Daytime Landsat'
+                    : 'Nighttime Landsat'
+            }
+            className={`absolute bottom-0.5 left-0.5 px-1 py-0.5 rounded-[1px] text-[8px] font-semibold uppercase flex items-center gap-0.5 ${
+              isS2
+                ? 'bg-[#0c1016]/90 text-[#2dd4bf]'
+                : orbitMode === 'day'
+                  ? 'bg-[#0c1016]/90 text-[#7ea8be]'
+                  : 'bg-[#0c1016]/90 text-[#e59a24]'
             }`}
           >
             {orbitMode === 'day' ? (
@@ -136,6 +154,7 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
             ) : (
               <Moon className="w-2.5 h-2.5" />
             )}
+            {isS2 && <span className="font-mono text-[7.5px]">S2</span>}
           </span>
         </div>
 
@@ -202,8 +221,25 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
                       {subtitle}
                     </div>
                   )}
-                  <div className="text-[10.5px] text-[#c5d0de] truncate">
-                    {presetMeta?.shortLabel ?? presetMeta?.label ?? preset}
+                  <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                    {isCrossSensor ? (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-[2px] text-[9px] font-mono font-semibold uppercase tracking-tight bg-[#13252a] border border-[#2dd4bf]/50 text-[#2dd4bf]">
+                        <span className="text-[#e59a24]">L8/9</span>
+                        <span className="text-[#667589]">↔</span>
+                        <span>S2A · SPLIT</span>
+                      </span>
+                    ) : isS2 ? (
+                      <span className="inline-flex items-center px-1.5 py-0.2 rounded-[2px] text-[9px] font-mono font-semibold uppercase tracking-tight bg-[#112427] border border-[#2dd4bf]/50 text-[#2dd4bf]">
+                        SENTINEL-2A · 10m
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center px-1.5 py-0.2 rounded-[2px] text-[9px] font-mono font-medium uppercase tracking-tight bg-[#1c1a14] border border-[#e59a24]/30 text-[#e59a24]/90">
+                        LANDSAT · 30m
+                      </span>
+                    )}
+                    <span className="text-[10.5px] text-[#c5d0de] truncate">
+                      {presetMeta?.shortLabel ?? presetMeta?.label ?? preset}
+                    </span>
                   </div>
                 </div>
               )}

@@ -19,8 +19,10 @@ const Film = UI_ICONS.timelapse;
 const CalendarPlus = UI_ICONS.requestAcq;
 const Download = UI_ICONS.download;
 const Info = UI_ICONS.info;
-import type {
-  BandKey,
+import {
+  isSentinel2Preset,
+  isSentinel2Scene,
+  type BandKey,
   ColormapName,
   CompareMode,
   CompareRenderedTile,
@@ -241,7 +243,11 @@ function handleMapError(label: string) {
   };
 }
 
-type GpuSourceEntry = { scene: StacItem; source: MultiCOGSource };
+type GpuSourceEntry = {
+  scene: StacItem;
+  source: MultiCOGSource;
+  bandSources?: Partial<Record<BandKey, MultiCOGSource>>;
+};
 
 /**
  * Open deck.gl-raster sources for each scene independently. `onProgress` fires
@@ -266,6 +272,36 @@ function openGpuSourcesProgressively(
     }
   };
   scenes.forEach((scene, idx) => {
+    // Sentinel-2A orthorectified bands have slightly differing outer bounding boxes (~7-12 px),
+    // so open each band as an independent 1-band MultiCOGSource and stack them on the GPU.
+    if (isSentinel2Scene(scene) && bands.length > 1) {
+      const promises = bands.map((bk) => openSceneMultiCogSource(scene, [bk]));
+      if (promises.some((p) => !p)) {
+        failed += 1;
+        settle();
+        return;
+      }
+      Promise.all(promises as Promise<MultiCOGSource>[]).then(
+        (openedSources) => {
+          if (cancelled) return;
+          const bandSources: Partial<Record<BandKey, MultiCOGSource>> = {};
+          bands.forEach((bk, bi) => {
+            bandSources[bk] = openedSources[bi];
+          });
+          slots[idx] = { scene, source: openedSources[0], bandSources };
+          onProgress(slots.filter((e): e is GpuSourceEntry => Boolean(e)));
+          settle();
+        },
+        (err) => {
+          if (cancelled) return;
+          console.warn(`[NightSight] GPU source failed for ${scene.id}:`, err);
+          failed += 1;
+          settle();
+        }
+      );
+      return;
+    }
+
     const p = openSceneMultiCogSource(scene, bands);
     if (!p) {
       failed += 1;
@@ -484,21 +520,68 @@ const FOOTPRINT_LAYER_IDS = ['footprints-fill', 'footprints-line', 'compare-lhs-
 const IMAGERY_LAYER_PREFIXES = [
   'active-raster-layer',
   'compare-raster-layer',
-  'nightsight-gpu-', // deck.gl MultiCOGLayers (interleaved into the MapLibre style)
+  'deck-layer-group', // deck.gl MultiCOGLayers (interleaved into the MapLibre style)
   'custom-overlay-',
 ];
 
+// deck.gl's interleaved overlay inserts its layers into MapLibre as group
+// layers named `deck-layer-group-*`, re-gluing each group directly before its
+// beforeId on every style change. So GPU layers must anchor to a layer we never
+// move: this invisible marker sits just above the imagery stack.
+const DECK_GROUP_PREFIX = 'deck-layer-group';
+const IMAGERY_ANCHOR_ID = 'nightsight-imagery-anchor';
+
+function firstDeckGroupId(map: maplibregl.Map): string | undefined {
+  return map.getLayersOrder().find((id) => id.startsWith(DECK_GROUP_PREFIX));
+}
+
+function addImageryAnchor(map: maplibregl.Map): void {
+  if (map.getLayer(IMAGERY_ANCHOR_ID)) return;
+  map.addLayer({ id: IMAGERY_ANCHOR_ID, type: 'background', layout: { visibility: 'none' } });
+}
+
+/** Where imagery goes when labels don't dictate it: just below the anchor. */
+function imageryAnchorBeforeId(map: maplibregl.Map): string | undefined {
+  return map.getLayer(IMAGERY_ANCHOR_ID) ? IMAGERY_ANCHOR_ID : undefined;
+}
+
+function isImageryLayerId(id: string): boolean {
+  return IMAGERY_LAYER_PREFIXES.some((prefix) => id.startsWith(prefix));
+}
+
 function keepFootprintsBelowImagery(map: maplibregl.Map): void {
   const order = map.getLayersOrder();
-  const firstImagery = order.findIndex((id) =>
-    IMAGERY_LAYER_PREFIXES.some((prefix) => id.startsWith(prefix))
-  );
+  const firstImagery = order.findIndex(isImageryLayerId);
   if (firstImagery < 0) return;
   const anchor = order[firstImagery];
   for (const id of FOOTPRINT_LAYER_IDS) {
     // Only move when out of place, so the resulting styledata event is a no-op.
     if (order.indexOf(id) > firstImagery) map.moveLayer(id, anchor);
   }
+}
+
+/**
+ * Put the Esri reference labels directly above or below the imagery stack.
+ * Positions come from the live layer order, so the GPU (deck.gl) layers count
+ * as imagery too, not just the CPU fallback raster.
+ */
+function placeEsriRefLayer(map: maplibregl.Map, labelsAboveImagery: boolean): void {
+  if (!map.getLayer('esri-ref-layer')) return;
+  const order = map.getLayersOrder().filter((id) => id !== 'esri-ref-layer');
+  const imagery = order.flatMap((id, i) => (isImageryLayerId(id) ? [i] : []));
+  let beforeId: string | undefined;
+  if (imagery.length === 0 && !(labelsAboveImagery && order.includes(IMAGERY_ANCHOR_ID))) {
+    beforeId = order[order.indexOf('esri-base-layer') + 1];
+  } else if (labelsAboveImagery) {
+    // Imagery always ends at the anchor, so labels go directly above it.
+    const anchorIdx = order.indexOf(IMAGERY_ANCHOR_ID);
+    beforeId = anchorIdx >= 0 ? order[anchorIdx + 1] : order[imagery[imagery.length - 1] + 1];
+  } else {
+    beforeId = order[imagery[0]];
+  }
+  const current = map.getLayersOrder();
+  if (current[current.indexOf('esri-ref-layer') + 1] === beforeId) return;
+  map.moveLayer('esri-ref-layer', beforeId);
 }
 
 function getVectorLabelInsertBeforeId(map: maplibregl.Map): string | undefined {
@@ -522,7 +605,6 @@ function syncOverlayLabels(
   const ids = (Array.isArray(rasterLayerIds) ? rasterLayerIds : [rasterLayerIds]).filter(
     (id) => Boolean(map.getLayer(id))
   );
-  const bottomRasterId = ids[0];
 
   if (map.getLayer('esri-ref-layer')) {
     map.setLayoutProperty(
@@ -530,13 +612,7 @@ function syncOverlayLabels(
       'visibility',
       showLabels ? 'visible' : 'none'
     );
-    const beforeId =
-      !labelsAboveRaster && bottomRasterId
-        ? bottomRasterId
-        : topBoundaryLayerId && map.getLayer(topBoundaryLayerId)
-          ? topBoundaryLayerId
-          : undefined;
-    map.moveLayer('esri-ref-layer', beforeId);
+    placeEsriRefLayer(map, labelsAboveRaster);
     return;
   }
 
@@ -660,9 +736,7 @@ function applyBasemapLayersToMap(
   map: maplibregl.Map,
   basemapId: EsriBasemapId,
   showLabels: boolean,
-  labelsAboveRaster: boolean,
-  rasterLayerIds: string | string[],
-  topBoundaryLayerId?: string
+  labelsAboveRaster: boolean
 ): void {
   const cfg = ESRI_BASEMAPS[basemapId];
 
@@ -671,16 +745,9 @@ function applyBasemapLayersToMap(
   if (map.getLayer('esri-ref-layer')) map.removeLayer('esri-ref-layer');
   if (map.getSource('esri-ref')) map.removeSource('esri-ref');
 
-  const ids = (Array.isArray(rasterLayerIds) ? rasterLayerIds : [rasterLayerIds]).filter(
-    (id) => Boolean(map.getLayer(id))
-  );
-  const bottomRasterId = ids[0];
-  const boundaryExists = Boolean(topBoundaryLayerId && map.getLayer(topBoundaryLayerId));
-  const baseBeforeId = bottomRasterId
-    ? bottomRasterId
-    : boundaryExists
-      ? topBoundaryLayerId
-      : undefined;
+  // The basemap always goes at the very bottom. Anchoring it to the CPU
+  // fallback raster put it above the GPU layers, hiding the imagery.
+  const baseBeforeId = map.getLayersOrder()[0];
 
   map.addSource('esri-base', {
     type: 'raster',
@@ -699,13 +766,6 @@ function applyBasemapLayersToMap(
   );
 
   if (cfg.referenceTileUrl) {
-    const refBeforeId =
-      !labelsAboveRaster && bottomRasterId
-        ? bottomRasterId
-        : boundaryExists
-          ? topBoundaryLayerId
-          : undefined;
-
     map.addSource('esri-ref', {
       type: 'raster',
       tiles: [cfg.referenceTileUrl],
@@ -721,8 +781,9 @@ function applyBasemapLayersToMap(
           visibility: showLabels ? 'visible' : 'none',
         },
       },
-      refBeforeId
+      baseBeforeId
     );
+    placeEsriRefLayer(map, labelsAboveRaster);
   }
 }
 
@@ -1011,7 +1072,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
   const [gpuPrimary, setGpuPrimary] = useState<{
     key: string;
-    sources: Array<{ scene: StacItem; source: MultiCOGSource }>;
+    sources: GpuSourceEntry[];
   } | null>(null);
   const [gpuPrimaryReadyKey, setGpuPrimaryReadyKey] = useState<string | null>(null);
   // Set once every scene's GPU source opened; only then may the CPU fallback hide.
@@ -1020,7 +1081,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
   const [gpuCompare, setGpuCompare] = useState<{
     key: string;
-    sources: Array<{ scene: StacItem; source: MultiCOGSource }>;
+    sources: GpuSourceEntry[];
   } | null>(null);
   const [gpuCompareReadyKey, setGpuCompareReadyKey] = useState<string | null>(null);
   const [gpuCompareCompleteKey, setGpuCompareCompleteKey] = useState<string | null>(null);
@@ -1054,12 +1115,15 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       : staticFullresReady
         ? 'static'
         : 'none';
+  const primaryAllDirectS2 =
+    primaryTargetScenes.length > 0 &&
+    primaryTargetScenes.every((s) => isSentinel2Scene(s));
   const primaryGpuKey =
     primaryTargetScenes.length > 0
-      ? `${primaryTargetScenes.map((s) => s.id).join('+')}:${primaryBandSpec.bands.join(',')}:${gpuSourceMode}`
+      ? `${primaryTargetScenes.map((s) => s.id).join('+')}:${primaryBandSpec.bands.join(',')}:${primaryAllDirectS2 ? 'direct-hf' : gpuSourceMode}`
       : null;
   const gpuPrimaryActive = Boolean(
-    proxyState !== 'unreachable' &&
+    (proxyState !== 'unreachable' || primaryAllDirectS2) &&
     primaryGpuKey &&
       gpuPrimary?.key === primaryGpuKey &&
       gpuPrimary.sources.length > 0 &&
@@ -1078,12 +1142,15 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     }
     return compareScene ? [compareScene] : [];
   }, [swipeEnabled, juxtaposeMode, compareRenderedTiles, compareScene]);
+  const compareAllDirectS2 =
+    compareTargetScenes.length > 0 &&
+    compareTargetScenes.every((s) => isSentinel2Scene(s));
   const compareGpuKey =
     compareTargetScenes.length > 0
-      ? `${compareTargetScenes.map((s) => s.id).join('+')}:${compareBandSpec.bands.join(',')}:${gpuSourceMode}`
+      ? `${compareTargetScenes.map((s) => s.id).join('+')}:${compareBandSpec.bands.join(',')}:${compareAllDirectS2 ? 'direct-hf' : gpuSourceMode}`
       : null;
   const gpuCompareActive = Boolean(
-    proxyState !== 'unreachable' &&
+    (proxyState !== 'unreachable' || compareAllDirectS2) &&
     compareGpuKey &&
       gpuCompare?.key === compareGpuKey &&
       gpuCompare.sources.length > 0 &&
@@ -1399,12 +1466,9 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       clearAllPrimaryLayers();
       lastActiveSceneIdRef.current = rasterKey;
 
-      const refLayer = map.getLayer('esri-ref-layer');
       const vectorBefore = lblAbove ? getVectorLabelInsertBeforeId(map) : undefined;
-      const beforeId =
-        lblAbove && refLayer
-          ? 'esri-ref-layer'
-          : vectorBefore ?? (map.getLayer('footprints-fill') ? 'footprints-fill' : undefined);
+      // Below any GPU group, so full-res GPU tiles draw over this overview.
+      const beforeId = firstDeckGroupId(map) ?? vectorBefore ?? imageryAnchorBeforeId(map);
 
       const nextSourceIds: string[] = [];
       const nextLayerIds: string[] = [];
@@ -1532,6 +1596,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         });
       }
 
+      addImageryAnchor(map);
+
       if (!map.getSource('aoi-box')) {
         map.addSource('aoi-box', {
           type: 'geojson',
@@ -1636,7 +1702,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         primaryLayerIdsRef.current.length > 0
           ? primaryLayerIdsRef.current
           : ['active-raster-layer'],
-        'footprints-fill'
+        IMAGERY_ANCHOR_ID
       );
       setPrimaryStyleEpoch((e) => e + 1);
     },
@@ -1865,11 +1931,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       map,
       basemap,
       latestPropsRef.current.showLabelsOverlay,
-      latestPropsRef.current.labelsAboveImagery,
-      primaryLayerIdsRef.current.length > 0
-        ? primaryLayerIdsRef.current
-        : ['active-raster-layer'],
-      'footprints-fill'
+      latestPropsRef.current.labelsAboveImagery
     );
   }, [basemap, initCustomOverlays]);
 
@@ -1884,7 +1946,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         primaryLayerIdsRef.current.length > 0
           ? primaryLayerIdsRef.current
           : ['active-raster-layer'],
-        'footprints-fill'
+        IMAGERY_ANCHOR_ID
       );
     }
 
@@ -2083,10 +2145,9 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     const vectorBefore = labelsAboveImagery
       ? getVectorLabelInsertBeforeId(map)
       : undefined;
-    const beforeId =
-      labelsAboveImagery && map.getLayer('esri-ref-layer')
-        ? 'esri-ref-layer'
-        : vectorBefore ?? (map.getLayer('footprints-fill') ? 'footprints-fill' : undefined);
+    // Esri reference labels are placed relative to the anchor (placeEsriRefLayer),
+    // so only vector-style labels change where imagery goes.
+    const beforeId = vectorBefore ?? imageryAnchorBeforeId(map);
 
     const shaderProps = buildNightSightShaderProps({
       preset,
@@ -2100,26 +2161,150 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     });
 
     // Stack back-to-front so index 0 (newest/anchor pass) sits cleanly on top
-    const layers = [...gpuPrimary.sources].reverse().map((entry, revIdx) =>
-      createNightSightCogLayer({
-        id: `nightsight-gpu-${primaryGpuKey}-${entry.scene.id}`,
-        source: entry.source,
-        composite: primaryBandSpec.composite,
-        shaderProps,
-        opacity: effectiveOpacity,
-        upsampling,
-        beforeId,
-        onViewportLoad:
-          revIdx === gpuPrimary.sources.length - 1
-            ? () => {
-                setGpuPrimaryTilesPending(false);
-                setGpuPrimaryReadyKey((prev) =>
-                  prev === primaryGpuKey ? prev : primaryGpuKey
-                );
-              }
-            : undefined,
-      })
-    );
+    const layers = [...gpuPrimary.sources].reverse().flatMap((entry, revIdx) => {
+      const isTop = revIdx === gpuPrimary.sources.length - 1;
+      const onLoad = isTop
+        ? () => {
+            setGpuPrimaryTilesPending(false);
+            setGpuPrimaryReadyKey((prev) =>
+              prev === primaryGpuKey ? prev : primaryGpuKey
+            );
+          }
+        : undefined;
+      if (entry.bandSources && preset === 's2-night-fusion' && entry.bandSources.green && entry.bandSources.swir22) {
+        const baseProps = {
+          ...buildNightSightShaderProps({
+            preset: 's2-night-lights',
+            colormap,
+            calibration,
+            minVal,
+            maxVal,
+            gamma,
+            thresholdMask,
+            customMath,
+          }),
+          mode: 8,
+        };
+        const flareProps = buildNightSightShaderProps({
+          preset: 's2-swir-flares',
+          colormap: 'ember-glow',
+          calibration,
+          minVal: 0.012,
+          maxVal: 1.2,
+          gamma,
+          thresholdMask,
+          customMath,
+        });
+        return [
+          createNightSightCogLayer({
+            id: `nightsight-gpu-${primaryGpuKey}-${entry.scene.id}-base`,
+            source: entry.bandSources.green,
+            composite: { r: 'green' },
+            shaderProps: baseProps,
+            opacity: effectiveOpacity,
+            upsampling,
+            beforeId,
+          }),
+          createNightSightCogLayer({
+            id: `nightsight-gpu-${primaryGpuKey}-${entry.scene.id}-flares`,
+            source: entry.bandSources.swir22,
+            composite: { r: 'swir22' },
+            shaderProps: flareProps,
+            opacity: effectiveOpacity,
+            upsampling,
+            beforeId,
+            onViewportLoad: onLoad,
+          }),
+        ];
+      }
+      if (entry.bandSources && preset === 's2-true-color-rgb' && entry.bandSources.red && entry.bandSources.green && entry.bandSources.blue) {
+        const rProps = { ...shaderProps, mode: 11, minVal, maxVal };
+        const gProps = { ...shaderProps, mode: 12, minVal: minVal + 0.013, maxVal: maxVal + 0.013 };
+        const bProps = { ...shaderProps, mode: 13, minVal: minVal + 0.027, maxVal: maxVal + 0.027 };
+        return [
+          createNightSightCogLayer({
+            id: `nightsight-gpu-${primaryGpuKey}-${entry.scene.id}-r`,
+            source: entry.bandSources.red,
+            composite: { r: 'red' },
+            shaderProps: rProps,
+            opacity: effectiveOpacity,
+            upsampling,
+            beforeId,
+          }),
+          createNightSightCogLayer({
+            id: `nightsight-gpu-${primaryGpuKey}-${entry.scene.id}-g`,
+            source: entry.bandSources.green,
+            composite: { r: 'green' },
+            shaderProps: gProps,
+            opacity: effectiveOpacity,
+            upsampling,
+            beforeId,
+            additiveBlend: true,
+          }),
+          createNightSightCogLayer({
+            id: `nightsight-gpu-${primaryGpuKey}-${entry.scene.id}-b`,
+            source: entry.bandSources.blue,
+            composite: { r: 'blue' },
+            shaderProps: bProps,
+            opacity: effectiveOpacity,
+            upsampling,
+            beforeId,
+            additiveBlend: true,
+            onViewportLoad: onLoad,
+          }),
+        ];
+      }
+      if (entry.bandSources && preset === 's2-swir-rgb' && entry.bandSources.swir22 && entry.bandSources.swir16 && entry.bandSources.nir08) {
+        const span = Math.max(0.05, maxVal - minVal);
+        const rProps = { ...shaderProps, mode: 11, minVal, maxVal, invGamma: 0.7 * shaderProps.invGamma };
+        const gProps = { ...shaderProps, mode: 12, minVal: Math.max(0.025, minVal * 2), maxVal: Math.max(0.025, minVal * 2) + span * 1.3, invGamma: 0.74 * shaderProps.invGamma };
+        const bProps = { ...shaderProps, mode: 13, minVal: 0.052, maxVal: 0.052 + Math.max(0.35, span * 0.5), invGamma: 0.85 * shaderProps.invGamma };
+        return [
+          createNightSightCogLayer({
+            id: `nightsight-gpu-${primaryGpuKey}-${entry.scene.id}-swir22`,
+            source: entry.bandSources.swir22,
+            composite: { r: 'swir22' },
+            shaderProps: rProps,
+            opacity: effectiveOpacity,
+            upsampling,
+            beforeId,
+          }),
+          createNightSightCogLayer({
+            id: `nightsight-gpu-${primaryGpuKey}-${entry.scene.id}-swir16`,
+            source: entry.bandSources.swir16,
+            composite: { r: 'swir16' },
+            shaderProps: gProps,
+            opacity: effectiveOpacity,
+            upsampling,
+            beforeId,
+            additiveBlend: true,
+          }),
+          createNightSightCogLayer({
+            id: `nightsight-gpu-${primaryGpuKey}-${entry.scene.id}-nir08`,
+            source: entry.bandSources.nir08,
+            composite: { r: 'nir08' },
+            shaderProps: bProps,
+            opacity: effectiveOpacity,
+            upsampling,
+            beforeId,
+            additiveBlend: true,
+            onViewportLoad: onLoad,
+          }),
+        ];
+      }
+      return [
+        createNightSightCogLayer({
+          id: `nightsight-gpu-${primaryGpuKey}-${entry.scene.id}`,
+          source: entry.source,
+          composite: primaryBandSpec.composite,
+          shaderProps,
+          opacity: effectiveOpacity,
+          upsampling,
+          beforeId,
+          onViewportLoad: onLoad,
+        }),
+      ];
+    });
     overlay.setProps({ layers });
   }, [
     primaryGpuKey,
@@ -2224,9 +2409,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
       const vectorBefore = lblAbove ? getVectorLabelInsertBeforeId(cmap) : undefined;
       const beforeId =
-        lblAbove && cmap.getLayer('esri-ref-layer')
-          ? 'esri-ref-layer'
-          : vectorBefore;
+        firstDeckGroupId(cmap) ??
+        (lblAbove && cmap.getLayer('esri-ref-layer') ? 'esri-ref-layer' : vectorBefore);
 
       // Add fill tiles from back to front so index 0 sits at the top of the mosaic
       const nextLayerIds: string[] = [];
@@ -2474,10 +2658,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       cmap,
       targetBasemap,
       latestPropsRef.current.showLabelsOverlay,
-      latestPropsRef.current.labelsAboveImagery,
-      compareLayerIdsRef.current.length > 0
-        ? compareLayerIdsRef.current
-        : ['compare-raster-layer']
+      latestPropsRef.current.labelsAboveImagery
     );
   }, [swipeEnabled, juxtaposeMode, basemap, syncCompareStyle]);
 
@@ -2569,9 +2750,10 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         : vectorBefore;
 
     const cPresetMeta = VISUALIZATION_PRESETS[comparePreset];
-    const [cMin, cMax] = compareRendered
-      ? [compareRendered.stats.p2, compareRendered.stats.p98]
-      : cPresetMeta.defaultRange;
+    const [cMin, cMax] =
+      isSentinel2Preset(comparePreset) || !compareRendered
+        ? cPresetMeta.defaultRange
+        : [compareRendered.stats.p2, compareRendered.stats.p98];
 
     const shaderProps = buildNightSightShaderProps({
       preset: comparePreset,
@@ -2584,26 +2766,149 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       customMath,
     });
 
-    const layers = [...gpuCompare.sources].reverse().map((entry, revIdx) =>
-      createNightSightCogLayer({
-        id: `nightsight-gpu-compare-${compareGpuKey}-${entry.scene.id}`,
-        source: entry.source,
-        composite: compareBandSpec.composite,
-        shaderProps,
-        opacity,
-        upsampling,
-        beforeId,
-        onViewportLoad:
-          revIdx === gpuCompare.sources.length - 1
-            ? () => {
-                setGpuCompareTilesPending(false);
-                setGpuCompareReadyKey((prev) =>
-                  prev === compareGpuKey ? prev : compareGpuKey
-                );
-              }
-            : undefined,
-      })
-    );
+    const layers = [...gpuCompare.sources].reverse().flatMap((entry, revIdx) => {
+      const isTop = revIdx === gpuCompare.sources.length - 1;
+      const onLoad = isTop
+        ? () => {
+            setGpuCompareTilesPending(false);
+            setGpuCompareReadyKey((prev) =>
+              prev === compareGpuKey ? prev : compareGpuKey
+            );
+          }
+        : undefined;
+      if (entry.bandSources && comparePreset === 's2-night-fusion' && entry.bandSources.green && entry.bandSources.swir22) {
+        const baseProps = {
+          ...buildNightSightShaderProps({
+            preset: 's2-night-lights',
+            colormap: 'grayscale',
+            calibration: compareCalibration ?? calibration,
+            minVal: 0.068,
+            maxVal: 0.45,
+            gamma: 1.0,
+            thresholdMask: { enabled: false, minTempC: 35, highlightColor: '#22d3ee' },
+            customMath,
+          }),
+          mode: 8,
+        };
+        const flareProps = buildNightSightShaderProps({
+          preset: 's2-swir-flares',
+          colormap: 'ember-glow',
+          calibration: compareCalibration ?? calibration,
+          minVal: 0.012,
+          maxVal: 1.2,
+          gamma: 1.0,
+          thresholdMask: { enabled: false, minTempC: 35, highlightColor: '#22d3ee' },
+          customMath,
+        });
+        return [
+          createNightSightCogLayer({
+            id: `nightsight-gpu-compare-${compareGpuKey}-${entry.scene.id}-base`,
+            source: entry.bandSources.green,
+            composite: { r: 'green' },
+            shaderProps: baseProps,
+            opacity,
+            upsampling,
+            beforeId,
+          }),
+          createNightSightCogLayer({
+            id: `nightsight-gpu-compare-${compareGpuKey}-${entry.scene.id}-flares`,
+            source: entry.bandSources.swir22,
+            composite: { r: 'swir22' },
+            shaderProps: flareProps,
+            opacity,
+            upsampling,
+            beforeId,
+            onViewportLoad: onLoad,
+          }),
+        ];
+      }
+      if (entry.bandSources && comparePreset === 's2-true-color-rgb' && entry.bandSources.red && entry.bandSources.green && entry.bandSources.blue) {
+        const rProps = { ...shaderProps, mode: 11, minVal: 0.055, maxVal: 0.45 };
+        const gProps = { ...shaderProps, mode: 12, minVal: 0.068, maxVal: 0.463 };
+        const bProps = { ...shaderProps, mode: 13, minVal: 0.082, maxVal: 0.477 };
+        return [
+          createNightSightCogLayer({
+            id: `nightsight-gpu-compare-${compareGpuKey}-${entry.scene.id}-r`,
+            source: entry.bandSources.red,
+            composite: { r: 'red' },
+            shaderProps: rProps,
+            opacity,
+            upsampling,
+            beforeId,
+          }),
+          createNightSightCogLayer({
+            id: `nightsight-gpu-compare-${compareGpuKey}-${entry.scene.id}-g`,
+            source: entry.bandSources.green,
+            composite: { r: 'green' },
+            shaderProps: gProps,
+            opacity,
+            upsampling,
+            beforeId,
+            additiveBlend: true,
+          }),
+          createNightSightCogLayer({
+            id: `nightsight-gpu-compare-${compareGpuKey}-${entry.scene.id}-b`,
+            source: entry.bandSources.blue,
+            composite: { r: 'blue' },
+            shaderProps: bProps,
+            opacity,
+            upsampling,
+            beforeId,
+            additiveBlend: true,
+            onViewportLoad: onLoad,
+          }),
+        ];
+      }
+      if (entry.bandSources && comparePreset === 's2-swir-rgb' && entry.bandSources.swir22 && entry.bandSources.swir16 && entry.bandSources.nir08) {
+        const rProps = { ...shaderProps, mode: 11, minVal: 0.012, maxVal: 1.4, invGamma: 0.7 };
+        const gProps = { ...shaderProps, mode: 12, minVal: 0.025, maxVal: 1.8, invGamma: 0.74 };
+        const bProps = { ...shaderProps, mode: 13, minVal: 0.052, maxVal: 0.65, invGamma: 0.85 };
+        return [
+          createNightSightCogLayer({
+            id: `nightsight-gpu-compare-${compareGpuKey}-${entry.scene.id}-swir22`,
+            source: entry.bandSources.swir22,
+            composite: { r: 'swir22' },
+            shaderProps: rProps,
+            opacity,
+            upsampling,
+            beforeId,
+          }),
+          createNightSightCogLayer({
+            id: `nightsight-gpu-compare-${compareGpuKey}-${entry.scene.id}-swir16`,
+            source: entry.bandSources.swir16,
+            composite: { r: 'swir16' },
+            shaderProps: gProps,
+            opacity,
+            upsampling,
+            beforeId,
+            additiveBlend: true,
+          }),
+          createNightSightCogLayer({
+            id: `nightsight-gpu-compare-${compareGpuKey}-${entry.scene.id}-nir08`,
+            source: entry.bandSources.nir08,
+            composite: { r: 'nir08' },
+            shaderProps: bProps,
+            opacity,
+            upsampling,
+            beforeId,
+            additiveBlend: true,
+            onViewportLoad: onLoad,
+          }),
+        ];
+      }
+      return [
+        createNightSightCogLayer({
+          id: `nightsight-gpu-compare-${compareGpuKey}-${entry.scene.id}`,
+          source: entry.source,
+          composite: compareBandSpec.composite,
+          shaderProps,
+          opacity,
+          upsampling,
+          beforeId,
+          onViewportLoad: onLoad,
+        }),
+      ];
+    });
     overlay.setProps({ layers });
   }, [
     swipeEnabled,
@@ -2714,11 +3019,25 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
   const presetMeta = VISUALIZATION_PRESETS[preset];
   const comparePresetMeta = VISUALIZATION_PRESETS[comparePreset];
+  const leftIsS2 = isSentinel2Scene(activeScene);
+  const rightIsS2 = isSentinel2Scene(compareScene);
+
+  const activeSensorTag = leftIsS2
+    ? 'SENTINEL-2A (10–20m)'
+    : activeScene?.properties.platform === 'LANDSAT_9'
+      ? 'LANDSAT 9 (30m/100m)'
+      : 'LANDSAT 8 (30m/100m)';
+
+  const leftCurtainLabel = `${activeSensorTag} — ${presetMeta.shortLabel}`;
 
   const rightCurtainLabel = (() => {
     if (juxtaposeMode === 'esri-day-satellite') return 'DAY — Esri World Imagery';
     if (juxtaposeMode === 'dual-night-spectral') {
-      return `NIGHT — ${comparePresetMeta.shortLabel}`;
+      return `${leftIsS2 ? 'SENTINEL-2A' : 'NIGHT'} — ${comparePresetMeta.shortLabel}`;
+    }
+    if (juxtaposeMode === 'cross-sensor-night' || rightIsS2) {
+      if (compareLoading) return 'SENTINEL-2A (10–20m) — Streaming COGs…';
+      return `SENTINEL-2A (10–20m) — ${comparePresetMeta.shortLabel}`;
     }
     const isCompareNight =
       compareScene !== null &&
@@ -2855,6 +3174,31 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         );
       })()}
 
+      {/* Active Single-Scene On-Map Sensor Pill (mirrors Split-Compare curtain pills) */}
+      {activeScene && !swipeEnabled && !measureMode && measurePoints.length === 0 && (
+        <div
+          className={`absolute top-14 left-1/2 -translate-x-1/2 z-20 pointer-events-none px-2.5 py-1 rounded-[2px] bg-[#11161d]/95 border text-[10.5px] font-medium shadow-[0_1px_6px_rgba(0,0,0,0.55)] flex items-center gap-2 max-w-[88vw] whitespace-nowrap ${
+            leftIsS2
+              ? 'border-[#2dd4bf]/60 text-[#2dd4bf]'
+              : 'border-[#e59a24]/50 text-[#eef2f6]'
+          }`}
+        >
+          <span
+            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+              leftIsS2 ? 'bg-[#2dd4bf]' : 'bg-[#e59a24]'
+            }`}
+          />
+          <span className="font-mono font-semibold tracking-tight shrink-0">
+            {activeSensorTag}
+          </span>
+          <span className="text-[#667589] shrink-0">·</span>
+          <span className="text-[#d6dce6] truncate">{presetMeta.shortLabel}</span>
+          <span className="hidden sm:inline font-mono text-[10px] text-[#8c9aad] shrink-0">
+            {activeScene.properties.datetime.slice(0, 10)}
+          </span>
+        </div>
+      )}
+
       {/* Secondary Synchronized Map for Compare (Split or Opacity) */}
       {swipeEnabled && (
         <>
@@ -2873,10 +3217,22 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           {compareMode === 'split' ? (
             <>
               <div className="md:hidden absolute top-14 left-2.5 right-14 z-20 pointer-events-none flex items-center justify-between gap-1.5">
-                <div className="px-2 py-1 rounded-[2px] bg-[#11161d] border border-[#2b3646] text-[10px] font-medium text-[#eef2f6] truncate shadow-[0_1px_4px_rgba(0,0,0,0.45)]">
-                  ◀ {presetMeta.shortLabel}
+                <div
+                  className={`px-2 py-1 rounded-[2px] bg-[#11161d] border text-[10px] font-medium truncate shadow-[0_1px_4px_rgba(0,0,0,0.45)] ${
+                    leftIsS2
+                      ? 'border-[#2dd4bf]/60 text-[#2dd4bf]'
+                      : 'border-[#e59a24]/50 text-[#eef2f6]'
+                  }`}
+                >
+                  ◀ {leftCurtainLabel}
                 </div>
-                <div className="px-2 py-1 rounded-[2px] bg-[#11161d] border border-[#2b3646] text-[10px] font-medium text-[#d6dce6] truncate shadow-[0_1px_4px_rgba(0,0,0,0.45)]">
+                <div
+                  className={`px-2 py-1 rounded-[2px] bg-[#11161d] border text-[10px] font-medium truncate shadow-[0_1px_4px_rgba(0,0,0,0.45)] ${
+                    rightIsS2
+                      ? 'border-[#2dd4bf]/60 text-[#2dd4bf]'
+                      : 'border-[#2b3646] text-[#d6dce6]'
+                  }`}
+                >
                   {rightCurtainLabel} ▶
                 </div>
               </div>
@@ -2891,11 +3247,23 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               >
                 <div className="w-[2px] h-full bg-[#e59a24]" />
 
-                <div className="hidden sm:block absolute top-14 right-[calc(50%+10px)] pointer-events-none px-2 py-1 rounded-[2px] bg-[#11161d] border border-[#2b3646] text-[10.5px] font-medium text-[#eef2f6] whitespace-nowrap max-w-[235px] truncate shadow-[0_1px_4px_rgba(0,0,0,0.45)]">
-                  ◀ {presetMeta.shortLabel}
+                <div
+                  className={`hidden sm:block absolute top-14 right-[calc(50%+10px)] pointer-events-none px-2 py-1 rounded-[2px] bg-[#11161d] border text-[10.5px] font-medium whitespace-nowrap max-w-[270px] truncate shadow-[0_1px_4px_rgba(0,0,0,0.45)] ${
+                    leftIsS2
+                      ? 'border-[#2dd4bf]/60 text-[#2dd4bf]'
+                      : 'border-[#e59a24]/50 text-[#eef2f6]'
+                  }`}
+                >
+                  ◀ {leftCurtainLabel}
                 </div>
 
-                <div className="hidden sm:block absolute top-14 left-[calc(50%+10px)] pointer-events-none px-2 py-1 rounded-[2px] bg-[#11161d] border border-[#2b3646] text-[10.5px] font-medium text-[#d6dce6] whitespace-nowrap max-w-[235px] truncate shadow-[0_1px_4px_rgba(0,0,0,0.45)]">
+                <div
+                  className={`hidden sm:block absolute top-14 left-[calc(50%+10px)] pointer-events-none px-2 py-1 rounded-[2px] bg-[#11161d] border text-[10.5px] font-medium whitespace-nowrap max-w-[270px] truncate shadow-[0_1px_4px_rgba(0,0,0,0.45)] ${
+                    rightIsS2
+                      ? 'border-[#2dd4bf]/60 text-[#2dd4bf]'
+                      : 'border-[#2b3646] text-[#d6dce6]'
+                  }`}
+                >
                   {rightCurtainLabel} ▶
                 </div>
 
@@ -3164,7 +3532,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
             {/* Active Overlays (flattened rows) */}
             <div className="p-3.5 space-y-3">
-              {/* Landsat Nighttime Layer */}
+              {/* Nighttime Imagery Layer */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="flex items-center gap-2 font-medium text-[#eef2f6] cursor-pointer">
@@ -3172,9 +3540,11 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                       type="checkbox"
                       checked={showImageryLayer}
                       onChange={onToggleImageryLayer}
-                      className="accent-[#e59a24] cursor-pointer"
+                      className={leftIsS2 ? 'accent-[#2dd4bf] cursor-pointer' : 'accent-[#e59a24] cursor-pointer'}
                     />
-                    <span>Landsat Nighttime Layer</span>
+                    <span>
+                      {leftIsS2 ? 'Sentinel-2A Nighttime Layer' : 'Landsat Nighttime Layer'}
+                    </span>
                   </label>
                   <span className="font-mono text-[10.5px] text-[#e59a24]">
                     {showImageryLayer ? `${Math.round(opacity * 100)}%` : 'OFF'}
@@ -3935,8 +4305,8 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               onClick={onToggleImageryLayer}
               title={
                 showImageryLayer
-                  ? 'Hide Landsat Nighttime Layer (Hold Space to peek)'
-                  : 'Show Landsat Nighttime Layer'
+                  ? 'Hide Nighttime Imagery Layer (Hold Space to peek)'
+                  : 'Show Nighttime Imagery Layer'
               }
               aria-label={showImageryLayer ? 'Hide Imagery Layer' : 'Show Imagery Layer'}
               className={`group relative w-[36px] h-[36px] flex items-center justify-center rounded-[2px] border shadow-[0_1px_4px_rgba(0,0,0,0.45)] transition-colors cursor-pointer ${

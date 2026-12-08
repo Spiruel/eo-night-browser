@@ -9,6 +9,7 @@ import type {
 
 export type ThemeId =
   | 'all-nighttime'
+  | 'sentinel2-nighttime'
   | 'wildfires'
   | 'conflict'
   | 'volcanic'
@@ -51,6 +52,8 @@ export interface HighlightPin {
   thumbnailUrl?: string;
   comparePartnerSceneId?: string;
   comparePartnerPreset?: VisualizationPresetId;
+  sensorFamily?: 'landsat' | 'sentinel2';
+  compareSensorFamily?: 'landsat' | 'sentinel2';
   telemetry: string;
   description: string;
 }
@@ -58,10 +61,17 @@ export interface HighlightPin {
 export const NIGHTTIME_THEMES: NighttimeTheme[] = [
   {
     id: 'all-nighttime',
-    name: 'Landsat Nighttime & Thermal (Default)',
+    name: 'All Nighttime Highlights (Landsat + Sentinel-2A)',
     shortLabel: 'All Nighttime',
     description:
-      'All verified nocturnal & comparative thermal highlights across wildfires, volcanic fissures, urban heat islands, and industrial flares.',
+      'All verified nocturnal highlights across NASA/USGS Landsat 8/9 (30 m / 100 m TIRS) and ESA Sentinel-2A Dec 2025 nighttime campaign (10–20 m).',
+  },
+  {
+    id: 'sentinel2-nighttime',
+    name: 'Sentinel-2A Nighttime (10 m · ESA Dec 2025)',
+    shortLabel: 'Sentinel-2A (10m)',
+    description:
+      'Experimental ESA Sentinel-2A Dec 2025 nighttime orthorectified COGs (10 m visible / 20 m SWIR radiance — no thermal bands), including direct Landsat vs Sentinel-2A split-screen comparisons.',
   },
   {
     id: 'wildfires',
@@ -466,5 +476,187 @@ export const HIGHLIGHT_PINS: HighlightPin[] = [
     telemetry: 'L9 Nighttime Ascending, Extreme SWIR Flare Clusters',
     description:
       'Intense point-source gas flaring signatures across Rumaila and Zubair oilfields resolved simultaneously in SWIR 2.2 µm and Thermal B10.',
+  },
+  {
+    id: 'ras-laffan-l8-vs-s2',
+    themeId: 'sentinel2-nighttime',
+    title: 'Ras Laffan LNG — Landsat 8 vs Sentinel-2A',
+    subtitle: 'Cross-Sensor Nighttime Comparison · Qatar',
+    dateStr: '2025-12-12',
+    sceneId: 'LC08_L1GT_031202_20261103_20261116_02_T2',
+    sensorFamily: 'landsat',
+    compareSensorFamily: 'sentinel2',
+    orbitMode: 'night',
+    preset: 'swir-thermal-fusion',
+    colormap: 'inferno',
+    basemap: 'dark-osm',
+    opacity: 0.94,
+    footprintMode: 'active-only',
+    showLabelsOverlay: true,
+    compareEnabled: true,
+    compareMode: 'split',
+    juxtaposeMode: 'cross-sensor-night',
+    comparePartnerSceneId: 'S2A_OPER_PRD_R056_V20251212T185145_20251212T185211',
+    comparePartnerPreset: 's2-night-fusion',
+    swipePct: 50,
+    center: [51.555, 25.905],
+    zoom: 12.0,
+    bbox: [51.40, 25.78, 51.72, 26.02],
+    thumbnailUrl: './highlight-thumbs/ras-laffan-lng.jpg',
+    telemetry:
+      'LEFT: Landsat 8 (30 m SWIR + 100 m TIRS) · RIGHT: ESA Sentinel-2A (10 m Lights + 20 m SWIR)',
+    description:
+      'Direct split-screen juxtaposition of Ras Laffan Industrial City LNG liquefaction facilities: swipe between NASA/USGS Landsat 8 (30 m SWIR flares + 100 m thermal plume) and ESA Sentinel-2A (10 m visible industrial lighting + 20 m SWIR flare stacks). Contains modified Copernicus Sentinel data 2025.',
+  },
+  {
+    id: 'basra-l9-vs-s2',
+    themeId: 'sentinel2-nighttime',
+    title: 'Basra & Rumaila Flares — Landsat 9 vs Sentinel-2A',
+    subtitle: 'Cross-Sensor Nighttime Comparison · Southern Iraq',
+    dateStr: '2025-12-12',
+    sceneId: 'LC09_L1GT_032205_20261102_20261102_02_T2',
+    sensorFamily: 'landsat',
+    compareSensorFamily: 'sentinel2',
+    orbitMode: 'night',
+    preset: 'swir-thermal-fusion',
+    colormap: 'inferno',
+    basemap: 'dark-osm',
+    opacity: 0.94,
+    footprintMode: 'active-only',
+    showLabelsOverlay: true,
+    compareEnabled: true,
+    compareMode: 'split',
+    juxtaposeMode: 'cross-sensor-night',
+    comparePartnerSceneId: 'S2A_OPER_PRD_R056_V20251212T185317_20251212T185339',
+    comparePartnerPreset: 's2-night-fusion',
+    swipePct: 50,
+    center: [47.46, 30.42],
+    zoom: 10.6,
+    bbox: [47.20, 30.15, 47.85, 30.70],
+    thumbnailUrl: './highlight-thumbs/basra-oil-flares.jpg',
+    telemetry:
+      'LEFT: Landsat 9 (30 m SWIR + 100 m TIRS) · RIGHT: ESA Sentinel-2A (20 m SWIR max 23.7 W/m²/sr/µm)',
+    description:
+      'Juxtaposes Landsat 9 nocturnal SWIR/TIRS observations of the Rumaila and Zubair oilfield flare clusters against ESA Sentinel-2A 10–20 m nighttime radiance. Contains modified Copernicus Sentinel data 2025.',
+  },
+  {
+    id: 's2-ras-laffan-doha',
+    themeId: 'sentinel2-nighttime',
+    title: 'Ras Laffan LNG, Doha & Bahrain (Sentinel-2A)',
+    subtitle: 'ESA Sentinel-2A · 10 m Lights + 20 m SWIR',
+    dateStr: '2025-12-12',
+    sceneId: 'S2A_OPER_PRD_R056_V20251212T185145_20251212T185211',
+    sensorFamily: 'sentinel2',
+    orbitMode: 'night',
+    preset: 's2-night-fusion',
+    basemap: 'dark-osm',
+    opacity: 0.96,
+    footprintMode: 'active-only',
+    showLabelsOverlay: true,
+    compareEnabled: false,
+    center: [51.55, 25.88],
+    zoom: 10.6,
+    bbox: [50.45, 25.05, 51.85, 26.35],
+    thumbnailUrl: './highlight-thumbs/s2-ras-laffan-doha.jpg',
+    telemetry:
+      'ESA S2A Nighttime Campaign (10 m B02–B04 / 20 m B11–B12, Radiance W/m²/sr/µm)',
+    description:
+      'Sentinel-2A nighttime pass resolving Ras Laffan LNG flare stacks, Doha metropolitan avenues, Bahrain island lighting, and offshore Persian Gulf rigs at 10–20 m resolution. Contains modified Copernicus Sentinel data 2025.',
+  },
+  {
+    id: 's2-iraq-kuwait-flares',
+    themeId: 'sentinel2-nighttime',
+    title: 'Iraq, Kuwait & Iran Gas Flares (Sentinel-2A)',
+    subtitle: 'ESA Sentinel-2A · 20 m SWIR Flares',
+    dateStr: '2025-12-12',
+    sceneId: 'S2A_OPER_PRD_R056_V20251212T185317_20251212T185339',
+    sensorFamily: 'sentinel2',
+    orbitMode: 'night',
+    preset: 's2-swir-flares',
+    basemap: 'dark-osm',
+    opacity: 0.96,
+    footprintMode: 'active-only',
+    showLabelsOverlay: true,
+    compareEnabled: false,
+    center: [48.25, 30.85],
+    zoom: 9.2,
+    bbox: [47.37, 30.03, 50.72, 31.92],
+    thumbnailUrl: './highlight-thumbs/s2-iraq-kuwait-flares.jpg',
+    telemetry:
+      'ESA S2A · B11 max 23.75 W/m²/sr/µm, B12 max 16.31 W/m²/sr/µm (20 m SWIR)',
+    description:
+      'Dense oil & gas flaring fields across southern Iraq, Kuwait, and southwestern Iran captured in calibrated 20 m SWIR and 10 m visible radiance. Contains modified Copernicus Sentinel data 2025.',
+  },
+  {
+    id: 's2-jeju-fishing-fleet',
+    themeId: 'sentinel2-nighttime',
+    title: 'Jeju Island Squid-Fishing Fleet (Sentinel-2A)',
+    subtitle: 'ESA Sentinel-2A · 10 m True Colour RGB',
+    dateStr: '2025-12-09',
+    sceneId: 'S2A_OPER_PRD_R010_V20251209T134156_20251209T134211',
+    sensorFamily: 'sentinel2',
+    orbitMode: 'night',
+    preset: 's2-true-color-rgb',
+    basemap: 'dark-osm',
+    opacity: 0.96,
+    footprintMode: 'active-only',
+    showLabelsOverlay: true,
+    compareEnabled: false,
+    center: [126.52, 33.48],
+    zoom: 9.8,
+    bbox: [125.6, 33.0, 127.4, 34.0],
+    thumbnailUrl: './highlight-thumbs/s2-jeju-fishing-fleet.jpg',
+    telemetry:
+      'ESA S2A · 10 m RGB Nighttime Radiance (B04/B03/B02)',
+    description:
+      'Coastal settlements on Jeju Island surrounded by hundreds of high-intensity offshore squid-fishing vessels resolved as pinpoint 10 m lights. Contains modified Copernicus Sentinel data 2025.',
+  },
+  {
+    id: 's2-cairo-nile-suez',
+    themeId: 'sentinel2-nighttime',
+    title: 'Cairo, Nile Delta & Suez Canal (Sentinel-2A)',
+    subtitle: 'ESA Sentinel-2A · 10 m True Colour RGB',
+    dateStr: '2025-12-03',
+    sceneId: 'S2A_OPER_PRD_R071_V20251203T200333_20251203T200413',
+    sensorFamily: 'sentinel2',
+    orbitMode: 'night',
+    preset: 's2-true-color-rgb',
+    basemap: 'dark-osm',
+    opacity: 0.96,
+    footprintMode: 'active-only',
+    showLabelsOverlay: true,
+    compareEnabled: false,
+    center: [31.35, 30.18],
+    zoom: 9.8,
+    bbox: [30.4, 29.6, 32.6, 31.1],
+    thumbnailUrl: './highlight-thumbs/s2-cairo-nile-suez.jpg',
+    telemetry:
+      'ESA S2A · 10 m RGB Nighttime Radiance (Greater Cairo & Suez Corridor)',
+    description:
+      'Dense urban arterial lighting across Greater Cairo, Nile Delta towns, and maritime shipping queues along the Suez Canal. Contains modified Copernicus Sentinel data 2025.',
+  },
+  {
+    id: 's2-jeddah-mecca',
+    themeId: 'sentinel2-nighttime',
+    title: 'Jeddah & Mecca, Saudi Arabia (Sentinel-2A)',
+    subtitle: 'ESA Sentinel-2A · 10 m True Colour RGB',
+    dateStr: '2025-12-17',
+    sceneId: 'S2A_OPER_PRD_R128_V20251217T194101_20251217T194112',
+    sensorFamily: 'sentinel2',
+    orbitMode: 'night',
+    preset: 's2-true-color-rgb',
+    basemap: 'dark-osm',
+    opacity: 0.96,
+    footprintMode: 'active-only',
+    showLabelsOverlay: true,
+    compareEnabled: false,
+    center: [39.48, 21.48],
+    zoom: 10.2,
+    bbox: [38.9, 21.1, 40.1, 21.85],
+    thumbnailUrl: './highlight-thumbs/s2-jeddah-mecca.jpg',
+    telemetry:
+      'ESA S2A · 10 m RGB Nighttime Radiance (Red Sea Coast to Mecca)',
+    description:
+      'Red Sea port city of Jeddah, illuminated desert expressways, and the intensely lit urban core of Mecca. Contains modified Copernicus Sentinel data 2025.',
   },
 ];

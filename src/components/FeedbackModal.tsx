@@ -9,7 +9,7 @@ interface FeedbackModalProps {
 }
 
 const GITHUB_ISSUES_NEW_URL =
-  'https://github.com/Spiruel/landsat-night-browser/issues/new';
+  'https://github.com/Spiruel/eo-night-browser/issues/new';
 
 // Optional opaque form relay endpoint (e.g. Formspree / FormSubmit hash / Web3Forms)
 // Keeps recipient email 100% absent from source code, bundle, and browser network calls.

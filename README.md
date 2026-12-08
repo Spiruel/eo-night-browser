@@ -1,8 +1,8 @@
-# NightSight — Open-Source Landsat Nighttime Imagery Browser
+# NightSight (`eo-night-browser`) — Open-Source EO Nighttime Imagery Browser
 
-An **open-source, Copernicus / Sentinel Hub EO Browser-inspired** geospatial web application for discovering, radiometrically calibrating, comparing, and exporting **Landsat 8 & 9 Nighttime Imagery** (ascending orbit passes, `view:sun_elevation < 0°`) over **Esri Basemaps**.
+An **open-source, Copernicus / Sentinel Hub EO Browser-inspired** geospatial web application for discovering, radiometrically calibrating, comparing, and exporting **multi-sensor nighttime Earth Observation imagery** — combining **NASA/USGS Landsat 8 & 9** (30 m SWIR / 100 m TIRS) and the **ESA Sentinel-2A Night-Time Acquisition Campaign** (10 m visible / 20 m SWIR) directly in the browser.
 
-> **Release Notes & Deep Dive:** Read [**Why Landsat Nighttime Imagery Is Invisible in Most Browsers — and How NightSight Unlocks It**](BLOGPOST.md) or launch the live app at **[`https://spiruel.github.io/landsat-night-browser/`](https://spiruel.github.io/landsat-night-browser/)**.
+> **Release Notes & Deep Dive:** Read [**Why Landsat Nighttime Imagery Is Invisible in Most Browsers — and How NightSight Unlocks It**](BLOGPOST.md) or launch the live app at **[`https://spiruel.github.io/eo-night-browser/`](https://spiruel.github.io/eo-night-browser/)**.
 
 ---
 
@@ -33,15 +33,14 @@ Across open-source web GIS catalogs and cloud EO portals, **no existing public b
 
 ---
 
-## What About Sentinel-2 Nighttime Scenes?
+## ESA Sentinel-2A Night-Time Campaign (Dec 2025 · 10–20 m)
 
-During development we audited the global **Sentinel-2** STAC archive (`sentinel-2-l1c` and `sentinel-2-l2a` on Element84 Earth Search) to check whether Sentinel-2 nighttime scenes could also be added:
+While routine Sentinel-2 operations are daytime-only (and Sentinel-2 MSI carries no thermal infrared bands), **ESA conducted a landmark Sentinel-2A Night-Time Acquisition Campaign in December 2025** (`sentinel-2-night-time-acquisitions` on CDSE, documented in `ESA-EOPSM-S2A-TN-5021`). NightSight streams **6 standout clear full-swath scenes** converted to validated `float32` Cloud-Optimised GeoTIFFs (`W/m²/sr/µm`) directly from our public Hugging Face mirror ([`spiruel/sentinel2-nighttime-cogs`](https://huggingface.co/datasets/spiruel/sentinel2-nighttime-cogs)):
 
-- **No Thermal Sensor:** Sentinel-2 MSI covers `0.44 µm – 2.19 µm` (VNIR + SWIR) only; it carries **no thermal infrared bands** to observe ambient land/water temperatures or subtle `< 400 °C` thermal anomalies at night.
-- **No Nighttime Acquisitions:** ESA acquires Sentinel-2 exclusively on descending daytime passes (~10:30 local solar time) and powers down the optical payload on ascending night orbits.
-- **Catalog Audit Proof:** Querying `view:sun_elevation < 0` across the entire Sentinel-2 archive returns only **28 tiles** per processing level (`56` items across L1C+L2A) — every single one from a dark-current calibration test on **`2017-06-26`** over the Southern Ocean (`53°S–58°S`), containing only dark sensor noise.
-
-Because Sentinel-2 has zero usable nighttime imagery, **Landsat 8 & 9 OLI/TIRS** serve as the uniquely irreplaceable open medium-resolution nighttime thermal + SWIR archive.
+- **6 Dedicated Sentinel-2A Visualisation Layers:** `S2 Night Fusion (10m Lights + 20m SWIR Flares)`, `S2 Night True Colour RGB (10m B04-B03-B02)`, `S2 SWIR Fire & Gas Flare RGB (20m B12-B11-B08)`, `S2 Industrial SWIR Flares (20m B12 Overlay)`, `S2 Night Lights Mono (10m B03 High-SNR)`, and `S2 Near-Infrared Night Glow (10m B08)`.
+- **Direct Cross-Sensor Split-Screen Comparisons:** Swipe directly between **NASA/USGS Landsat 8/9 (30 m SWIR + 100 m TIRS)** and **ESA Sentinel-2A (10–20 m)** over **Ras Laffan LNG Industrial City (Qatar)** and **Basra / Rumaila Oilfields (Iraq)**.
+- **Client-Side Sensor Search:** Toggle `Landsat 9`, `Landsat 8`, and `Sentinel-2A (10m)` in the Search tab to search across both catalogues seamlessly without sending Sentinel-2 queries to USGS STAC.
+- **Attribution:** *Contains modified Copernicus Sentinel data 2025.*
 
 ---
 
@@ -102,7 +101,7 @@ NightSight supports **100% static GitHub Pages deployment** (using the workflow 
 1. **Pre-Cached Highlight COGs (Zero CORS / Zero Backend Required):**
    - USGS LandsatLook's `/stac-server/search` and `usgs-landsat.s3.us-west-2.amazonaws.com` S3 buckets omit wildcard CORS headers, whereas `/dynamic-tiler/scenes/{id}_MTL.json` and `/dynamic-tiler/sign` return `Access-Control-Allow-Origin: *`.
    - Running `npm run build:pages` executes `scripts/prefetch-static-highlights.mjs` at CI build time, pre-caching all STAC Highlight metadata (`public/static-cache/stac-highlights.json`) and trimmed COG overview pyramids (`public/static-cache/cog/*.tif`) directly inside the static `dist/` bundle while pulling `MTL.json` calibration live from USGS.
-   - All 15 Highlight scenes (Bordeaux Wildfire '26, Ukraine Conflict '22–'23, Kīlauea, Etna, Reykjanes, Las Vegas, Los Angeles, Basra, Dungeness), date stepping, Day/Night Compare, Pins, AOI Histogram, and PNG/GeoTIFF/Python exports work statically on **`https://spiruel.github.io/landsat-night-browser/`**.
+   - All Highlight scenes (including Landsat 8/9 wildfires, Ukraine conflict, volcanic, polar LEAP, urban & industrial scenes plus the 6 ESA Sentinel-2A Dec 2025 nighttime scenes and Ras Laffan / Basra cross-sensor comparisons), date stepping, Day/Night & Cross-Sensor Compare, Pins, AOI Histogram, and PNG/GeoTIFF/Python exports work statically on **`https://spiruel.github.io/eo-night-browser/`**.
 2. **Optional Free Edge Proxy for Arbitrary Global STAC Search (`cloudflare-worker/`):**
    - To also enable live arbitrary viewport STAC queries anywhere on Earth directly on GitHub Pages, deploy the included Cloudflare Worker:
      ```bash

@@ -40,8 +40,9 @@ import {
   AlertTriangle,
   X,
 } from 'lucide-react';
-import type {
-  BandKey,
+import {
+  isSentinel2Scene,
+  type BandKey,
   CollectionTierFilter,
   ColormapName,
   CompareMode,
@@ -239,6 +240,15 @@ const PRESET_ORDER: VisualizationPresetId[] = [
   'swir-thermal-fusion',
   'true-color',
   'custom-math',
+];
+
+const S2_PRESET_ORDER: VisualizationPresetId[] = [
+  's2-night-fusion',
+  's2-true-color-rgb',
+  's2-swir-rgb',
+  's2-swir-flares',
+  's2-night-lights',
+  's2-nir-urban',
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -842,22 +852,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                   </span>
                                   <span
                                     title={
-                                      (item.properties['landsat:collection_category'] ?? 'T2') === 'T1'
-                                        ? 'Tier 1 (T1): Precision terrain-corrected scenes (≤12 m RMSE) using optical ground control points'
-                                        : (item.properties['landsat:collection_category'] ?? 'T2') === 'RT'
-                                          ? 'Real-Time (RT): Newly acquired scene awaiting final Tier 1/2 processing'
-                                          : 'Tier 2 (T2): Systematic terrain-corrected scenes — standard for nighttime passes where optical ground control points are not visible'
+                                      isSentinel2Scene(item)
+                                        ? 'ESA Sentinel-2A Dec 2025 Nighttime Campaign (10–20 m calibrated radiance)'
+                                        : (item.properties['landsat:collection_category'] ?? 'T2') === 'T1'
+                                          ? 'Tier 1 (T1): Precision terrain-corrected scenes (≤12 m RMSE) using optical ground control points'
+                                          : (item.properties['landsat:collection_category'] ?? 'T2') === 'RT'
+                                            ? 'Real-Time (RT): Newly acquired scene awaiting final Tier 1/2 processing'
+                                            : 'Tier 2 (T2): Systematic terrain-corrected scenes — standard for nighttime passes where optical ground control points are not visible'
                                     }
-                                    className="text-[10px] font-mono px-1.5 py-0.5 rounded-[2px] bg-[#1c2430] text-slate-300 cursor-help"
+                                    className={`text-[10px] font-mono px-1.5 py-0.5 rounded-[2px] cursor-help ${
+                                      isSentinel2Scene(item)
+                                        ? 'bg-[#112427] border border-[#2dd4bf]/50 text-[#2dd4bf]'
+                                        : 'bg-[#1c2430] text-slate-300'
+                                    }`}
                                   >
-                                    {item.properties['landsat:collection_category'] ??
-                                      'T2'}
+                                    {isSentinel2Scene(item)
+                                      ? 'S2A · 10m'
+                                      : (item.properties['landsat:collection_category'] ?? 'T2')}
                                   </span>
                                 </div>
                               </div>
 
                               <div className="font-mono text-[10px] text-slate-400 truncate">
-                                {item.id}
+                                {isSentinel2Scene(item) && item.properties.title
+                                  ? item.properties.title
+                                  : item.id}
                               </div>
 
                               <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
@@ -871,12 +890,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 >
                                   {isNight ? 'Night' : 'Day'} {sun.toFixed(1)}°
                                 </span>
-                                <span
-                                  title="Worldwide Reference System-2 (WRS-2) Path / Row grid cell (ascending nighttime passes use Rows 123–248)"
-                                  className="text-slate-400 font-mono cursor-help"
-                                >
-                                  WRS {pathRow}
-                                </span>
+                                {isSentinel2Scene(item) ? (
+                                  <span
+                                    title="ESA Copernicus Sentinel-2A Dec 2025 Nighttime Campaign (10 m visible / 20 m SWIR)"
+                                    className="text-[#2dd4bf] font-mono cursor-help"
+                                  >
+                                    ESA S2A
+                                  </span>
+                                ) : (
+                                  <span
+                                    title="Worldwide Reference System-2 (WRS-2) Path / Row grid cell (ascending nighttime passes use Rows 123–248)"
+                                    className="text-slate-400 font-mono cursor-help"
+                                  >
+                                    WRS {pathRow}
+                                  </span>
+                                )}
                                 {hasCloud && (
                                   <span
                                     title="Reported optical cloud cover percentage for this scene"
@@ -1098,6 +1126,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         center={hl.center}
                         zoom={hl.zoom}
                         sceneId={hl.sceneId}
+                        sensorFamily={hl.sensorFamily}
+                        compareSensorFamily={hl.compareSensorFamily}
                         telemetry={hl.telemetry}
                         description={hl.description}
                         thumbnailUrl={hl.thumbnailUrl ?? renderedThumbs[hl.sceneId]}
@@ -1151,19 +1181,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <div className="border-b border-[#252f3d] pb-3.5 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8c9aad]">
-                          Data Source &amp; Orbit
+                          Sensors &amp; Orbit
                         </span>
                         <span
-                          title="USGS Landsat Collection 2 (C2) Level-1 (L1): calibrated top-of-atmosphere radiance & thermal bands (Level-2 surface reflectance is daytime-only)"
+                          title="NASA/USGS Landsat 8/9 Collection 2 Level-1 (30 m OLI / 100 m TIRS) & ESA Sentinel-2A Dec 2025 Nighttime Campaign (10–20 m)"
                           className="text-[10px] font-mono text-slate-400 cursor-help"
                         >
-                          Landsat 8/9 C2 L1
+                          L8/9 + S2A
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-3">
-                        {(['LANDSAT_9', 'LANDSAT_8'] as const).map((plat) => {
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                        {(['LANDSAT_9', 'LANDSAT_8', 'SENTINEL_2A'] as const).map((plat) => {
                           const checked = filters.platforms.includes(plat);
+                          const isS2Plat = plat === 'SENTINEL_2A';
                           return (
                             <label
                               key={plat}
@@ -1183,12 +1214,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                     platforms: next,
                                   });
                                 }}
-                                className="rounded-[2px] border-slate-600 bg-[#0a0d12] accent-[#e59a24]"
+                                className={`rounded-[2px] border-slate-600 bg-[#0a0d12] ${
+                                  isS2Plat ? 'accent-[#2dd4bf]' : 'accent-[#e59a24]'
+                                }`}
                               />
-                              <span>
+                              <span className={isS2Plat ? 'text-[#99f6e4]' : ''}>
                                 {plat === 'LANDSAT_9'
                                   ? 'Landsat 9 (TIRS-2)'
-                                  : 'Landsat 8 (TIRS)'}
+                                  : plat === 'LANDSAT_8'
+                                    ? 'Landsat 8 (TIRS)'
+                                    : 'Sentinel-2A (10m)'}
                               </span>
                             </label>
                           );
@@ -1686,12 +1721,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {/* Compact Acquisition Metadata Line */}
                     <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-[#8c9aad]">
                       <span
-                        title="Acquisition time (UTC) and Worldwide Reference System-2 (WRS-2) Path / Row grid cell"
+                        title={
+                          isSentinel2Scene(activeScene)
+                            ? 'ESA Sentinel-2A Dec 2025 Nighttime Acquisition (UTC, 10 m visible / 20 m SWIR)'
+                            : 'Acquisition time (UTC) and Worldwide Reference System-2 (WRS-2) Path / Row grid cell'
+                        }
                         className="truncate cursor-help"
                       >
-                        {activeScene.properties.datetime.slice(11, 16)} UTC, WRS{' '}
-                        {activeScene.properties['landsat:wrs_path']}/
-                        {activeScene.properties['landsat:wrs_row']}
+                        {isSentinel2Scene(activeScene) ? (
+                          <>
+                            {activeScene.properties.datetime.slice(11, 16)} UTC,{' '}
+                            <span className="text-[#2dd4bf]">ESA S2A · 10–20m</span>
+                          </>
+                        ) : (
+                          <>
+                            {activeScene.properties.datetime.slice(11, 16)} UTC, WRS{' '}
+                            {activeScene.properties['landsat:wrs_path']}/
+                            {activeScene.properties['landsat:wrs_row']}
+                          </>
+                        )}
                         {timelinePosition && timelinePosition.total > 1
                           ? `, ${timelinePosition.current}/${timelinePosition.total} passes`
                           : ''}
@@ -1933,34 +1981,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </div>
                   )}
 
-                  {/* Copernicus-Style Visualise Cloud Cover Filter */}
-                  <div
-                    title="Filter stepped dates, calendar passes, and searches by maximum reported cloud cover (night scenes without optical cloud metadata remain included)"
-                    className="flex items-center gap-2 px-2 py-1.5 bg-[#0c1016] border border-[#252f3d] rounded-[2px]"
-                  >
-                    <Cloud className="w-3.5 h-3.5 text-[#8c9aad] shrink-0" />
-                    <span className="text-[10.5px] font-medium text-[#9aa7b8] whitespace-nowrap shrink-0">
-                      Max Cloud
-                    </span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      step={5}
-                      value={filters.maxCloudCover}
-                      onChange={(e) =>
-                        onChangeFilters({
-                          ...filters,
-                          maxCloudCover: Number(e.target.value),
-                        })
-                      }
-                      aria-label="Maximum cloud cover filter"
-                      className="flex-1 min-w-0 accent-[#e59a24] cursor-pointer"
-                    />
-                    <span className="w-10 text-right font-mono text-[10.5px] tabular-nums whitespace-nowrap shrink-0 text-[#e59a24]">
-                      {filters.maxCloudCover >= 100 ? 'Any' : `≤${filters.maxCloudCover}%`}
-                    </span>
-                  </div>
+                  {/* Copernicus-Style Visualise Cloud Cover Filter (daytime passes only; nighttime L1GT omits optical cloud metadata) */}
+                  {(filters.orbitMode === 'day-only' ||
+                    (activeScene.properties['view:sun_elevation'] ?? -1) >= 0) && (
+                    <div
+                      title="Filter daytime stepped dates, calendar passes, and searches by maximum optical cloud cover"
+                      className="flex items-center gap-2 px-2 py-1.5 bg-[#0c1016] border border-[#252f3d] rounded-[2px]"
+                    >
+                      <Cloud className="w-3.5 h-3.5 text-[#8c9aad] shrink-0" />
+                      <span className="text-[10.5px] font-medium text-[#9aa7b8] whitespace-nowrap shrink-0">
+                        Max Cloud
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={filters.maxCloudCover}
+                        onChange={(e) =>
+                          onChangeFilters({
+                            ...filters,
+                            maxCloudCover: Number(e.target.value),
+                          })
+                        }
+                        aria-label="Maximum cloud cover filter"
+                        className="flex-1 min-w-0 accent-[#e59a24] cursor-pointer"
+                      />
+                      <span className="w-10 text-right font-mono text-[10.5px] tabular-nums whitespace-nowrap shrink-0 text-[#e59a24]">
+                        {filters.maxCloudCover >= 100 ? 'Any' : `≤${filters.maxCloudCover}%`}
+                      </span>
+                    </div>
+                  )}
 
                   {/* Copernicus VisualizationPanelHeaderActions 6-icon Toolbar */}
                   <div className="grid grid-cols-6 gap-1 pt-0.5">
@@ -2381,6 +2432,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 ) : (
                   /* Layers List View (Copernicus VisualizationPanel.jsx Layer accordions) */
                   <div className="space-y-2">
+                    {isSentinel2Scene(activeScene) ? (
+                      <div className="rounded-[2px] bg-[#0e2024] border border-[#2dd4bf]/45 border-l-2 border-l-[#2dd4bf] px-2.5 py-2 space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#2dd4bf]">
+                            ESA Sentinel-2A Nighttime
+                          </span>
+                          <span className="text-[9.5px] font-mono text-[#99f6e4]">
+                            10–20 m · Radiance
+                          </span>
+                        </div>
+                        <p className="text-[10.5px] text-slate-300 leading-snug">
+                          Experimental Dec 2025 campaign (visible + SWIR, W/m²/sr/µm). No thermal TIRS bands — distinct from Landsat 8/9.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="rounded-[2px] bg-[#161b22] border border-[#252f3d] border-l-2 border-l-[#e59a24] px-2.5 py-1.5 flex items-center justify-between gap-2">
+                        <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#e59a24]">
+                          NASA/USGS Landsat 8/9
+                        </span>
+                        <span className="text-[9.5px] font-mono text-slate-400">
+                          30 m OLI · 100 m TIRS
+                        </span>
+                      </div>
+                    )}
+
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="font-semibold uppercase tracking-wider text-slate-400">
                         Layers
@@ -2395,7 +2471,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </div>
 
                     <div className="space-y-1.5">
-                      {PRESET_ORDER.map((id) => {
+                      {(isSentinel2Scene(activeScene) ? S2_PRESET_ORDER : PRESET_ORDER).map((id) => {
                         const meta = VISUALIZATION_PRESETS[id];
                         const selected = preset === id;
                         return (
@@ -2706,6 +2782,52 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   Esri Day Sat
                 </button>
               </div>
+
+              {juxtaposeMode === 'cross-sensor-night' && (
+                <div className="rounded-[2px] bg-[#0e2024] border border-[#2dd4bf]/45 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between text-[10.5px]">
+                    <span className="font-semibold uppercase tracking-wider text-[#2dd4bf]">
+                      Cross-Sensor Night Compare
+                    </span>
+                    <span className="font-mono text-[9.5px] text-slate-300">
+                      L8/9 ↔ S2A
+                    </span>
+                  </div>
+                  <div className="text-[10.5px] text-slate-300 leading-snug space-y-0.5">
+                    <div>
+                      <span className="font-mono text-[#e59a24]">LEFT:</span>{' '}
+                      Landsat 8/9 (30 m SWIR + 100 m TIRS)
+                    </div>
+                    <div>
+                      <span className="font-mono text-[#2dd4bf]">RIGHT:</span>{' '}
+                      ESA Sentinel-2A (10 m Lights + 20 m SWIR)
+                    </div>
+                  </div>
+                  {isSentinel2Scene(compareScene) && (
+                    <div className="space-y-1 pt-1 border-t border-[#1c343a]">
+                      <div className="text-[10px] font-medium text-slate-400 uppercase tracking-wider">
+                        Right Curtain (Sentinel-2A Layer)
+                      </div>
+                      <div className="grid grid-cols-3 gap-1">
+                        {S2_PRESET_ORDER.map((s2Id) => (
+                          <button
+                            key={s2Id}
+                            type="button"
+                            onClick={() => onChangeComparePreset(s2Id)}
+                            className={`py-1 px-1.5 rounded-[2px] border text-[10px] font-medium transition cursor-pointer ${
+                              comparePreset === s2Id
+                                ? 'bg-[#2dd4bf]/15 border-[#2dd4bf]/70 text-[#2dd4bf]'
+                                : 'bg-[#11161d] border-[#252f3d] text-slate-300 hover:border-[#2dd4bf]/40'
+                            }`}
+                          >
+                            {VISUALIZATION_PRESETS[s2Id].shortLabel.replace('S2 ', '')}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {juxtaposeMode === 'landsat-day-pass' && (
                 <div className="space-y-2 pt-1">
@@ -3280,10 +3402,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Institutional Grounded Footer (Copernicus Browser pattern: attribution + About / Feedback) */}
       <div className="px-3.5 py-2 bg-[#0c1016] border-t border-[#252f3d] flex items-center justify-between text-[11px] text-[#667589] shrink-0">
         <span
-          title="USGS Landsat Collection 2 (C2) Level-1 (L1): calibrated top-of-atmosphere radiance & thermal bands (Level-2 surface reflectance is daytime-only)"
-          className="font-mono text-[10.5px] cursor-help"
+          title={
+            isSentinel2Scene(activeScene) || isSentinel2Scene(compareScene)
+              ? 'Contains modified Copernicus Sentinel data 2025 (ESA Sentinel-2A Dec 2025 Nighttime Campaign) & USGS Landsat C2 L1'
+              : 'USGS Landsat Collection 2 (C2) Level-1 (L1): calibrated top-of-atmosphere radiance & thermal bands (Level-2 surface reflectance is daytime-only)'
+          }
+          className="font-mono text-[10.5px] cursor-help truncate"
         >
-          USGS Landsat C2 L1
+          {isSentinel2Scene(activeScene) || isSentinel2Scene(compareScene)
+            ? 'Copernicus Sentinel 2025 · USGS L8/9'
+            : 'USGS Landsat C2 L1'}
         </span>
         <div className="flex items-center gap-3">
           {onOpenShortcuts && (

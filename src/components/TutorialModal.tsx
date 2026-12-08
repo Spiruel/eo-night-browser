@@ -44,31 +44,31 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
   {
     id: 'about',
     title: 'Welcome to NightSight',
-    lead: 'Zero-login nighttime Earth Observation browser for USGS Landsat 8 & 9 Collection 2 Level-1.',
+    lead: 'Zero-login multi-sensor nighttime Earth Observation browser for NASA/USGS Landsat 8 & 9 and the ESA Sentinel-2A Nighttime Campaign.',
     graphic: (
       <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 bg-[#0c1016] border border-[#252f3d] rounded-[2px]">
         <div>
           <div className="text-[13px] font-bold tracking-[0.1em] text-[#eef2f6]">NIGHTSIGHT</div>
-          <div className="text-[10px] text-[#8c9aad] mt-0.5">Landsat Nighttime Scene Browser</div>
+          <div className="text-[10px] text-[#8c9aad] mt-0.5">EO Nighttime Scene Browser</div>
         </div>
         <div className="flex items-center gap-1.5 font-mono text-[10px]">
-          <span className="px-2 py-1 rounded-[2px] bg-[#18202b] border border-[#283240] text-[#e59a24]">
-            TIRS 10.9 µm
+          <span className="px-2 py-1 rounded-[2px] bg-[#18202b] border border-[#e59a24]/50 text-[#e59a24]">
+            L8/9 · 30m TIRS
           </span>
-          <span className="px-2 py-1 rounded-[2px] bg-[#18202b] border border-[#283240] text-[#d6dce6]">
-            SWIR 2.2 µm
+          <span className="px-2 py-1 rounded-[2px] bg-[#112427] border border-[#2dd4bf]/50 text-[#2dd4bf]">
+            S2A · 10m MSI
           </span>
         </div>
       </div>
     ),
     items: [
       {
-        label: 'Direct 30 m GPU Streaming',
-        detail: 'Streams native Landsat 8/9 Cloud-Optimised GeoTIFF tiles via deck.gl-raster directly in WebGL2.',
+        label: 'Direct 10–30 m GPU Streaming',
+        detail: 'Streams native Landsat 8/9 (30 m / 100 m TIRS) and ESA Sentinel-2A (10 m visible / 20 m SWIR) COGs directly in WebGL2.',
       },
       {
-        label: 'Sub-Pixel Alignment',
-        detail: 'Reprojects native UTM and Polar Stereographic (EPSG:3031) swaths on the GPU to match base maps.',
+        label: 'Cross-Sensor Split Comparisons',
+        detail: 'Swipe directly between Landsat thermal/SWIR and 10–20 m Sentinel-2A night lights & gas flares (e.g. Ras Laffan LNG, Basra).',
       },
       {
         label: 'Re-open Anytime',
@@ -100,13 +100,6 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
           <span>2026-07-24</span>
           <ChevronRight className="w-3 h-3 text-[#8c9aad]" />
         </div>
-        <div className="flex items-center justify-between gap-2 px-2 py-1 bg-[#11161d] border border-[#252f3d] rounded-[2px] text-[10px]">
-          <span className="text-[#8c9aad] shrink-0">Max Cloud</span>
-          <div className="flex-1 h-1 bg-[#252f3d] rounded-[1px] overflow-hidden">
-            <div className="h-full w-[30%] bg-[#e59a24]" />
-          </div>
-          <span className="font-mono text-[#e59a24] shrink-0">≤30%</span>
-        </div>
         <div className="grid grid-cols-5 gap-1 text-[9.5px] text-[#9aa7b8]">
           {[
             { Icon: UI_ICONS.bookmark, label: 'Pin' },
@@ -132,28 +125,28 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
         detail: 'Step individual passes, click the date to open the acquisition calendar, or click Show latest date.',
       },
       {
-        label: 'Timespan & Max Cloud',
-        detail: 'Composite up to four passes across a date window and filter passes with the Max Cloud slider.',
+        label: 'Timespan Mosaic',
+        detail: 'Composite up to four overlapping passes across a From / To date window (Max Cloud slider appears for daytime passes).',
       },
       {
         label: 'Effects & Calibration',
-        detail: 'Switch colourmaps, adjust °C / DN stretch, gamma, resampling, and anomaly threshold masks.',
+        detail: 'Switch colourmaps, adjust °C / DN (Landsat) or W/m²/sr/µm radiance (Sentinel-2A) stretch, gamma, and resampling.',
       },
     ],
   },
   {
     id: 'layers',
     title: 'Layers',
-    lead: 'Switch between calibrated thermal, SWIR hotspot, fusion, optical, and custom band maths presets.',
+    lead: 'Sensor-matched presets automatically switch between Landsat 8/9 thermal/SWIR and Sentinel-2A 10–20 m optical/SWIR.',
     graphic: (
       <div className="p-2.5 bg-[#0c1016] border border-[#252f3d] rounded-[2px] space-y-1.5">
         <div className="flex items-center justify-between px-2.5 py-1.5 bg-[#18202b] border border-[#e59a24]/70 rounded-[2px] text-[11px]">
-          <span className="font-medium text-[#eef2f6]">SWIR + Thermal Fusion (B7-B6-B10)</span>
-          <span className="font-mono text-[10px] text-[#e59a24]">RGB</span>
+          <span className="font-medium text-[#eef2f6]">Landsat · SWIR + Thermal Fusion (B7-B6-B10)</span>
+          <span className="font-mono text-[10px] text-[#e59a24]">30–100m</span>
         </div>
-        <div className="flex items-center justify-between px-2.5 py-1.5 bg-[#11161d] border border-[#252f3d] rounded-[2px] text-[11px]">
-          <span className="text-[#c5d0de]">Thermal B10 (10.9 µm) Brightness Temp</span>
-          <span className="font-mono text-[10px] text-[#8c9aad]">°C</span>
+        <div className="flex items-center justify-between px-2.5 py-1.5 bg-[#0e2024] border border-[#2dd4bf]/60 rounded-[2px] text-[11px]">
+          <span className="font-medium text-[#eef2f6]">Sentinel-2A · True Colour RGB &amp; SWIR Flares</span>
+          <span className="font-mono text-[10px] text-[#2dd4bf]">10–20m</span>
         </div>
         <div
           className="h-2 w-full rounded-[1px] border border-[#252f3d]"
@@ -166,16 +159,16 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     ),
     items: [
       {
-        label: 'Thermal B10 / B11',
-        detail: 'Planck-calibrated Brightness Temperature (°C / K) from scene MTL.json constants.',
+        label: 'Landsat (Amber)',
+        detail: 'Planck-calibrated Thermal B10/B11 (°C), Split-Window, SWIR B7 Hotspots, SWIR + Thermal Fusion, and Custom Band Maths.',
       },
       {
-        label: 'SWIR B7 Hotspots',
-        detail: 'Transparent 2.2 µm overlay isolating active fires, flares, and strikes over base maps.',
+        label: 'Sentinel-2A (Teal)',
+        detail: '6 optical/SWIR radiance layers (10 m True Colour RGB, 20 m SWIR Fire RGB, Night Fusion, NIR Glow) — no thermal TIRS bands.',
       },
       {
-        label: 'Custom Band Maths',
-        detail: 'Map any three Landsat bands to RGB or compute normalised indices (A − B) / (A + B).',
+        label: 'Clear Sensor Badges',
+        detail: 'An on-map pill at top-centre always indicates whether Landsat 8/9 or Sentinel-2A is currently displayed.',
       },
     ],
   },
@@ -200,11 +193,11 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     items: [
       {
         label: 'Filter by Theme',
-        detail: 'Switch between Wildfires, Ukraine Conflict, Volcanic, Polar Night, Urban Heat, and Industrial.',
+        detail: 'Switch between Sentinel-2A (10m), Wildfires, Ukraine Conflict, Volcanic, Polar Night, Urban Heat, and Industrial.',
       },
       {
-        label: 'Tailored Views',
-        detail: 'Each highlight applies its own spectral layer, opacity, basemap, and optional split compare.',
+        label: 'Sensor Badges',
+        detail: 'Every card is tagged LANDSAT · 30m (amber), SENTINEL-2A · 10m (teal), or L8/9 ↔ S2A · SPLIT for cross-sensor comparisons.',
       },
       {
         label: 'Return Home',
@@ -215,17 +208,17 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
   {
     id: 'compare',
     title: 'Compare',
-    lead: 'Compare two nighttime dates, two spectral layers of the same pass, or night against daytime imagery.',
+    lead: 'Compare Landsat vs. Sentinel-2A side by side, two nighttime dates, dual spectral layers, or night vs. day.',
     graphic: (
       <div className="relative h-14 bg-[#0c1016] border border-[#252f3d] rounded-[2px] overflow-hidden">
         <div className="absolute top-0 left-0 h-[4px] w-[54%] bg-[#e59a24]" />
-        <div className="absolute top-0 left-[54%] h-[4px] w-[46%] bg-[#7ea8be]" />
-        <div className="absolute inset-0 flex items-center justify-between px-3 text-[10.5px] font-mono">
-          <span className="px-1.5 py-0.5 bg-[#11161d] border border-[#283240] text-[#eef2f6]">
-            ◀ NIGHT 2026-11-23
+        <div className="absolute top-0 left-[54%] h-[4px] w-[46%] bg-[#2dd4bf]" />
+        <div className="absolute inset-0 flex items-center justify-between px-3 text-[10px] font-mono">
+          <span className="px-1.5 py-0.5 bg-[#11161d] border border-[#e59a24]/60 text-[#eef2f6]">
+            ◀ LANDSAT 8 (30m)
           </span>
-          <span className="px-1.5 py-0.5 bg-[#11161d] border border-[#283240] text-[#d6dce6]">
-            NIGHT 2026-10-14 / DAY ▶
+          <span className="px-1.5 py-0.5 bg-[#11161d] border border-[#2dd4bf]/60 text-[#2dd4bf]">
+            SENTINEL-2A (10m) ▶
           </span>
         </div>
         <div className="absolute top-0 bottom-0 left-[54%] -translate-x-1/2 flex items-center justify-center">
@@ -238,16 +231,16 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
     ),
     items: [
       {
-        label: 'Night vs. Night (Dates)',
-        detail: 'Click Compare on any second nighttime scene in Search Results, Highlights, or Pins to swipe before/after.',
+        label: 'Landsat vs. Sentinel-2A',
+        detail: 'Swipe directly between Landsat thermal/SWIR and 10–20 m Sentinel-2A (e.g. Ras Laffan LNG, Basra) and switch S2 layers live.',
       },
       {
-        label: 'Dual Spectral & Daytime',
-        detail: 'Switch to Dual Spectral (two bands of one pass), Nearest Day L8/9 Auto-Composite, or Esri Day Sat.',
+        label: 'Dates, Dual & Daytime',
+        detail: 'Compare two nighttime dates, Dual Spectral bands of one pass, Nearest Day L8/9 Auto-Composite, or Esri Day Sat.',
       },
       {
         label: 'Split or Opacity',
-        detail: 'Drag the amber curtain (mouse or touch) or blend via Opacity mode; top bars track each side independently.',
+        detail: 'Drag the amber curtain (mouse or touch) or blend via Opacity mode; curtain pills clearly label each side’s sensor.',
       },
     ],
   },
@@ -326,27 +319,27 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
   {
     id: 'search',
     title: 'Search',
-    lead: 'Query the live USGS Landsat Collection 2 STAC archive for any viewport or date window.',
+    lead: 'Search USGS Landsat 8/9 C2 L1 and ESA Sentinel-2A Dec 2025 nighttime scenes for any viewport or date window.',
     graphic: (
       <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#0c1016] border border-[#252f3d] rounded-[2px]">
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[2px] bg-[#11161d] border border-[#e59a24] text-[11.5px] font-medium text-[#eef2f6]">
           <UI_ICONS.search className="w-3.5 h-3.5 text-[#e59a24]" />
           Search this area
         </span>
-        <div className="flex items-center gap-1 font-mono text-[10px] text-[#9aa7b8]">
-          <span className="px-1.5 py-1 bg-[#18202b] border border-[#283240]">Night &lt;0°</span>
-          <span className="px-1.5 py-1 bg-[#18202b] border border-[#283240]">L8 / L9</span>
+        <div className="flex items-center gap-1 font-mono text-[10px]">
+          <span className="px-1.5 py-1 bg-[#18202b] border border-[#e59a24]/40 text-[#e59a24]">L8 / L9</span>
+          <span className="px-1.5 py-1 bg-[#112427] border border-[#2dd4bf]/50 text-[#2dd4bf]">S2A 10m</span>
         </div>
       </div>
     ),
     items: [
       {
-        label: 'Search this area',
-        detail: 'Always available in the top-left of the map; highlights in amber when you pan away.',
+        label: 'Sensor Filter',
+        detail: 'Toggle Landsat 9, Landsat 8, and Sentinel-2A (10m) independently; Sentinel-2A searches its COG index client-side.',
       },
       {
-        label: 'STAC Filters',
-        detail: 'Filter by orbit mode, sun elevation, cloud cover, date range, months, tier, or WRS-2 Path/Row.',
+        label: 'Orbit & Date Filters',
+        detail: 'Filter by orbit mode, sun elevation, date range, months, or Landsat tier & WRS-2 Path/Row.',
       },
     ],
   },
@@ -474,7 +467,7 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
       },
       {
         label: 'Full-Res COGs & Script',
-        detail: 'Pull native 30m/100m USGS COGs directly or copy the reproducible Python calibration snippet.',
+        detail: 'Pull native 30m/100m USGS Landsat or 10m/20m Sentinel-2A COGs directly, or copy the reproducible Python calibration snippet.',
       },
       {
         label: 'Live URL Permalinks',

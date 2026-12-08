@@ -1,13 +1,14 @@
-import { fromArrayBuffer } from 'geotiff';
-import type {
-  BandKey,
-  DaytimeCompositeInfo,
-  MtlCalibration,
-  RasterOverview,
-  SearchFilters,
-  SearchSortBy,
-  StacItem,
-  StacSearchResponse,
+import { fromArrayBuffer, fromUrl } from 'geotiff';
+import {
+  isSentinel2Scene,
+  type BandKey,
+  type DaytimeCompositeInfo,
+  type MtlCalibration,
+  type RasterOverview,
+  type SearchFilters,
+  type SearchSortBy,
+  type StacItem,
+  type StacSearchResponse,
 } from '../types/landsat';
 
 export interface GeocodeResult {
@@ -37,10 +38,6 @@ export { getApiBase, USE_LIVE_API };
 function canUseProxy(): boolean {
   return USE_LIVE_API && !isProxyUnreachable();
 }
-
-const PREFER_STATIC_CACHE =
-  !USE_LIVE_API &&
-  import.meta.env.VITE_STATIC_PAGES === 'true';
 
 const USGS_CORS_SIGN_URL = 'https://landsatlook.usgs.gov/dynamic-tiler/sign';
 
@@ -135,7 +132,64 @@ function pointToBboxDistSq(
 const overviewCache = new Map<string, Promise<RasterOverview>>();
 const mtlCache = new Map<string, Promise<MtlCalibration>>();
 const itemCache = new Map<string, StacItem>();
+const staticSceneIds = new Set<string>();
 let staticCatalogPromise: Promise<StacItem[]> | null = null;
+let s2CatalogPromise: Promise<StacItem[]> | null = null;
+
+export const SENTINEL2_CATALOG_URL =
+  'https://huggingface.co/datasets/spiruel/sentinel2-nighttime-cogs/resolve/main/catalog.json';
+
+function normalizeSentinel2Item(raw: StacItem): StacItem {
+  const [west, south, east, north] = raw.bbox;
+  const firstAsset = (raw.assets?.red ?? raw.assets?.blue ?? Object.values(raw.assets ?? {})[0]) as
+    | (StacItem['assets'][string] & { 'proj:shape'?: [number, number]; 'proj:epsg'?: number })
+    | undefined;
+  const shape: [number, number] =
+    raw.properties?.['proj:shape'] ?? firstAsset?.['proj:shape'] ?? [15000, 30000];
+  const [h, w] = shape;
+  const pxX = w > 0 ? (east - west) / w : 0.0001;
+  const pxY = h > 0 ? (north - south) / h : 0.0001;
+  const transform: [number, number, number, number, number, number] =
+    raw.properties?.['proj:transform'] ?? [pxX, 0, west, 0, -pxY, north];
+
+  return {
+    ...raw,
+    properties: {
+      ...raw.properties,
+      platform: raw.properties?.platform ?? 'sentinel-2a',
+      'view:sun_elevation': raw.properties?.['view:sun_elevation'] ?? -45,
+      'view:sun_azimuth': raw.properties?.['view:sun_azimuth'] ?? 0,
+      'proj:epsg': raw.properties?.['proj:epsg'] ?? firstAsset?.['proj:epsg'] ?? 4326,
+      'proj:shape': shape,
+      'proj:transform': transform,
+      sensorFamily: 'sentinel2',
+      radiometricUnit: 'radiance',
+      radiometricUnitLabel: 'W/m²/sr/µm',
+      attribution:
+        raw.properties?.attribution ?? 'Contains modified Copernicus Sentinel data 2025',
+    },
+  };
+}
+
+export async function fetchSentinel2NightCatalog(): Promise<StacItem[]> {
+  if (s2CatalogPromise) return s2CatalogPromise;
+  s2CatalogPromise = (async () => {
+    try {
+      const resp = await fetch(SENTINEL2_CATALOG_URL);
+      if (!resp.ok) return [];
+      const data = (await resp.json()) as { features?: StacItem[] };
+      const items = (data.features ?? []).map(normalizeSentinel2Item);
+      for (const feat of items) {
+        itemCache.set(feat.id, feat);
+      }
+      return items;
+    } catch {
+      s2CatalogPromise = null;
+      return [];
+    }
+  })();
+  return s2CatalogPromise;
+}
 
 async function loadStaticCatalog(): Promise<StacItem[]> {
   if (staticCatalogPromise) return staticCatalogPromise;
@@ -148,6 +202,7 @@ async function loadStaticCatalog(): Promise<StacItem[]> {
       const items = data.items ?? [];
       for (const feat of items) {
         itemCache.set(feat.id, feat);
+        staticSceneIds.add(feat.id);
       }
       return items;
     } catch {
@@ -358,20 +413,29 @@ export async function fetchScenesByIds(ids: string[]): Promise<StacItem[]> {
   if (ids.length === 0) return [];
   let missing = ids.filter((id) => !itemCache.has(id));
 
-  if (missing.length > 0 && PREFER_STATIC_CACHE) {
+  if (missing.some((id) => id.startsWith('S2A_') || id.startsWith('S2B_'))) {
+    await fetchSentinel2NightCatalog();
+    missing = ids.filter((id) => !itemCache.has(id));
+  }
+
+  if (missing.length > 0) {
     await loadStaticCatalog();
     missing = ids.filter((id) => !itemCache.has(id));
   }
 
-  if (missing.length > 0 && canUseProxy()) {
+  const missingLandsat = missing.filter(
+    (id) => !id.startsWith('S2A_') && !id.startsWith('S2B_')
+  );
+
+  if (missingLandsat.length > 0 && canUseProxy()) {
     try {
       const resp = await proxyFetch('/api/stac/search', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           collections: ['landsat-c2l1'],
-          ids: missing,
-          limit: missing.length,
+          ids: missingLandsat,
+          limit: missingLandsat.length,
         }),
       });
       const ct = resp.headers.get('content-type') ?? '';
@@ -382,12 +446,8 @@ export async function fetchScenesByIds(ids: string[]): Promise<StacItem[]> {
         }
       }
     } catch {
-      // Fallback to static catalog below
+      // Proxy search failed; return whatever is already cached
     }
-  }
-
-  if (ids.some((id) => !itemCache.has(id)) && !PREFER_STATIC_CACHE) {
-    await loadStaticCatalog();
   }
 
   return ids
@@ -413,36 +473,107 @@ export function getBrowseThumbnailProxyUrl(
   return `${getApiBase()}/api/s3-asset?s3Url=${encodeURIComponent(s3Url)}`;
 }
 
+function filterSentinel2Items(
+  items: StacItem[],
+  normBbox: [number, number, number, number],
+  filters: SearchFilters
+): StacItem[] {
+  if (filters.orbitMode === 'day-only') return [];
+  const startDay = filters.startDate?.trim() || '';
+  const endDay = filters.endDate?.trim() || '';
+  return items.filter((item) => {
+    if (!bboxesIntersect(item.bbox, normBbox)) return false;
+    const day = item.properties.datetime.slice(0, 10);
+    if (startDay && day < startDay) return false;
+    if (endDay && day > endDay) return false;
+    if (filters.selectedMonths.length > 0) {
+      const m = Number(item.properties.datetime.slice(5, 7));
+      if (!filters.selectedMonths.includes(m)) return false;
+    }
+    return true;
+  });
+}
+
 export async function searchLandsatScenes(
   bbox: [number, number, number, number],
   filters: SearchFilters
 ): Promise<StacSearchResponse> {
   const normBbox = normalizeBbox(bbox);
+  const centerLng = (normBbox[0] + normBbox[2]) / 2;
+  const centerLat = (normBbox[1] + normBbox[3]) / 2;
 
+  const activePlatforms =
+    filters.platforms.length > 0
+      ? filters.platforms
+      : (['LANDSAT_9', 'LANDSAT_8', 'SENTINEL_2A'] as const);
+  const wantS2 = activePlatforms.includes('SENTINEL_2A');
+  const landsatPlatforms = activePlatforms.filter(
+    (p): p is 'LANDSAT_8' | 'LANDSAT_9' => p === 'LANDSAT_8' || p === 'LANDSAT_9'
+  );
+  const wantLandsat = landsatPlatforms.length > 0;
+
+  // 1. Client-side Sentinel-2A search against HF catalog (never calls USGS STAC)
+  let s2Matches: StacItem[] = [];
+  if (wantS2) {
+    const allS2 = await fetchSentinel2NightCatalog();
+    s2Matches = filterSentinel2Items(allS2, normBbox, filters);
+  }
+
+  // If ONLY Sentinel-2A is selected, return immediately without touching USGS STAC
+  if (!wantLandsat) {
+    const sorted = sortStacItems(s2Matches, filters.sortBy, centerLng, centerLat);
+    return {
+      type: 'FeatureCollection',
+      numberMatched: sorted.length,
+      numberReturned: sorted.length,
+      features: sorted,
+    };
+  }
+
+  const landsatFilters: SearchFilters = {
+    ...filters,
+    platforms: landsatPlatforms,
+  };
+
+  let landsatFeatures: StacItem[] = [];
   if (canUseProxy()) {
     try {
-      return await searchLandsatScenesLive(normBbox, filters);
+      const liveResp = await searchLandsatScenesLive(normBbox, landsatFilters);
+      landsatFeatures = liveResp.features ?? [];
     } catch (err) {
       // Blocked proxy: fall through to the bundled Highlights catalog below.
-      if (!(err instanceof ProxyUnreachableError)) throw err;
+      if (!(err instanceof ProxyUnreachableError)) {
+        if (s2Matches.length === 0) throw err;
+      } else {
+        const allStatic = await loadStaticCatalog();
+        landsatFeatures = filterStaticItems(allStatic, normBbox, landsatFilters);
+      }
     }
+  } else {
+    const allStatic = await loadStaticCatalog();
+    landsatFeatures = filterStaticItems(allStatic, normBbox, landsatFilters);
   }
 
-  // Static GitHub Pages fallback using pre-cached Highlights STAC catalog
-  const allStatic = await loadStaticCatalog();
-  const matched = filterStaticItems(allStatic, normBbox, filters);
-  if (matched.length === 0) {
+  const combined = sortStacItems(
+    [...s2Matches, ...landsatFeatures],
+    filters.sortBy,
+    centerLng,
+    centerLat
+  ).slice(0, filters.limit);
+
+  if (combined.length === 0 && !canUseProxy()) {
     throw new Error(
       USE_LIVE_API
-        ? `Live search needs the NightSight data proxy (${PROXY_HOST}), which your browser can't reach. Only the curated Highlights are available offline — see the notice on the map.`
-        : 'Static build includes the curated Highlight scenes. Select a Highlight or configure VITE_API_BASE_URL (Cloudflare Worker) for live arbitrary STAC search.'
+        ? `Live Landsat search needs the NightSight data proxy (${PROXY_HOST}), which your browser can't reach. Curated Landsat & Sentinel-2A Highlights remain available — see the notice on the map.`
+        : 'Static build includes the curated Landsat & Sentinel-2A Highlight scenes. Select a Highlight or pan over a covered region.'
     );
   }
+
   return {
     type: 'FeatureCollection',
-    numberMatched: matched.length,
-    numberReturned: matched.length,
-    features: matched,
+    numberMatched: combined.length,
+    numberReturned: combined.length,
+    features: combined,
   };
 }
 
@@ -948,6 +1079,9 @@ export async function findMosaicScenesInRange(
 }
 
 export function fetchSceneMtl(item: StacItem): Promise<MtlCalibration> {
+  if (isSentinel2Scene(item)) {
+    return Promise.resolve(getDefaultCalibration(item.id, item.properties.platform));
+  }
   const existing = mtlCache.get(item.id);
   if (existing) return existing;
 
@@ -995,13 +1129,18 @@ async function fetchBandBuffer(
   bandKey: BandKey,
   hdMode: boolean
 ): Promise<ArrayBuffer> {
-  if (PREFER_STATIC_CACHE) {
-    const staticResp = await fetch(
-      `./static-cache/cog/${encodeURIComponent(item.id)}_${encodeURIComponent(bandKey)}.tif`
-    );
-    const ct = staticResp.headers.get('content-type') ?? '';
-    if (staticResp.ok && !ct.includes('text/html')) {
-      return await staticResp.arrayBuffer();
+  let triedStatic = false;
+  if (!hdMode) {
+    await loadStaticCatalog();
+    if (staticSceneIds.has(item.id)) {
+      triedStatic = true;
+      const staticResp = await fetch(
+        `./static-cache/cog/${encodeURIComponent(item.id)}_${encodeURIComponent(bandKey)}.tif`
+      );
+      const ct = staticResp.headers.get('content-type') ?? '';
+      if (staticResp.ok && !ct.includes('text/html')) {
+        return await staticResp.arrayBuffer();
+      }
     }
   }
 
@@ -1035,7 +1174,7 @@ async function fetchBandBuffer(
     }
   }
 
-  if (!PREFER_STATIC_CACHE) {
+  if (!triedStatic) {
     const fallbackResp = await fetch(
       `./static-cache/cog/${encodeURIComponent(item.id)}_${encodeURIComponent(bandKey)}.tif`
     );
@@ -1063,6 +1202,55 @@ export function fetchBandOverview(
   const cacheKey = `${item.id}:${bandKey}:${hdMode ? 'hd' : 'std'}`;
   const existing = overviewCache.get(cacheKey);
   if (existing) return existing;
+
+  if (isSentinel2Scene(item)) {
+    const assetHref = item.assets?.[bandKey]?.href;
+    if (!assetHref) {
+      return Promise.reject(new Error(`Missing ${bandKey} asset on Sentinel-2 scene ${item.id}`));
+    }
+    const s2Promise = (async () => {
+      const tiff = await fromUrl(assetHref);
+      const imageCount = await tiff.getImageCount();
+      const fullImg = await tiff.getImage(0);
+      const fullWidth = fullImg.getWidth();
+      const fullHeight = fullImg.getHeight();
+      const targetMaxDim = hdMode ? 1200 : 720;
+
+      let chosenIdx = imageCount - 1;
+      let chosenImage = await tiff.getImage(chosenIdx);
+      for (let idx = 1; idx < imageCount; idx++) {
+        const img = await tiff.getImage(idx);
+        if (Math.max(img.getWidth(), img.getHeight()) <= targetMaxDim) {
+          chosenIdx = idx;
+          chosenImage = img;
+          break;
+        }
+      }
+
+      const rasters = await chosenImage.readRasters();
+      const bandArray = Array.isArray(rasters) ? rasters[0] : rasters;
+      const float32 =
+        bandArray instanceof Float32Array
+          ? bandArray
+          : new Float32Array(bandArray as ArrayLike<number>);
+
+      return {
+        data: float32,
+        width: chosenImage.getWidth(),
+        height: chosenImage.getHeight(),
+        fullWidth,
+        fullHeight,
+        ifdIndex: chosenIdx,
+        bandKey,
+        isFloat32: true,
+      };
+    })().catch((err) => {
+      overviewCache.delete(cacheKey);
+      throw err;
+    });
+    overviewCache.set(cacheKey, s2Promise);
+    return s2Promise;
+  }
 
   const promise = (async () => {
     const buffer = await fetchBandBuffer(item, bandKey, hdMode);

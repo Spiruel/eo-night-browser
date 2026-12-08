@@ -11,15 +11,17 @@ import {
 } from '@developmentseed/proj';
 import type { ShaderModule } from '@luma.gl/shadertools';
 import proj4 from 'proj4';
-import type {
-  BandKey,
-  ColormapName,
-  CustomMathConfig,
-  MtlCalibration,
-  StacItem,
-  ThresholdMaskConfig,
-  UpsamplingMode,
-  VisualizationPresetId,
+import {
+  isSentinel2Preset,
+  isSentinel2Scene,
+  type BandKey,
+  type ColormapName,
+  type CustomMathConfig,
+  type MtlCalibration,
+  type StacItem,
+  type ThresholdMaskConfig,
+  type UpsamplingMode,
+  type VisualizationPresetId,
 } from '../types/landsat';
 import { getApiBase, USE_LIVE_API, isProxyUnreachable } from './proxyHealth';
 import { getStaticFullresUrl } from './staticFullres';
@@ -72,6 +74,9 @@ function ensureProjDef(epsg: number): string | null {
 export async function landsatEpsgResolver(
   epsg: number
 ): Promise<ProjectionDefinition> {
+  if (epsg === 4326 || epsg === 3857) {
+    return defaultEpsgResolver(epsg);
+  }
   const key = ensureProjDef(epsg);
   if (key) {
     const proj = new (proj4 as unknown as { Proj: new (code: string) => Record<string, unknown> }).Proj(key);
@@ -116,6 +121,13 @@ export function getBandCogProxyUrl(
  * getBandCogProxyUrl.
  */
 function getGpuBandUrl(item: StacItem, bandKey: BandKey): string | null {
+  if (isSentinel2Scene(item)) {
+    const href = item.assets?.[bandKey]?.href;
+    if (href && (href.startsWith('https://') || href.startsWith('http://'))) {
+      return href;
+    }
+    return null;
+  }
   return getBandCogProxyUrl(item, bandKey) ?? getStaticFullresUrl(item.id, bandKey);
 }
 
@@ -150,6 +162,36 @@ export function getPresetBandComposite(
         bands: ['red', 'green', 'blue'],
         composite: { r: 'red', g: 'green', b: 'blue' },
       };
+    case 's2-night-lights':
+      return {
+        bands: ['green'],
+        composite: { r: 'green' },
+      };
+    case 's2-true-color-rgb':
+      return {
+        bands: ['red', 'green', 'blue'],
+        composite: { r: 'red', g: 'green', b: 'blue' },
+      };
+    case 's2-swir-rgb':
+      return {
+        bands: ['swir22', 'swir16', 'nir08'],
+        composite: { r: 'swir22', g: 'swir16', b: 'nir08' },
+      };
+    case 's2-swir-flares':
+      return {
+        bands: ['swir22'],
+        composite: { r: 'swir22' },
+      };
+    case 's2-night-fusion':
+      return {
+        bands: ['green', 'swir22'],
+        composite: { r: 'green', g: 'swir22' },
+      };
+    case 's2-nir-urban':
+      return {
+        bands: ['nir08'],
+        composite: { r: 'nir08' },
+      };
     case 'custom-math':
       if (customMath.mode === 'rgb') {
         const bands = Array.from(
@@ -177,6 +219,7 @@ export interface NightSightShaderProps extends Record<string, number | readonly 
   minVal: number;
   maxVal: number;
   invGamma: number;
+  inputScale: number;
   radMultA: number;
   radAddA: number;
   k1A: number;
@@ -199,6 +242,7 @@ uniform ${MODULE_NAME}Uniforms {
   float minVal;
   float maxVal;
   float invGamma;
+  float inputScale;
   float radMultA;
   float radAddA;
   float k1A;
@@ -313,9 +357,9 @@ const NIGHTSIGHT_FS_FILTER = /* glsl */ `
   int nsMode = int(${MODULE_NAME}.mode + 0.5);
   int nsCmap = int(${MODULE_NAME}.colormapId + 0.5);
   float nsSpan = max(0.0001, ${MODULE_NAME}.maxVal - ${MODULE_NAME}.minVal);
-  float dnR = color.r * 65535.0;
-  float dnG = color.g * 65535.0;
-  float dnB = color.b * 65535.0;
+  float dnR = color.r * ${MODULE_NAME}.inputScale;
+  float dnG = color.g * ${MODULE_NAME}.inputScale;
+  float dnB = color.b * ${MODULE_NAME}.inputScale;
 
   if (nsMode == 0) {
     // Thermal B10 or B11
@@ -383,6 +427,57 @@ const NIGHTSIGHT_FS_FILTER = /* glsl */ `
     float g = pow(clamp((dnG - ${MODULE_NAME}.minVal) / nsSpan, 0.0, 1.0), ${MODULE_NAME}.invGamma);
     float b = pow(clamp((dnB - ${MODULE_NAME}.minVal) / nsSpan, 0.0, 1.0), ${MODULE_NAME}.invGamma);
     color = vec4(r, g, b, 1.0);
+  } else if (nsMode == 8) {
+    // Sentinel-2A 10m Visible Night Lights (1-band B03 float32 radiance, nodata=65535)
+    if (dnR > 60000.0 || isnan(dnR)) discard;
+    float t = pow(clamp((dnR - ${MODULE_NAME}.minVal) / nsSpan, 0.0, 1.0), 0.62 * ${MODULE_NAME}.invGamma);
+    vec3 col = mix(
+      vec3(0.018, 0.028, 0.052),
+      vec3(0.98, 0.96, 0.88),
+      t
+    );
+    // Subtle cyan-silver tint in midtones for crisp urban/port street legibility
+    col.b = clamp(col.b + sin(t * 3.14159) * 0.14, 0.0, 1.0);
+    col.g = clamp(col.g + sin(t * 3.14159) * 0.06, 0.0, 1.0);
+    color = vec4(col, 1.0);
+  } else if (nsMode == 9) {
+    // Sentinel-2A 20m SWIR-2 Industrial Flares (1-band B12 transparent hotspot overlay)
+    if (dnR > 60000.0 || isnan(dnR)) discard;
+    float rawNorm = (dnR - ${MODULE_NAME}.minVal) / nsSpan;
+    if (rawNorm <= 0.0) discard;
+    float alpha = pow(clamp(rawNorm / 0.045, 0.0, 1.0), 0.52);
+    if (alpha < 0.008) discard;
+    float colorNorm = pow(clamp(rawNorm, 0.0, 1.0), 0.36 * ${MODULE_NAME}.invGamma);
+    color = vec4(nsSampleColormap(1, colorNorm), alpha);
+  } else if (nsMode == 10) {
+    // Fallback mode 10 (identical to mode 8 if invoked on a single-band base)
+    if (dnR > 60000.0 || isnan(dnR)) discard;
+    float t = pow(clamp((dnR - ${MODULE_NAME}.minVal) / nsSpan, 0.0, 1.0), 0.62 * ${MODULE_NAME}.invGamma);
+    vec3 col = mix(vec3(0.018, 0.028, 0.052), vec3(0.98, 0.96, 0.88), t);
+    col.b = clamp(col.b + sin(t * 3.14159) * 0.14, 0.0, 1.0);
+    color = vec4(col, 1.0);
+  } else if (nsMode == 11) {
+    // Additive RGB Channel R (base layer, opaque dark floor)
+    if (dnR > 60000.0 || isnan(dnR)) discard;
+    float v = pow(clamp((dnR - ${MODULE_NAME}.minVal) / nsSpan, 0.0, 1.0), 0.65 * ${MODULE_NAME}.invGamma);
+    color = vec4(max(0.012, v), 0.016, 0.028, 1.0);
+  } else if (nsMode == 12) {
+    // Additive RGB Channel G (additive blend over Channel R)
+    if (dnR > 60000.0 || isnan(dnR)) discard;
+    float v = pow(clamp((dnR - ${MODULE_NAME}.minVal) / nsSpan, 0.0, 1.0), 0.65 * ${MODULE_NAME}.invGamma);
+    if (v < 0.002) discard;
+    color = vec4(0.0, v, 0.0, 1.0);
+  } else if (nsMode == 13) {
+    // Additive RGB Channel B (additive blend over Channels R+G)
+    if (dnR > 60000.0 || isnan(dnR)) discard;
+    float v = pow(clamp((dnR - ${MODULE_NAME}.minVal) / nsSpan, 0.0, 1.0), 0.65 * ${MODULE_NAME}.invGamma);
+    if (v < 0.002) discard;
+    color = vec4(0.0, 0.0, v, 1.0);
+  } else if (nsMode == 14) {
+    // Sentinel-2A Single-Band Colormapped Radiance (B03 / B08)
+    if (dnR > 60000.0 || isnan(dnR)) discard;
+    float t = pow(clamp((dnR - ${MODULE_NAME}.minVal) / nsSpan, 0.0, 1.0), 0.62 * ${MODULE_NAME}.invGamma);
+    color = vec4(nsSampleColormap(nsCmap, t), 1.0);
   } else {
     // Custom Normalized Difference Index (A - B) / (A + B)
     if (dnR < 0.5 && dnG < 0.5) discard;
@@ -406,6 +501,7 @@ export const NightSightShader: ShaderModule<NightSightShaderProps> = {
     minVal: 'f32',
     maxVal: 'f32',
     invGamma: 'f32',
+    inputScale: 'f32',
     radMultA: 'f32',
     radAddA: 'f32',
     k1A: 'f32',
@@ -424,6 +520,7 @@ export const NightSightShader: ShaderModule<NightSightShaderProps> = {
     minVal: props.minVal ?? 0,
     maxVal: props.maxVal ?? 40,
     invGamma: props.invGamma ?? 1,
+    inputScale: props.inputScale ?? 65535.0,
     radMultA: props.radMultA ?? 3.8e-4,
     radAddA: props.radAddA ?? 0.1,
     k1A: props.k1A ?? 799.0284,
@@ -472,10 +569,19 @@ export function buildNightSightShaderProps(params: {
               ? 4
               : preset === 'true-color'
                 ? 5
-                : customMath.mode === 'rgb'
-                  ? 6
-                  : 7;
+                : preset === 's2-night-lights' || preset === 's2-nir-urban'
+                  ? 14
+                  : preset === 's2-swir-flares'
+                    ? 9
+                    : preset === 's2-night-fusion'
+                      ? 10
+                      : preset === 's2-true-color-rgb' || preset === 's2-swir-rgb'
+                        ? 11
+                        : customMath.mode === 'rgb'
+                          ? 6
+                          : 7;
 
+  const isS2 = isSentinel2Preset(preset);
   const thermalBandA: 10 | 11 = preset === 'thermal-b11' ? 11 : 10;
   const [mr, mg, mb] = parseHexColor(thresholdMask.highlightColor);
 
@@ -485,6 +591,7 @@ export function buildNightSightShaderProps(params: {
     minVal,
     maxVal,
     invGamma: 1 / Math.max(0.2, gamma),
+    inputScale: isS2 ? 1.0 : 65535.0,
     radMultA: calibration.radianceMult[thermalBandA] ?? 3.8e-4,
     radAddA: calibration.radianceAdd[thermalBandA] ?? 0.1,
     k1A: calibration.k1[thermalBandA] ?? 799.0284,
@@ -499,6 +606,139 @@ export function buildNightSightShaderProps(params: {
   };
 }
 
+let cachedFloatLinear: boolean | null = null;
+
+function canLinearFilterFloat32(): boolean {
+  if (cachedFloatLinear !== null) return cachedFloatLinear;
+  if (typeof document === 'undefined') return true;
+  try {
+    const c = document.createElement('canvas');
+    c.width = 2;
+    c.height = 2;
+    const gl = c.getContext('webgl2');
+    if (!gl) {
+      cachedFloatLinear = false;
+      return false;
+    }
+    const ext = gl.getExtension('OES_texture_float_linear');
+    cachedFloatLinear = Boolean(ext);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return cachedFloatLinear;
+  } catch {
+    cachedFloatLinear = false;
+    return false;
+  }
+}
+
+export interface GpuRasterCapabilities {
+  supported: boolean;
+  linearFilterable: boolean;
+}
+
+let cachedGpuRasterCaps: GpuRasterCapabilities | null = null;
+
+/**
+ * Probes actual WebGL2 texture-sampling behaviour on a throwaway canvas.
+ * Firefox exposes EXT_texture_norm16 (R16_EXT / r16unorm) but lacks GL_LINEAR
+ * filtering on it, marking textures incomplete and returning vec4(0) if drawn
+ * with linear filtering — which causes NightSightShader to discard all pixels.
+ */
+export function getGpuRasterCapabilities(): GpuRasterCapabilities {
+  if (cachedGpuRasterCaps) return cachedGpuRasterCaps;
+  if (typeof document === 'undefined') {
+    return { supported: true, linearFilterable: true };
+  }
+
+  let result: GpuRasterCapabilities = { supported: false, linearFilterable: false };
+  const canvas = document.createElement('canvas');
+  canvas.width = 4;
+  canvas.height = 4;
+  const gl = canvas.getContext('webgl2');
+  if (!gl) {
+    cachedGpuRasterCaps = result;
+    return result;
+  }
+
+  let tex: WebGLTexture | null = null;
+  let vs: WebGLShader | null = null;
+  let fs: WebGLShader | null = null;
+  let prog: WebGLProgram | null = null;
+
+  try {
+    const ext16 = gl.getExtension('EXT_texture_norm16') as { R16_EXT: number } | null;
+    const useNorm16 = Boolean(ext16);
+    if (!useNorm16) {
+      gl.getExtension('OES_texture_float_linear');
+    }
+
+    const internalFormat = useNorm16 && ext16 ? ext16.R16_EXT : gl.R32F;
+    const type = useNorm16 ? gl.UNSIGNED_SHORT : gl.FLOAT;
+    const data = useNorm16
+      ? new Uint16Array([65535, 65535, 65535, 65535])
+      : new Float32Array([1, 1, 1, 1]);
+
+    vs = gl.createShader(gl.VERTEX_SHADER);
+    fs = gl.createShader(gl.FRAGMENT_SHADER);
+    prog = gl.createProgram();
+    tex = gl.createTexture();
+    if (!vs || !fs || !prog || !tex) {
+      cachedGpuRasterCaps = result;
+      return result;
+    }
+
+    gl.shaderSource(vs, '#version 300 es\nvoid main(){gl_Position=vec4(0,0,0,1);gl_PointSize=4.0;}');
+    gl.compileShader(vs);
+    gl.shaderSource(
+      fs,
+      '#version 300 es\nprecision highp float;uniform sampler2D u;out vec4 o;void main(){o=texture(u,vec2(0.5));}'
+    );
+    gl.compileShader(fs);
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      cachedGpuRasterCaps = result;
+      return result;
+    }
+    gl.useProgram(prog);
+
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, internalFormat, 2, 2);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 2, 2, gl.RED, type, data);
+
+    const drawAndCheck = (filter: number): boolean => {
+      if (!tex) return false;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.drawArrays(gl.POINTS, 0, 1);
+      const px = new Uint8Array(4);
+      gl.readPixels(2, 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      return px[0] > 200;
+    };
+
+    if (drawAndCheck(gl.LINEAR)) {
+      result = { supported: true, linearFilterable: true };
+    } else if (drawAndCheck(gl.NEAREST)) {
+      result = { supported: true, linearFilterable: false };
+    }
+  } catch {
+    result = { supported: false, linearFilterable: false };
+  } finally {
+    if (tex) gl.deleteTexture(tex);
+    if (prog) gl.deleteProgram(prog);
+    if (vs) gl.deleteShader(vs);
+    if (fs) gl.deleteShader(fs);
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+  }
+
+  cachedGpuRasterCaps = result;
+  return result;
+}
+
 // Bounded cache of opened MultiCOGSource handles so slider/colormap drags never re-open COGs
 const SOURCE_CACHE_LIMIT = 14;
 const multiCogSourceCache = new Map<string, Promise<MultiCOGSource>>();
@@ -507,6 +747,7 @@ export function openSceneMultiCogSource(
   scene: StacItem,
   bands: BandKey[]
 ): Promise<MultiCOGSource> | null {
+  if (!getGpuRasterCapabilities().supported) return null;
   const unique = Array.from(new Set(bands)).sort();
   if (unique.length === 0) return null;
 
@@ -549,6 +790,7 @@ export function createNightSightCogLayer(params: {
   opacity: number;
   upsampling: UpsamplingMode;
   beforeId?: string;
+  additiveBlend?: boolean;
   onViewportLoad?: () => void;
 }): MultiCOGLayer {
   const renderPipeline: RasterModule[] = [
@@ -557,6 +799,9 @@ export function createNightSightCogLayer(params: {
       props: params.shaderProps,
     },
   ];
+  const { linearFilterable } = getGpuRasterCapabilities();
+  const isFloatShader = (params.shaderProps.inputScale ?? 65535) < 10;
+  const canLinear = linearFilterable && (!isFloatShader || canLinearFilterFloat32());
 
   // Note: beforeId is consumed by @deck.gl/mapbox MapboxOverlay when interleaved: true
   return new MultiCOGLayer({
@@ -564,10 +809,23 @@ export function createNightSightCogLayer(params: {
     source: params.source,
     composite: params.composite,
     renderPipeline,
-    resampling: params.upsampling === 'nearest' ? 'nearest' : 'linear',
+    resampling: params.upsampling === 'nearest' || !canLinear ? 'nearest' : 'linear',
     opacity: params.opacity,
     maxCacheSize: 64,
     onViewportLoad: params.onViewportLoad,
+    ...(params.additiveBlend
+      ? {
+          parameters: {
+            blend: true,
+            blendColorOperation: 'add',
+            blendColorSrcFactor: 'src-alpha',
+            blendColorDstFactor: 'one',
+            blendAlphaOperation: 'add',
+            blendAlphaSrcFactor: 'zero',
+            blendAlphaDstFactor: 'one',
+          },
+        }
+      : {}),
     ...(params.beforeId ? { beforeId: params.beforeId } : {}),
   } as ConstructorParameters<typeof MultiCOGLayer>[0]);
 }

@@ -2,18 +2,18 @@ import { useSyncExternalStore } from 'react';
 import { trackEventOnce } from './telemetry';
 
 /**
- * Reachability tracking for the USGS CORS proxy: the Cloudflare Worker first,
- * then a Google Cloud Run copy of the same code as a fallback.
+ * Reachability tracking for the USGS CORS proxy (Google Cloud Run).
  *
  * USGS STAC search and the s3://usgs-landsat bucket do not send CORS headers
  * that browsers accept, so live search and COG streaming must go through the
- * proxy. Some workplace / university networks, VPNs and privacy extensions
- * block *.workers.dev, so we detect that and tell the user instead of failing
- * silently.
+ * proxy. Some networks, VPNs and privacy extensions block proxy domains, so we
+ * detect that and tell the user instead of failing silently.
  */
 
-const DEFAULT_WORKER_URL = 'https://nightsight-usgs-proxy.spiruel.workers.dev';
-const DEFAULT_FALLBACK_URL = 'https://nightsight-usgs-proxy-978104842457.us-west1.run.app';
+// Temporarily disabled while workers.dev fails over inconsistently.
+// const DEFAULT_WORKER_URL = 'https://nightsight-usgs-proxy.spiruel.workers.dev';
+const DEFAULT_CLOUD_RUN_URL = 'https://nightsight-usgs-proxy-978104842457.us-west1.run.app';
+const DEFAULT_FALLBACK_URL = '';
 
 function normalizeBase(value: string | undefined): string {
   return (value ?? '').trim().replace(/\/$/, '');
@@ -21,7 +21,7 @@ function normalizeBase(value: string | undefined): string {
 
 const PRIMARY_BASE = normalizeBase(
   (import.meta.env.VITE_API_BASE_URL as string | undefined) ??
-    (import.meta.env.DEV ? '' : DEFAULT_WORKER_URL)
+    (import.meta.env.DEV ? '' : DEFAULT_CLOUD_RUN_URL)
 );
 const FALLBACK_BASE = normalizeBase(
   (import.meta.env.VITE_API_FALLBACK_URL as string | undefined) ??
@@ -29,8 +29,8 @@ const FALLBACK_BASE = normalizeBase(
 );
 
 /**
- * Proxies in order of preference. The fallback (Cloud Run, billed per use) is
- * only tried once the primary has failed in this page load.
+ * Proxies in order of preference. When a fallback is configured, it is tried
+ * once the primary has failed in this page load.
  */
 const API_BASES = [
   PRIMARY_BASE,
@@ -228,6 +228,10 @@ async function fetchFromProxy(
     markUnreachable('block-page', path, resp.status, baseIndex);
     throw new ProxyUnreachableError();
   }
+  if (path === '/api/health' && !resp.ok) {
+    markUnreachable('health-status', path, resp.status, baseIndex);
+    throw new ProxyUnreachableError();
+  }
   setState('ok');
   return resp;
 }
@@ -240,8 +244,7 @@ export function checkProxyHealth(force = false): Promise<ProxyState> {
   if (healthPromise && !force) return healthPromise;
   healthPromise = (async () => {
     try {
-      const resp = await proxyFetch('/api/health', {}, 10_000);
-      if (!resp.ok) markUnreachable('health-status', '/api/health', resp.status);
+      await proxyFetch('/api/health', {}, 10_000);
     } catch {
       // proxyFetch already marked the proxy unreachable with a reason.
       setState('unreachable');

@@ -59,6 +59,7 @@ export const VISUALIZATION_PRESETS: Record<VisualizationPresetId, VisualizationP
     unit: '°C',
     defaultColormap: 'inferno',
     defaultRange: [-5, 45],
+    sensorFamily: 'landsat',
   },
   'thermal-b11': {
     id: 'thermal-b11',
@@ -70,6 +71,7 @@ export const VISUALIZATION_PRESETS: Record<VisualizationPresetId, VisualizationP
     unit: '°C',
     defaultColormap: 'magma',
     defaultRange: [-5, 45],
+    sensorFamily: 'landsat',
   },
   'split-window': {
     id: 'split-window',
@@ -81,6 +83,7 @@ export const VISUALIZATION_PRESETS: Record<VisualizationPresetId, VisualizationP
     unit: 'Δ°C',
     defaultColormap: 'rdbu',
     defaultRange: [-3, 6],
+    sensorFamily: 'landsat',
   },
   'swir-b7-osint': {
     id: 'swir-b7-osint',
@@ -93,6 +96,7 @@ export const VISUALIZATION_PRESETS: Record<VisualizationPresetId, VisualizationP
     unit: 'DN / Index',
     defaultColormap: 'ember-glow',
     defaultRange: [5045, 11500],
+    sensorFamily: 'landsat',
   },
   'swir-fire': {
     id: 'swir-fire',
@@ -104,6 +108,7 @@ export const VISUALIZATION_PRESETS: Record<VisualizationPresetId, VisualizationP
     unit: 'RGB',
     defaultColormap: 'inferno',
     defaultRange: [5000, 18000],
+    sensorFamily: 'landsat',
   },
   'swir-thermal-fusion': {
     id: 'swir-thermal-fusion',
@@ -115,6 +120,7 @@ export const VISUALIZATION_PRESETS: Record<VisualizationPresetId, VisualizationP
     unit: 'RGB',
     defaultColormap: 'turbo',
     defaultRange: [5000, 28000],
+    sensorFamily: 'landsat',
   },
   'true-color': {
     id: 'true-color',
@@ -126,6 +132,7 @@ export const VISUALIZATION_PRESETS: Record<VisualizationPresetId, VisualizationP
     unit: 'RGB',
     defaultColormap: 'grayscale',
     defaultRange: [5500, 22000],
+    sensorFamily: 'landsat',
   },
   'custom-math': {
     id: 'custom-math',
@@ -137,6 +144,85 @@ export const VISUALIZATION_PRESETS: Record<VisualizationPresetId, VisualizationP
     unit: 'DN / Index',
     defaultColormap: 'viridis',
     defaultRange: [-0.5, 0.8],
+    sensorFamily: 'landsat',
+  },
+  's2-night-fusion': {
+    id: 's2-night-fusion',
+    label: 'S2 Night Fusion (10m Lights + 20m SWIR Flares)',
+    shortLabel: 'S2 Night Fusion',
+    description:
+      'Dual-layer Sentinel-2A nocturnal fusion: native 10m visible urban & port lighting (B03) overlaid with transparent 20m SWIR-2 (B12) gas flares & industrial combustion. Calibrated radiance (W/m²/sr/µm).',
+    bands: ['green', 'swir22'],
+    isSingleBand: false,
+    unit: 'W/m²/sr/µm',
+    defaultColormap: 'ember-glow',
+    defaultRange: [0.068, 0.45],
+    sensorFamily: 'sentinel2',
+  },
+  's2-true-color-rgb': {
+    id: 's2-true-color-rgb',
+    label: 'S2 Night True Colour RGB (10m B04-B03-B02)',
+    shortLabel: 'S2 True Colour RGB',
+    description:
+      'Native 10m 3-band Sentinel-2A visible nighttime RGB (Red B04 / Green B03 / Blue B02), distinguishing warm sodium-vapour highways from cool white/blue LED ports and fishing vessels.',
+    bands: ['red', 'green', 'blue'],
+    isSingleBand: false,
+    unit: 'RGB',
+    defaultColormap: 'grayscale',
+    defaultRange: [0.055, 0.45],
+    sensorFamily: 'sentinel2',
+  },
+  's2-swir-rgb': {
+    id: 's2-swir-rgb',
+    label: 'S2 SWIR Fire & Gas Flare RGB (20m B12-B11-B08)',
+    shortLabel: 'S2 SWIR Fire RGB',
+    description:
+      '3-band false-colour infrared composite (SWIR-2 B12 / SWIR-1 B11 / NIR B08) analogous to Landsat SWIR Fire — separates glowing thermal plumes (red) from superheated gas flare cores (yellow-white).',
+    bands: ['swir22', 'swir16', 'nir08'],
+    isSingleBand: false,
+    unit: 'RGB',
+    defaultColormap: 'inferno',
+    defaultRange: [0.012, 1.4],
+    sensorFamily: 'sentinel2',
+  },
+  's2-swir-flares': {
+    id: 's2-swir-flares',
+    label: 'S2 Industrial SWIR Flares (20m B12 Overlay)',
+    shortLabel: 'S2 SWIR Flares',
+    description:
+      'Native 20m Sentinel-2A SWIR-2 (B12, 2.19 µm) transparent hotspot overlay isolating gas flare stacks and extreme industrial combustion (>400°C) directly over Dark OSM or satellite basemaps.',
+    bands: ['swir22'],
+    isSingleBand: true,
+    unit: 'W/m²/sr/µm',
+    defaultColormap: 'ember-glow',
+    defaultRange: [0.012, 1.2],
+    sensorFamily: 'sentinel2',
+  },
+  's2-night-lights': {
+    id: 's2-night-lights',
+    label: 'S2 Night Lights Mono (10m B03 High-SNR)',
+    shortLabel: 'S2 Night Lights',
+    description:
+      'Native 10m Sentinel-2A visible nighttime radiance (Band 03, highest nighttime SNR) with customisable colour ramp for urban corridors, ports, and offshore vessels.',
+    bands: ['green'],
+    isSingleBand: true,
+    unit: 'W/m²/sr/µm',
+    defaultColormap: 'cyan-hot',
+    defaultRange: [0.068, 0.45],
+    sensorFamily: 'sentinel2',
+  },
+  's2-nir-urban': {
+    id: 's2-nir-urban',
+    label: 'S2 Near-Infrared Night Glow (10m B08)',
+    shortLabel: 'S2 NIR Glow',
+    description:
+      'Native 10m Sentinel-2A Near-Infrared (B08, 842 nm) radiance highlighting incandescent/halogen lighting, industrial heat halos, and gas flare diffraction spikes with low atmospheric scatter.',
+    bands: ['nir08'],
+    isSingleBand: true,
+    unit: 'W/m²/sr/µm',
+    defaultColormap: 'magma',
+    defaultRange: [0.048, 0.65],
+    sensorFamily: 'sentinel2',
   },
 };
 
