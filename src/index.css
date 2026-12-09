@@ -58,7 +58,7 @@
   }
 }
 
-/* Crisp architectural dark scrollbars */
+/* Dark scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -74,7 +74,7 @@
   background: #3d4d63;
 }
 
-/* MapLibre controls: crisp Copernicus-style square instrument tiles */
+/* MapLibre controls: square tiles */
 .maplibregl-ctrl-attrib {
   background-color: rgba(12, 16, 22, 0.9) !important;
   color: #8c9aad !important;

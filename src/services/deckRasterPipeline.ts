@@ -12,9 +12,10 @@ import {
 import type { ShaderModule } from '@luma.gl/shadertools';
 import proj4 from 'proj4';
 import {
+  isDirectHttpCogScene,
   isSentinel2Preset,
-  isSentinel2Scene,
   type BandKey,
+  type BlendMode,
   type ColormapName,
   type CustomMathConfig,
   type MtlCalibration,
@@ -121,7 +122,7 @@ export function getBandCogProxyUrl(
  * getBandCogProxyUrl.
  */
 function getGpuBandUrl(item: StacItem, bandKey: BandKey): string | null {
-  if (isSentinel2Scene(item)) {
+  if (isDirectHttpCogScene(item)) {
     const href = item.assets?.[bandKey]?.href;
     if (href && (href.startsWith('https://') || href.startsWith('http://'))) {
       return href;
@@ -544,6 +545,7 @@ export function buildNightSightShaderProps(params: {
   gamma: number;
   thresholdMask: ThresholdMaskConfig;
   customMath: CustomMathConfig;
+  inputScaleOverride?: number;
 }): NightSightShaderProps {
   const {
     preset,
@@ -591,7 +593,7 @@ export function buildNightSightShaderProps(params: {
     minVal,
     maxVal,
     invGamma: 1 / Math.max(0.2, gamma),
-    inputScale: isS2 ? 1.0 : 65535.0,
+    inputScale: params.inputScaleOverride ?? (isS2 ? 1.0 : 65535.0),
     radMultA: calibration.radianceMult[thermalBandA] ?? 3.8e-4,
     radAddA: calibration.radianceAdd[thermalBandA] ?? 0.1,
     k1A: calibration.k1[thermalBandA] ?? 799.0284,
@@ -791,6 +793,7 @@ export function createNightSightCogLayer(params: {
   upsampling: UpsamplingMode;
   beforeId?: string;
   additiveBlend?: boolean;
+  blendMode?: BlendMode;
   onViewportLoad?: () => void;
 }): MultiCOGLayer {
   const renderPipeline: RasterModule[] = [
@@ -803,6 +806,38 @@ export function createNightSightCogLayer(params: {
   const isFloatShader = (params.shaderProps.inputScale ?? 65535) < 10;
   const canLinear = linearFilterable && (!isFloatShader || canLinearFilterFloat32());
 
+  const blendParameters = params.additiveBlend || params.blendMode === 'additive'
+    ? {
+        blend: true,
+        blendColorOperation: 'add',
+        blendColorSrcFactor: 'src-alpha',
+        blendColorDstFactor: 'one',
+        blendAlphaOperation: 'add',
+        blendAlphaSrcFactor: 'zero',
+        blendAlphaDstFactor: 'one',
+      }
+    : params.blendMode === 'screen'
+      ? {
+          blend: true,
+          blendColorOperation: 'add',
+          blendColorSrcFactor: 'src-alpha',
+          blendColorDstFactor: 'one-minus-src',
+          blendAlphaOperation: 'add',
+          blendAlphaSrcFactor: 'zero',
+          blendAlphaDstFactor: 'one',
+        }
+      : params.blendMode === 'multiply'
+        ? {
+            blend: true,
+            blendColorOperation: 'add',
+            blendColorSrcFactor: 'dst',
+            blendColorDstFactor: 'one-minus-src-alpha',
+            blendAlphaOperation: 'add',
+            blendAlphaSrcFactor: 'zero',
+            blendAlphaDstFactor: 'one',
+          }
+        : undefined;
+
   // Note: beforeId is consumed by @deck.gl/mapbox MapboxOverlay when interleaved: true
   return new MultiCOGLayer({
     id: params.id,
@@ -813,19 +848,7 @@ export function createNightSightCogLayer(params: {
     opacity: params.opacity,
     maxCacheSize: 64,
     onViewportLoad: params.onViewportLoad,
-    ...(params.additiveBlend
-      ? {
-          parameters: {
-            blend: true,
-            blendColorOperation: 'add',
-            blendColorSrcFactor: 'src-alpha',
-            blendColorDstFactor: 'one',
-            blendAlphaOperation: 'add',
-            blendAlphaSrcFactor: 'zero',
-            blendAlphaDstFactor: 'one',
-          },
-        }
-      : {}),
+    ...(blendParameters ? { parameters: blendParameters } : {}),
     ...(params.beforeId ? { beforeId: params.beforeId } : {}),
   } as ConstructorParameters<typeof MultiCOGLayer>[0]);
 }

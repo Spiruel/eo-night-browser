@@ -20,9 +20,12 @@ const CalendarPlus = UI_ICONS.requestAcq;
 const Download = UI_ICONS.download;
 const Info = UI_ICONS.info;
 import {
+  isCustomCogScene,
+  isDirectHttpCogScene,
   isSentinel2Preset,
   isSentinel2Scene,
   type BandKey,
+  type BlendMode,
   ColormapName,
   CompareMode,
   CompareRenderedTile,
@@ -87,6 +90,7 @@ interface MapWorkspaceProps {
   opacity: number;
   onChangeOpacity: (o: number) => void;
   upsampling?: UpsamplingMode;
+  blendMode?: BlendMode;
   showImageryLayer: boolean;
   onToggleImageryLayer: () => void;
   showLabelsOverlay: boolean;
@@ -112,7 +116,7 @@ interface MapWorkspaceProps {
   onFinishDrawAoi: (bbox: [number, number, number, number]) => void;
   aoiBbox: [number, number, number, number] | null;
   onClearAoi: () => void;
-  // Copernicus right-edge Controls.jsx actions
+  // Right-edge control actions
   histogramOpen: boolean;
   onToggleHistogram: () => void;
   onOpenTimeSeries?: () => void;
@@ -143,7 +147,7 @@ interface MapWorkspaceProps {
   onAddMarker: (marker: PinnedMarker) => void;
   onRemoveMarker: (id: string) => void;
   onClearMarkers: () => void;
-  // External WMS / WMTS / XYZ Overlays (Copernicus Browser parity)
+  // External WMS / WMTS / XYZ overlays
   customOverlays?: CustomOverlayLayer[];
   onAddCustomOverlay?: (overlay: CustomOverlayLayer) => void;
   onUpdateCustomOverlay?: (id: string, patch: Partial<CustomOverlayLayer>) => void;
@@ -274,7 +278,7 @@ function openGpuSourcesProgressively(
   scenes.forEach((scene, idx) => {
     // Sentinel-2A orthorectified bands have slightly differing outer bounding boxes (~7-12 px),
     // so open each band as an independent 1-band MultiCOGSource and stack them on the GPU.
-    if (isSentinel2Scene(scene) && bands.length > 1) {
+    if (isDirectHttpCogScene(scene) && bands.length > 1) {
       const promises = bands.map((bk) => openSceneMultiCogSource(scene, [bk]));
       if (promises.some((p) => !p)) {
         failed += 1;
@@ -879,6 +883,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   opacity,
   onChangeOpacity,
   upsampling = 'bicubic',
+  blendMode = 'normal',
   showImageryLayer,
   onToggleImageryLayer,
   showLabelsOverlay,
@@ -1117,7 +1122,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         : 'none';
   const primaryAllDirectS2 =
     primaryTargetScenes.length > 0 &&
-    primaryTargetScenes.every((s) => isSentinel2Scene(s));
+    primaryTargetScenes.every((s) => isDirectHttpCogScene(s));
   const primaryGpuKey =
     primaryTargetScenes.length > 0
       ? `${primaryTargetScenes.map((s) => s.id).join('+')}:${primaryBandSpec.bands.join(',')}:${primaryAllDirectS2 ? 'direct-hf' : gpuSourceMode}`
@@ -1144,7 +1149,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
   }, [swipeEnabled, juxtaposeMode, compareRenderedTiles, compareScene]);
   const compareAllDirectS2 =
     compareTargetScenes.length > 0 &&
-    compareTargetScenes.every((s) => isSentinel2Scene(s));
+    compareTargetScenes.every((s) => isDirectHttpCogScene(s));
   const compareGpuKey =
     compareTargetScenes.length > 0
       ? `${compareTargetScenes.map((s) => s.id).join('+')}:${compareBandSpec.bands.join(',')}:${compareAllDirectS2 ? 'direct-hf' : gpuSourceMode}`
@@ -1158,9 +1163,17 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       gpuCompareCompleteKey === compareGpuKey
   );
 
+  const [showCompareImageryLayer, setShowCompareImageryLayer] = useState(true);
+  const [compareRasterOpacity, setCompareRasterOpacity] = useState(0.95);
+  useEffect(() => {
+    setShowCompareImageryLayer(true);
+  }, [compareScene?.id]);
+
   const effectiveOpacity = !showImageryLayer || peekingBasemap ? 0 : opacity;
+  const effectiveCompareOpacity =
+    !showCompareImageryLayer || peekingBasemap ? 0 : compareRasterOpacity;
   const fallbackPrimaryOpacity = gpuPrimaryActive ? 0 : effectiveOpacity;
-  const fallbackCompareOpacity = gpuCompareActive ? 0 : opacity;
+  const fallbackCompareOpacity = gpuCompareActive ? 0 : effectiveCompareOpacity;
 
   useEffect(() => {
     onGpuPrimaryActiveChange?.(gpuPrimaryActive);
@@ -2158,6 +2171,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       gamma,
       thresholdMask,
       customMath,
+      inputScaleOverride: activeScene?.properties?.customCogScale,
     });
 
     // Stack back-to-front so index 0 (newest/anchor pass) sits cleanly on top
@@ -2203,6 +2217,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             shaderProps: baseProps,
             opacity: effectiveOpacity,
             upsampling,
+            blendMode,
             beforeId,
           }),
           createNightSightCogLayer({
@@ -2229,6 +2244,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             shaderProps: rProps,
             opacity: effectiveOpacity,
             upsampling,
+            blendMode,
             beforeId,
           }),
           createNightSightCogLayer({
@@ -2267,6 +2283,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             shaderProps: rProps,
             opacity: effectiveOpacity,
             upsampling,
+            blendMode,
             beforeId,
           }),
           createNightSightCogLayer({
@@ -2300,6 +2317,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           shaderProps,
           opacity: effectiveOpacity,
           upsampling,
+          blendMode,
           beforeId,
           onViewportLoad: onLoad,
         }),
@@ -2320,6 +2338,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     customMath,
     effectiveOpacity,
     upsampling,
+    blendMode,
     labelsAboveImagery,
     showLabelsOverlay,
     primaryStyleEpoch,
@@ -2735,7 +2754,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       !gpuCompare ||
       gpuCompare.key !== compareGpuKey ||
       gpuCompare.sources.length === 0 ||
-      opacity <= 0
+      effectiveCompareOpacity <= 0
     ) {
       overlay.setProps({ layers: [] });
       return;
@@ -2806,7 +2825,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             source: entry.bandSources.green,
             composite: { r: 'green' },
             shaderProps: baseProps,
-            opacity,
+            opacity: effectiveCompareOpacity,
             upsampling,
             beforeId,
           }),
@@ -2815,7 +2834,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             source: entry.bandSources.swir22,
             composite: { r: 'swir22' },
             shaderProps: flareProps,
-            opacity,
+            opacity: effectiveCompareOpacity,
             upsampling,
             beforeId,
             onViewportLoad: onLoad,
@@ -2832,7 +2851,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             source: entry.bandSources.red,
             composite: { r: 'red' },
             shaderProps: rProps,
-            opacity,
+            opacity: effectiveCompareOpacity,
             upsampling,
             beforeId,
           }),
@@ -2841,7 +2860,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             source: entry.bandSources.green,
             composite: { r: 'green' },
             shaderProps: gProps,
-            opacity,
+            opacity: effectiveCompareOpacity,
             upsampling,
             beforeId,
             additiveBlend: true,
@@ -2851,7 +2870,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             source: entry.bandSources.blue,
             composite: { r: 'blue' },
             shaderProps: bProps,
-            opacity,
+            opacity: effectiveCompareOpacity,
             upsampling,
             beforeId,
             additiveBlend: true,
@@ -2869,7 +2888,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             source: entry.bandSources.swir22,
             composite: { r: 'swir22' },
             shaderProps: rProps,
-            opacity,
+            opacity: effectiveCompareOpacity,
             upsampling,
             beforeId,
           }),
@@ -2878,7 +2897,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             source: entry.bandSources.swir16,
             composite: { r: 'swir16' },
             shaderProps: gProps,
-            opacity,
+            opacity: effectiveCompareOpacity,
             upsampling,
             beforeId,
             additiveBlend: true,
@@ -2888,7 +2907,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             source: entry.bandSources.nir08,
             composite: { r: 'nir08' },
             shaderProps: bProps,
-            opacity,
+            opacity: effectiveCompareOpacity,
             upsampling,
             beforeId,
             additiveBlend: true,
@@ -2902,7 +2921,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           source: entry.source,
           composite: compareBandSpec.composite,
           shaderProps,
-          opacity,
+          opacity: effectiveCompareOpacity,
           upsampling,
           beforeId,
           onViewportLoad: onLoad,
@@ -2920,7 +2939,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     compareRendered,
     calibration,
     customMath,
-    opacity,
+    effectiveCompareOpacity,
     upsampling,
     labelsAboveImagery,
     showLabelsOverlay,
@@ -3019,16 +3038,21 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
   const presetMeta = VISUALIZATION_PRESETS[preset];
   const comparePresetMeta = VISUALIZATION_PRESETS[comparePreset];
+  const leftIsCustomCog = isCustomCogScene(activeScene);
   const leftIsS2 = isSentinel2Scene(activeScene);
   const rightIsS2 = isSentinel2Scene(compareScene);
 
-  const activeSensorTag = leftIsS2
-    ? 'SENTINEL-2A (10–20m)'
-    : activeScene?.properties.platform === 'LANDSAT_9'
-      ? 'LANDSAT 9 (30m/100m)'
-      : 'LANDSAT 8 (30m/100m)';
+  const activeSensorTag = leftIsCustomCog
+    ? `CUSTOM COG${activeScene?.properties.customCogDtype ? ` (${activeScene.properties.customCogDtype})` : ''}`
+    : leftIsS2
+      ? 'SENTINEL-2A (10–20m)'
+      : activeScene?.properties.platform === 'LANDSAT_9'
+        ? 'LANDSAT 9 (30m/100m)'
+        : 'LANDSAT 8 (30m/100m)';
 
-  const leftCurtainLabel = `${activeSensorTag} — ${presetMeta.shortLabel}`;
+  const leftCurtainLabel = leftIsCustomCog
+    ? `${activeSensorTag} — ${activeScene?.properties.title ?? presetMeta.shortLabel}`
+    : `${activeSensorTag} — ${presetMeta.shortLabel}`;
 
   const rightCurtainLabel = (() => {
     if (juxtaposeMode === 'esri-day-satellite') return 'DAY — Esri World Imagery';
@@ -3071,7 +3095,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
 
   return (
     <div className="relative flex-1 h-full overflow-hidden bg-[#0a0d12]">
-      {/* Borderless Top-of-Map Determinate ETA Progress Bar(s) — individual LHS & RHS in Split Compare */}
+      {/* Top progress bars (one per side in split compare) */}
       <div
         role="progressbar"
         aria-label={isSplitCompare ? 'Loading left comparison imagery' : 'Loading map imagery'}
@@ -3174,7 +3198,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         );
       })()}
 
-      {/* Active Single-Scene On-Map Sensor Pill (mirrors Split-Compare curtain pills) */}
+      {/* Sensor pill for single-scene view */}
       {activeScene && !swipeEnabled && !measureMode && measurePoints.length === 0 && (
         <div
           className={`absolute top-14 left-1/2 -translate-x-1/2 z-20 pointer-events-none px-2.5 py-1 rounded-[2px] bg-[#11161d]/95 border text-[10.5px] font-medium shadow-[0_1px_6px_rgba(0,0,0,0.55)] flex items-center gap-2 max-w-[88vw] whitespace-nowrap ${
@@ -3213,7 +3237,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             <div ref={compareContainerRef} className="w-full h-full pointer-events-auto" />
           </div>
 
-          {/* Crisp Architectural Curtain Handle + Flat Labels (Split Mode) */}
+          {/* Split curtain handle and labels */}
           {compareMode === 'split' ? (
             <>
               <div className="md:hidden absolute top-14 left-2.5 right-14 z-20 pointer-events-none flex items-center justify-between gap-1.5">
@@ -3326,13 +3350,13 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Top-Right Copernicus-Style Bar: [Go to Place] [Layers] [i] + Discrete Vertical Square Tool Rail */}
+      {/* Top-right bar: Go to Place, Layers, tutorial, tool rail */}
       <div
         ref={layersPopoverRef}
         className="absolute top-2.5 right-2.5 z-25 flex flex-col items-end gap-2"
       >
         <div className="flex items-center gap-1.5">
-          {/* Desktop Go to Place Search Box (Copernicus Browser style) */}
+          {/* Desktop Go to Place search */}
           <div ref={placeBoxRef} className="hidden sm:block relative">
             <form
               onSubmit={handlePlaceSubmit}
@@ -3419,7 +3443,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             <Search className="w-4 h-4" />
           </button>
 
-          {/* Copernicus Square Layers Button */}
+          {/* Layers button */}
           <button
             type="button"
             onClick={() => {
@@ -3441,7 +3465,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             </span>
           </button>
 
-          {/* Top-Right Corner Square i Tutorial Button */}
+          {/* Tutorial button */}
           <button
             type="button"
             onClick={onOpenTutorial}
@@ -3504,7 +3528,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           </div>
         )}
 
-        {/* Copernicus-Style Expandable Layers Popover */}
+        {/* Layers popover */}
         {layersOpen && (
           <div className="w-[min(calc(100vw-1.25rem),20rem)] max-h-[calc(100dvh-5.5rem)] overflow-y-auto bg-[#11161d] border border-[#2b3646] rounded-[2px] shadow-2xl divide-y divide-[#252f3d] text-xs">
             <div className="px-3.5 py-2.5 bg-[#0c1016] flex items-center justify-between">
@@ -3544,6 +3568,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                     />
                     <span>
                       {leftIsS2 ? 'Sentinel-2A Nighttime Layer' : 'Landsat Nighttime Layer'}
+                      {swipeEnabled ? ' (Left)' : ''}
                     </span>
                   </label>
                   <span className="font-mono text-[10.5px] text-[#e59a24]">
@@ -3564,6 +3589,51 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
                   />
                 </div>
               </div>
+
+              {/* RHS Comparison Imagery Layer (Split / Opacity Compare) */}
+              {swipeEnabled && juxtaposeMode !== 'esri-day-satellite' && (
+                <div className="pt-2.5 border-t border-[#1c2430] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="flex items-center gap-2 font-medium text-[#eef2f6] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={showCompareImageryLayer}
+                        onChange={() => setShowCompareImageryLayer((v) => !v)}
+                        className={rightIsS2 ? 'accent-[#2dd4bf] cursor-pointer' : 'accent-[#e59a24] cursor-pointer'}
+                      />
+                      <span>
+                        {rightIsS2
+                          ? 'Sentinel-2A Layer (Right)'
+                          : 'Comparison Layer (Right)'}
+                      </span>
+                    </label>
+                    <span
+                      className={`font-mono text-[10.5px] ${
+                        rightIsS2 ? 'text-[#2dd4bf]' : 'text-[#e59a24]'
+                      }`}
+                    >
+                      {showCompareImageryLayer
+                        ? `${Math.round(compareRasterOpacity * 100)}%`
+                        : 'OFF'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 pl-5">
+                    <span className="text-[10.5px] text-[#8c9aad]">Opacity</span>
+                    <input
+                      type="range"
+                      min={0.05}
+                      max={1}
+                      step={0.05}
+                      value={compareRasterOpacity}
+                      disabled={!showCompareImageryLayer}
+                      onChange={(e) => setCompareRasterOpacity(Number(e.target.value))}
+                      className={`flex-1 cursor-pointer disabled:opacity-40 ${
+                        rightIsS2 ? 'accent-[#2dd4bf]' : 'accent-[#e59a24]'
+                      }`}
+                    />
+                  </div>
+                </div>
+              )}
 
               {/* Place Labels & Borders */}
               <div className="pt-2.5 border-t border-[#1c2430] space-y-1.5">
@@ -3653,7 +3723,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
               </div>
             </div>
 
-            {/* External Overlays: WMS / WMTS / XYZ (Copernicus Browser parity) */}
+            {/* External overlays: WMS / WMTS / XYZ */}
             <div className="p-3.5 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#8c9aad]">
@@ -3939,7 +4009,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
           </div>
         )}
 
-        {/* Copernicus Discrete Vertical Square Tool Rail (AOI, POI, Imagery, Fit, Histogram, Download, HD) */}
+        {/* Tool rail */}
         <div className="flex items-start gap-2">
           {histogramOpen && (
             <div className="w-[min(calc(100vw-4.5rem),18.5rem)] max-h-[calc(100dvh-9rem)] overflow-y-auto bg-[#11161d] border border-[#2b3646] rounded-[2px] p-3 shadow-2xl space-y-2.5">
@@ -4363,7 +4433,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Persistent Top-Left "Search this area" Button (highlighted when panned away from active scene) */}
+      {/* "Search this area" button (highlighted when panned away from the active scene) */}
       <div
         className={`absolute top-2.5 z-20 transition-all ${
           isMobile ? 'left-[92px]' : sidebarCollapsed ? 'left-14' : 'left-3'
@@ -4432,9 +4502,9 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Bottom-Right Decluttered HUD: Slim Colorbar + On-Demand Pixel Readout (no permanent empty card) */}
+      {/* Bottom-right HUD: colourbar and pixel readout */}
       <div className="absolute bottom-7 right-12 sm:bottom-3 sm:right-14 z-20 flex flex-col items-end gap-1.5 pointer-events-none pb-[env(safe-area-inset-bottom)]">
-        {/* Compact Pixel Readout (inside scene) or Continuous Map Cursor Coordinates (anywhere on globe) */}
+        {/* Pixel readout inside the scene, cursor coordinates elsewhere */}
         {cursorReadout ? (
           <div className="pointer-events-auto bg-[#11161d]/95 border border-[#283240] rounded-[2px] px-2.5 py-1.5 shadow-[0_1px_4px_rgba(0,0,0,0.45)] w-[180px] sm:w-[252px] font-mono text-[11px]">
             <div className="flex items-center justify-between gap-2">

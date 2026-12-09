@@ -712,7 +712,7 @@ export function renderSceneToCanvas(params: RenderParams): RenderedSceneOutput |
     }
   }
 
-  // In Bicubic mode, apply 2x radiometric Catmull-Rom upsampling on standard IFD-3 overviews (< 1400px) matching Copernicus Browser
+  // In Bicubic mode, apply 2x radiometric Catmull-Rom upsampling on IFD-3 overviews (< 1400px)
   const upscaleFactor = upsampling === 'bicubic' && primary.width < 1400 ? 2 : 1;
   const width = primary.width * upscaleFactor;
   const height = primary.height * upscaleFactor;

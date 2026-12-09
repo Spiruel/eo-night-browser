@@ -626,7 +626,7 @@ export const AcquisitionRequestModal: React.FC<AcquisitionRequestModalProps> = (
           </div>
         </div>
 
-        {/* Footer: Copy All | CSV | Visible Clickable USGS Email | Open USGS Form */}
+        {/* Footer: copy, CSV, USGS email, USGS form */}
         <div className="shrink-0 px-4 py-3 bg-[#0c1016] border-t border-[#252f3d] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <button

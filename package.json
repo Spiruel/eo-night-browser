@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "NightSight — Sentinel-style browser for Landsat 8 & 9 nighttime thermal and SWIR imagery over Esri basemaps",
+  "description": "Browser for nighttime Landsat 8/9 and Sentinel-2A imagery",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

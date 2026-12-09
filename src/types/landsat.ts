@@ -52,6 +52,10 @@ export interface LandsatProperties {
   attribution?: string;
   title?: string;
   region?: string;
+  customCog?: boolean;
+  customCogDtype?: string;
+  customCogScale?: number;
+  customCogRange?: [number, number];
 }
 
 export interface StacItem {
@@ -109,11 +113,20 @@ export type VisualizationPresetId =
   | 's2-night-lights'
   | 's2-nir-urban';
 
+export function isCustomCogScene(item: StacItem | null | undefined): boolean {
+  return Boolean(item?.properties?.customCog);
+}
+
 export function isSentinel2Scene(item: StacItem | null | undefined): boolean {
   if (!item) return false;
+  if (item.properties?.customCog) return false;
   if (item.properties?.sensorFamily === 'sentinel2') return true;
   const plat = (item.properties?.platform ?? '').toLowerCase();
   return plat.startsWith('sentinel-2') || item.id.startsWith('S2A_') || item.id.startsWith('S2B_');
+}
+
+export function isDirectHttpCogScene(item: StacItem | null | undefined): boolean {
+  return isSentinel2Scene(item) || isCustomCogScene(item);
 }
 
 export function isSentinel2Preset(preset: VisualizationPresetId): boolean {
@@ -143,6 +156,8 @@ export type EsriBasemapId = 'dark-osm' | 'world-imagery' | 'terrain';
 export type FootprintDisplayMode = 'active-only' | 'all' | 'none';
 
 export type UpsamplingMode = 'bicubic' | 'nearest';
+
+export type BlendMode = 'normal' | 'screen' | 'additive' | 'multiply';
 
 export type JuxtaposeMode =
   | 'esri-day-satellite'
@@ -274,7 +289,7 @@ export interface SearchFilters {
 }
 
 export type SidebarTabId = 'search' | 'visualize' | 'compare' | 'pins';
-export type SearchSubTab = 'search' | 'highlights';
+export type SearchSubTab = 'search' | 'highlights' | 'cog';
 export type CompareMode = 'split' | 'opacity';
 export type DateMode = 'SINGLE' | 'MOSAIC';
 

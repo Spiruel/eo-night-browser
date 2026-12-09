@@ -41,8 +41,12 @@ import {
   X,
 } from 'lucide-react';
 import {
+  isCustomCogScene,
+  isDirectHttpCogScene,
+  isSentinel2Preset,
   isSentinel2Scene,
   type BandKey,
+  type BlendMode,
   CollectionTierFilter,
   ColormapName,
   CompareMode,
@@ -73,6 +77,13 @@ import {
 } from '../constants/highlights';
 import { COLORMAP_LABELS, getColormapCssGradient } from '../utils/colormaps';
 import {
+  inspectAndBuildCustomCogScene,
+  loadRecentCustomCogs,
+  removeRecentCustomCog,
+  saveRecentCustomCog,
+  type CustomCogEntry,
+} from '../services/customCogService';
+import {
   getBrowseThumbnailProxyUrl,
   type GeocodeResult,
 } from '../services/stacService';
@@ -99,6 +110,13 @@ interface SidebarProps {
   onResetFilters: () => void;
   onJumpToLocation: (loc: GeocodeResult) => void;
   onSelectHighlight: (h: HighlightPin) => void;
+  s2Catalog: StacItem[];
+  onSelectS2CatalogScene: (scene: StacItem) => void;
+  onLoadCustomCogScene: (
+    scene: StacItem,
+    preset: VisualizationPresetId,
+    range: [number, number]
+  ) => void;
   onZoomToHighlight: (h: HighlightPin) => void;
   onAddHighlightToCompare: (h: HighlightPin) => void;
   activeHighlightId: string | null;
@@ -143,6 +161,8 @@ interface SidebarProps {
   onAutoStretch: () => void;
   gamma: number;
   onChangeGamma: (g: number) => void;
+  blendMode: BlendMode;
+  onChangeBlendMode: (m: BlendMode) => void;
   opacity: number;
   onChangeOpacity: (o: number) => void;
   upsampling: UpsamplingMode;
@@ -243,12 +263,12 @@ const PRESET_ORDER: VisualizationPresetId[] = [
 ];
 
 const S2_PRESET_ORDER: VisualizationPresetId[] = [
-  's2-night-fusion',
   's2-true-color-rgb',
   's2-swir-rgb',
   's2-swir-flares',
   's2-night-lights',
   's2-nir-urban',
+  's2-night-fusion',
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -270,6 +290,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onLoadMoreResults,
   onResetFilters,
   onSelectHighlight,
+  s2Catalog,
+  onSelectS2CatalogScene,
+  onLoadCustomCogScene,
   onZoomToHighlight,
   onAddHighlightToCompare,
   activeHighlightId,
@@ -314,6 +337,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onAutoStretch,
   gamma,
   onChangeGamma,
+  blendMode,
+  onChangeBlendMode,
   opacity,
   onChangeOpacity,
   upsampling,
@@ -377,6 +402,49 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [shareCopiedFlash, setShareCopiedFlash] = useState(false);
   const [showMonthFilter, setShowMonthFilter] = useState(false);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
+  const [cogMode, setCogMode] = useState<'single' | 'rgb'>('single');
+  const [cogUrl, setCogUrl] = useState('');
+  const [cogGreenUrl, setCogGreenUrl] = useState('');
+  const [cogBlueUrl, setCogBlueUrl] = useState('');
+  const [cogTitle, setCogTitle] = useState('');
+  const [cogLoading, setCogLoading] = useState(false);
+  const [cogError, setCogError] = useState<string | null>(null);
+  const [recentCogs, setRecentCogs] = useState<CustomCogEntry[]>(loadRecentCustomCogs);
+
+  const handleLoadCogSubmit = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (cogLoading) return;
+    setCogError(null);
+    setCogLoading(true);
+    try {
+      const inspected = await inspectAndBuildCustomCogScene({
+        url: cogUrl,
+        greenUrl: cogMode === 'rgb' ? cogGreenUrl : undefined,
+        blueUrl: cogMode === 'rgb' ? cogBlueUrl : undefined,
+        mode: cogMode,
+        title: cogTitle,
+      });
+      const nextRecent = saveRecentCustomCog({
+        id: inspected.scene.id,
+        title: inspected.scene.properties.title ?? 'Custom COG',
+        mode: cogMode,
+        url: cogUrl.trim(),
+        greenUrl: cogMode === 'rgb' ? cogGreenUrl.trim() : undefined,
+        blueUrl: cogMode === 'rgb' ? cogBlueUrl.trim() : undefined,
+        addedAt: new Date().toISOString(),
+      });
+      setRecentCogs(nextRecent);
+      onLoadCustomCogScene(
+        inspected.scene,
+        inspected.suggestedPreset,
+        inspected.suggestedRange
+      );
+    } catch (err) {
+      setCogError(err instanceof Error ? err.message : 'Failed to open COG URL.');
+    } finally {
+      setCogLoading(false);
+    }
+  };
   const [expandedSceneIds, setExpandedSceneIds] = useState<Record<string, boolean>>({});
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [calView, setCalView] = useState<{ year: number; month: number }>(() => {
@@ -384,7 +452,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return { year: Number(d.slice(0, 4)), month: Number(d.slice(5, 7)) - 1 };
   });
 
-  // Map YYYY-MM-DD -> StacItem for Copernicus-style Acquisition Calendar dots
+  // Map YYYY-MM-DD -> StacItem for acquisition calendar dots
   const scenesByDay = useMemo(() => {
     const map = new Map<string, StacItem>();
     for (const s of timelineScenes) {
@@ -470,22 +538,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
       : HIGHLIGHT_PINS.filter((h) => h.themeId === selectedThemeId);
 
   const presetMeta = VISUALIZATION_PRESETS[preset];
+  const isS2P = isSentinel2Preset(preset);
   const sliderBounds: [number, number] =
-    preset === 'thermal-b10' || preset === 'thermal-b11'
+    preset === 'thermal-b10' ||
+    preset === 'thermal-b11' ||
+    preset === 'swir-thermal-fusion'
       ? [-40, 110]
       : preset === 'split-window'
         ? [-10, 15]
-        : preset === 'custom-math' && customMath.mode === 'index'
-          ? [-1, 1]
-          : [0, 65535];
+        : preset === 's2-swir-flares' || preset === 's2-swir-rgb'
+          ? [0, 6]
+          : isS2P
+            ? [0, 1.5]
+            : preset === 'custom-math' && customMath.mode === 'index'
+              ? [-1, 1]
+              : [0, 65535];
   const sliderStep =
-    preset === 'thermal-b10' || preset === 'thermal-b11'
-      ? 1
+    preset === 'thermal-b10' ||
+    preset === 'thermal-b11' ||
+    preset === 'swir-thermal-fusion'
+      ? 0.5
       : preset === 'split-window'
         ? 0.2
-        : preset === 'custom-math' && customMath.mode === 'index'
-          ? 0.05
-          : 250;
+        : isS2P
+          ? 0.005
+          : preset === 'custom-math' && customMath.mode === 'index'
+            ? 0.05
+            : 250;
+  const formatRangeVal = (v: number) =>
+    isS2P ? v.toFixed(3) : sliderStep < 1 ? v.toFixed(1) : String(Math.round(v));
 
   if (collapsed) {
     if (isMobile) {
@@ -551,7 +632,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           : 'w-[420px] shrink-0 h-full bg-[#11161d] border-r border-[#252f3d] flex flex-col z-20 select-none'
       }
     >
-      {/* Architectural Left-Sidebar Brand Header */}
+      {/* Sidebar header */}
       <div className="px-3.5 h-[52px] bg-[#0c1016] border-b border-[#252f3d] flex items-center justify-between gap-2 shrink-0">
         <button
           type="button"
@@ -658,7 +739,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {activeTab === 'search' && (
           <div className="p-3 space-y-3">
             {displayingResults ? (
-              /* Copernicus Results.jsx view */
+              /* Results view */
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#252f3d]">
                   <button
@@ -687,7 +768,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </span>
                 </div>
 
-                {/* Copernicus-style Active Filter Chips + Sort Selector */}
+                {/* Active filter chips and sort selector */}
                 <div className="flex items-center justify-between gap-2 pb-1 text-[10px]">
                   <div className="flex flex-wrap items-center gap-1 min-w-0">
                     <span className="px-1.5 py-0.5 rounded-[2px] bg-[#18202b] border border-[#252f3d] text-[#e59a24] font-mono">
@@ -1032,7 +1113,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 )}
               </div>
             ) : (
-              /* Copernicus SearchPanel.jsx: Theme Select + Search | Highlights sub-tabs */
+              /* Search panel: theme select, search and highlights sub-tabs */
               <>
                 <div className="space-y-2 pb-3 border-b border-[#252f3d]">
                   <div className="flex items-center justify-between text-[11px]">
@@ -1085,12 +1166,57 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   </p>
                 </div>
 
-                {/* Search | Highlights Sub-Tabs (pure text, no decorative icons) */}
-                <div className="grid grid-cols-2 border border-[#252f3d] bg-[#0c1016] text-[12px] font-medium">
+                {/* Sentinel-2A nighttime archive dropdown (from Hugging Face catalog.json) */}
+                {s2Catalog.length > 0 && (
+                  <div className="space-y-1.5 pb-3 border-b border-[#252f3d]">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <label
+                        htmlFor="nightsight-s2-catalog-select"
+                        className="font-semibold uppercase tracking-[0.06em] text-[#2dd4bf]"
+                      >
+                        Sentinel-2A Nighttime COGs ({s2Catalog.length})
+                      </label>
+                      <span className="text-[10px] font-mono text-[#667589]">
+                        10–20m · HF
+                      </span>
+                    </div>
+                    <select
+                      id="nightsight-s2-catalog-select"
+                      value={
+                        activeScene && s2Catalog.some((s) => s.id === activeScene.id)
+                          ? activeScene.id
+                          : ''
+                      }
+                      onChange={(e) => {
+                        const chosen = s2Catalog.find((s) => s.id === e.target.value);
+                        if (chosen) onSelectS2CatalogScene(chosen);
+                      }}
+                      className="w-full bg-[#0c1016] border border-[#2dd4bf]/40 rounded-[2px] px-2.5 py-2 text-[12px] font-medium text-[#eef2f6] focus:outline-none focus:border-[#2dd4bf] cursor-pointer"
+                    >
+                      <option value="">
+                        Browse all {s2Catalog.length} ESA Sentinel-2A nighttime scenes…
+                      </option>
+                      {[...s2Catalog]
+                        .sort((a, b) =>
+                          (a.properties.title ?? a.id).localeCompare(
+                            b.properties.title ?? b.id
+                          )
+                        )
+                        .map((sc) => (
+                          <option key={sc.id} value={sc.id}>
+                            {sc.properties.title ?? sc.id} ({sc.properties.datetime.slice(0, 10)})
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* Highlights | STAC Search | Load COG Sub-Tabs */}
+                <div className="grid grid-cols-3 border border-[#252f3d] bg-[#0c1016] text-[11.5px] font-medium">
                   <button
                     type="button"
                     onClick={() => onChangeSearchSubTab('highlights')}
-                    className={`py-2 px-2 flex items-center justify-center border-r border-[#252f3d] transition-colors cursor-pointer ${
+                    className={`py-2 px-1.5 flex items-center justify-center border-r border-[#252f3d] transition-colors cursor-pointer ${
                       searchSubTab === 'highlights'
                         ? 'bg-[#18202b] text-[#eef2f6] border-b-2 border-b-[#e59a24]'
                         : 'text-[#8c9aad] hover:text-[#d6dce6]'
@@ -1101,7 +1227,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <button
                     type="button"
                     onClick={() => onChangeSearchSubTab('search')}
-                    className={`py-2 px-2 flex items-center justify-center transition-colors cursor-pointer ${
+                    className={`py-2 px-1.5 flex items-center justify-center border-r border-[#252f3d] transition-colors cursor-pointer ${
                       searchSubTab === 'search'
                         ? 'bg-[#18202b] text-[#eef2f6] border-b-2 border-b-[#e59a24]'
                         : 'text-[#8c9aad] hover:text-[#d6dce6]'
@@ -1109,10 +1235,194 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     <span>STAC Search</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeSearchSubTab('cog')}
+                    className={`py-2 px-1.5 flex items-center justify-center transition-colors cursor-pointer ${
+                      searchSubTab === 'cog'
+                        ? 'bg-[#18202b] text-[#eef2f6] border-b-2 border-b-[#2dd4bf]'
+                        : 'text-[#8c9aad] hover:text-[#d6dce6]'
+                    }`}
+                  >
+                    <span>Load COG</span>
+                  </button>
                 </div>
 
-                {searchSubTab === 'highlights' ? (
-                  /* Flush Architectural Highlight Rows */
+                {searchSubTab === 'cog' ? (
+                  <div className="space-y-3">
+                    <div className="rounded-[2px] bg-[#0e2024]/60 border border-[#2dd4bf]/30 px-2.5 py-2 text-[11px] text-slate-300 leading-snug">
+                      Stream any public, CORS-enabled <strong className="text-[#eef2f6]">Cloud-Optimised GeoTIFF (COG)</strong> directly in WebGL2 — supports <code className="text-[#99f6e4]">uint8</code>, <code className="text-[#99f6e4]">uint16</code>, and <code className="text-[#99f6e4]">float32</code> with full colormaps, gamma, and blend modes.
+                    </div>
+
+                    <div className="grid grid-cols-2 border border-[#252f3d] bg-[#0c1016] text-[11px] font-medium">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCogMode('single');
+                          setCogError(null);
+                        }}
+                        className={`py-1.5 border-r border-[#252f3d] cursor-pointer ${
+                          cogMode === 'single'
+                            ? 'bg-[#18202b] text-[#2dd4bf]'
+                            : 'text-[#8c9aad] hover:text-[#eef2f6]'
+                        }`}
+                      >
+                        Single-Band COG
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCogMode('rgb');
+                          setCogError(null);
+                        }}
+                        className={`py-1.5 cursor-pointer ${
+                          cogMode === 'rgb'
+                            ? 'bg-[#18202b] text-[#2dd4bf]'
+                            : 'text-[#8c9aad] hover:text-[#eef2f6]'
+                        }`}
+                      >
+                        3-Band RGB COGs
+                      </button>
+                    </div>
+
+                    <form onSubmit={handleLoadCogSubmit} className="space-y-2.5">
+                      <div>
+                        <label className="block text-[10.5px] font-medium text-[#8c9aad] mb-1">
+                          Layer Title (optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={cogTitle}
+                          onChange={(e) => setCogTitle(e.target.value)}
+                          placeholder="e.g. Custom Nighttime SWIR COG"
+                          className="w-full bg-[#0a0d12] border border-[#283240] rounded-[2px] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-[#2dd4bf]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10.5px] font-medium text-[#8c9aad] mb-1">
+                          {cogMode === 'rgb' ? 'Red Band COG URL (https://)' : 'COG URL (https://)'}
+                        </label>
+                        <input
+                          type="url"
+                          required
+                          value={cogUrl}
+                          onChange={(e) => setCogUrl(e.target.value)}
+                          placeholder="https://…/band.tif"
+                          className="w-full bg-[#0a0d12] border border-[#283240] rounded-[2px] px-2.5 py-1.5 text-[11.5px] font-mono text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-[#2dd4bf]"
+                        />
+                      </div>
+
+                      {cogMode === 'rgb' && (
+                        <>
+                          <div>
+                            <label className="block text-[10.5px] font-medium text-[#8c9aad] mb-1">
+                              Green Band COG URL (https://)
+                            </label>
+                            <input
+                              type="url"
+                              required
+                              value={cogGreenUrl}
+                              onChange={(e) => setCogGreenUrl(e.target.value)}
+                              placeholder="https://…/green.tif"
+                              className="w-full bg-[#0a0d12] border border-[#283240] rounded-[2px] px-2.5 py-1.5 text-[11.5px] font-mono text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-[#2dd4bf]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10.5px] font-medium text-[#8c9aad] mb-1">
+                              Blue Band COG URL (https://)
+                            </label>
+                            <input
+                              type="url"
+                              required
+                              value={cogBlueUrl}
+                              onChange={(e) => setCogBlueUrl(e.target.value)}
+                              placeholder="https://…/blue.tif"
+                              className="w-full bg-[#0a0d12] border border-[#283240] rounded-[2px] px-2.5 py-1.5 text-[11.5px] font-mono text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-[#2dd4bf]"
+                            />
+                          </div>
+                        </>
+                      )}
+
+                      {cogError && (
+                        <div className="rounded-[2px] bg-[#2a1416] border border-[#d9534f]/50 px-2.5 py-2 text-[11px] text-[#f5a3a1] leading-snug">
+                          {cogError}
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="submit"
+                          disabled={cogLoading || !cogUrl.trim()}
+                          className="flex-1 py-2 px-3 rounded-[2px] bg-[#2dd4bf] hover:bg-[#5eead4] disabled:opacity-50 text-[#091316] font-semibold text-xs transition cursor-pointer"
+                        >
+                          {cogLoading ? 'Inspecting COG…' : 'Load & Stream COG'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCogMode('single');
+                            setCogTitle('Sample S2A SWIR B12 (Ras Laffan)');
+                            setCogUrl(
+                              'https://huggingface.co/datasets/spiruel/sentinel2-nighttime-cogs/resolve/main/S2A_OPER_PRD_R056_V20251212T185145_20251212T185211/B12.tif'
+                            );
+                            setCogError(null);
+                          }}
+                          className="py-2 px-2.5 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] border border-[#283240] text-[11px] text-slate-300 cursor-pointer"
+                          title="Pre-fill with a sample public Sentinel-2A SWIR COG"
+                        >
+                          Sample
+                        </button>
+                      </div>
+                    </form>
+
+                    {recentCogs.length > 0 && (
+                      <div className="pt-2 border-t border-[#252f3d] space-y-1.5">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-[#8c9aad]">
+                          Recent Custom COGs
+                        </div>
+                        <div className="space-y-1">
+                          {recentCogs.map((rc) => (
+                            <div
+                              key={rc.id}
+                              className="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-[2px] bg-[#141a23] border border-[#252f3d] hover:border-[#2dd4bf]/50"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCogMode(rc.mode);
+                                  setCogTitle(rc.title);
+                                  setCogUrl(rc.url);
+                                  setCogGreenUrl(rc.greenUrl ?? '');
+                                  setCogBlueUrl(rc.blueUrl ?? '');
+                                  setCogError(null);
+                                }}
+                                className="min-w-0 flex-1 text-left cursor-pointer"
+                              >
+                                <div className="text-[11.5px] font-medium text-slate-200 truncate">
+                                  {rc.title}
+                                </div>
+                                <div className="text-[9.5px] font-mono text-slate-500 truncate">
+                                  {rc.mode === 'rgb' ? 'RGB · ' : ''}
+                                  {rc.url}
+                                </div>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setRecentCogs(removeRecentCustomCog(rc.id))}
+                                className="p-1 text-slate-500 hover:text-[#d9534f] cursor-pointer"
+                                title="Remove from recent list"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : searchSubTab === 'highlights' ? (
+                  /* Highlight rows */
                   <div className="-mx-3 border-t border-[#252f3d]">
                     {visibleHighlights.map((hl) => (
                       <HighlightPinCard
@@ -1132,8 +1442,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         description={hl.description}
                         thumbnailUrl={hl.thumbnailUrl ?? renderedThumbs[hl.sceneId]}
                         active={
-                          activeHighlightId === hl.id ||
-                          activeScene?.id === hl.sceneId
+                          activeHighlightId
+                            ? activeHighlightId === hl.id
+                            : activeScene?.id === hl.sceneId && !hl.compareEnabled
                         }
                         isPinnedCompare={compareQueue.some(
                           (q) => q.scene?.id === hl.sceneId
@@ -1145,7 +1456,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     ))}
                   </div>
                 ) : (
-                  /* Copernicus-aligned Landsat STAC Search Form */
+                  /* Landsat STAC search form */
                   <div className="space-y-3">
                     {/* Search Area Status (Drawn AOI vs Current Map View) */}
                     <div className="border-b border-[#252f3d] pb-2.5 flex items-center justify-between text-[11px]">
@@ -1177,7 +1488,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       )}
                     </div>
 
-                    {/* Data Source & Orbit (Nighttime Justification) */}
+                    {/* Data source and orbit */}
                     <div className="border-b border-[#252f3d] pb-3.5 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8c9aad]">
@@ -1628,7 +1939,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             ) : (
               <>
-                {/* Copernicus VisualizationTimeSelect Date Controls */}
+                {/* Date controls */}
                 <div className="border-b border-[#252f3d] pb-3 space-y-2">
                   {/* Top Row: Date: [Single | Timespan] + Show latest date */}
                   <div className="flex items-center justify-between gap-2">
@@ -1677,7 +1988,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                   {dateMode === 'SINGLE' ? (
                     <>
-                    {/* Copernicus Single-Date Bar: [ < ] [ 📅 YYYY-MM-DD ] [ > ] */}
+                    {/* Single-date stepper */}
                     <div className="flex items-center bg-[#0c1016] border border-[#283240] rounded-[2px] h-[34px] divide-x divide-[#252f3d]">
                       <button
                         type="button"
@@ -1728,7 +2039,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         }
                         className="truncate cursor-help"
                       >
-                        {isSentinel2Scene(activeScene) ? (
+                        {isCustomCogScene(activeScene) ? (
+                      <div className="rounded-[2px] bg-[#0e2024] border border-[#2dd4bf]/45 border-l-2 border-l-[#2dd4bf] px-2.5 py-2 space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#2dd4bf]">
+                            Custom User COG
+                          </span>
+                          <span className="text-[9.5px] font-mono text-[#99f6e4]">
+                            {activeScene?.properties.region ?? 'Direct HTTP Range'}
+                          </span>
+                        </div>
+                        <p className="text-[10.5px] text-slate-300 leading-snug truncate">
+                          {activeScene?.properties.title ?? activeScene?.id}
+                        </p>
+                      </div>
+                    ) : isSentinel2Scene(activeScene) ? (
                           <>
                             {activeScene.properties.datetime.slice(11, 16)} UTC,{' '}
                             <span className="text-[#2dd4bf]">ESA S2A · 10–20m</span>
@@ -1981,7 +2306,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </div>
                   )}
 
-                  {/* Copernicus-Style Visualise Cloud Cover Filter (daytime passes only; nighttime L1GT omits optical cloud metadata) */}
+                  {/* Cloud cover filter (daytime passes only; nighttime L1GT has no cloud metadata) */}
                   {(filters.orbitMode === 'day-only' ||
                     (activeScene.properties['view:sun_elevation'] ?? -1) >= 0) && (
                     <div
@@ -2013,7 +2338,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </div>
                   )}
 
-                  {/* Copernicus VisualizationPanelHeaderActions 6-icon Toolbar */}
+                  {/* Visualise toolbar */}
                   <div className="grid grid-cols-6 gap-1 pt-0.5">
                     <button
                       type="button"
@@ -2191,7 +2516,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               Min ({presetMeta.unit})
                             </span>
                             <span className="font-mono text-slate-200">
-                              {minVal}
+                              {formatRangeVal(minVal)}
                             </span>
                           </div>
                           <input
@@ -2203,7 +2528,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             onChange={(e) => {
                               const v = Number(e.target.value);
                               onChangeRange(
-                                Math.min(v, maxVal - sliderStep),
+                                Number(Math.min(v, maxVal - sliderStep).toFixed(4)),
                                 maxVal
                               );
                             }}
@@ -2217,7 +2542,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               Max ({presetMeta.unit})
                             </span>
                             <span className="font-mono text-slate-200">
-                              {maxVal}
+                              {formatRangeVal(maxVal)}
                             </span>
                           </div>
                           <input
@@ -2230,7 +2555,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               const v = Number(e.target.value);
                               onChangeRange(
                                 minVal,
-                                Math.max(v, minVal + sliderStep)
+                                Number(Math.max(v, minVal + sliderStep).toFixed(4))
                               );
                             }}
                             className="w-full accent-[#e59a24] cursor-pointer"
@@ -2247,7 +2572,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             </div>
                             <input
                               type="range"
-                              min={0.4}
+                              min={0.25}
                               max={2.4}
                               step={0.05}
                               value={gamma}
@@ -2275,6 +2600,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               }
                               className="w-full accent-[#e59a24] cursor-pointer"
                             />
+                          </div>
+                        </div>
+
+                        <div className="pt-1.5">
+                          <div className="flex items-center justify-between text-[10px] text-slate-400 mb-1">
+                            <span>Blend Mode</span>
+                            <span className="font-mono text-slate-300 capitalize">
+                              {blendMode}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-4 gap-1 text-[10px]">
+                            {(
+                              [
+                                { id: 'normal', label: 'Normal', tip: 'Standard alpha compositing over basemap' },
+                                { id: 'screen', label: 'Screen', tip: 'Lifts bright lights/flares over basemap without darkening it' },
+                                { id: 'additive', label: 'Add', tip: 'Pure additive glow — adds night radiance directly onto basemap' },
+                                { id: 'multiply', label: 'Multiply', tip: 'Multiplies raster tones onto daytime satellite or terrain basemap' },
+                              ] as const
+                            ).map((bm) => (
+                              <button
+                                key={bm.id}
+                                type="button"
+                                title={bm.tip}
+                                onClick={() => onChangeBlendMode(bm.id)}
+                                className={`py-1 rounded-[2px] border font-medium transition cursor-pointer ${
+                                  blendMode === bm.id
+                                    ? 'bg-[#e59a24]/15 border-[#e59a24]/70 text-[#e59a24]'
+                                    : 'bg-[#11161d] border-[#252f3d] text-slate-300 hover:border-[#364457]'
+                                }`}
+                              >
+                                {bm.label}
+                              </button>
+                            ))}
                           </div>
                         </div>
 
@@ -2430,9 +2788,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </div>
                   </div>
                 ) : (
-                  /* Layers List View (Copernicus VisualizationPanel.jsx Layer accordions) */
+                  /* Layers list */
                   <div className="space-y-2">
-                    {isSentinel2Scene(activeScene) ? (
+                    {isCustomCogScene(activeScene) ? (
+                      <div className="rounded-[2px] bg-[#0e2024] border border-[#2dd4bf]/45 border-l-2 border-l-[#2dd4bf] px-2.5 py-2 space-y-0.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#2dd4bf]">
+                            Custom User COG
+                          </span>
+                          <span className="text-[9.5px] font-mono text-[#99f6e4]">
+                            {activeScene?.properties.region ?? 'Direct HTTP Range'}
+                          </span>
+                        </div>
+                        <p className="text-[10.5px] text-slate-300 leading-snug truncate">
+                          {activeScene?.properties.title ?? activeScene?.id}
+                        </p>
+                      </div>
+                    ) : isSentinel2Scene(activeScene) ? (
                       <div className="rounded-[2px] bg-[#0e2024] border border-[#2dd4bf]/45 border-l-2 border-l-[#2dd4bf] px-2.5 py-2 space-y-0.5">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#2dd4bf]">
@@ -2471,7 +2843,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </div>
 
                     <div className="space-y-1.5">
-                      {(isSentinel2Scene(activeScene) ? S2_PRESET_ORDER : PRESET_ORDER).map((id) => {
+                      {(isDirectHttpCogScene(activeScene) ? S2_PRESET_ORDER : PRESET_ORDER).map((id) => {
                         const meta = VISUALIZATION_PRESETS[id];
                         const selected = preset === id;
                         return (
@@ -2666,7 +3038,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* ==================== 3. COMPARE TAB ==================== */}
         {activeTab === 'compare' && (
           <div className="p-3 space-y-3">
-            {/* Copernicus ComparePanelHeaderActions */}
+            {/* Compare header actions */}
             <div className="border-b border-[#252f3d] pb-3 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-slate-300">
@@ -2731,7 +3103,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             </div>
 
-            {/* Quick Right-Side Source Helper (Esri Day / USGS Daytime / Dual Night) */}
+            {/* Right-side source picker */}
             <div className="border-b border-[#252f3d] pb-3 space-y-2">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="font-semibold uppercase tracking-wider text-slate-400">
@@ -3049,7 +3421,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               )}
             </div>
 
-            {/* Live Comparator Slider Card (Split Position or Opacity Slider) */}
+            {/* Split position / opacity slider */}
             {swipeEnabled && (
               <div className="rounded-[2px] bg-[#141a23] border border-[#252f3d] p-2.5 space-y-2">
                 {compareMode === 'split' ? (
@@ -3124,7 +3496,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             )}
 
-            {/* Copernicus ComparedLayer List */}
+            {/* Compared layer list */}
             {compareQueue.length === 0 ? (
               <div className="p-4 rounded-[2px] bg-[#141a23] border border-[#252f3d] text-center space-y-2">
                 <p className="text-xs text-slate-300">
@@ -3225,7 +3597,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* ==================== 4. PINS TAB ==================== */}
         {activeTab === 'pins' && (
           <div className="p-3 space-y-3">
-            {/* Copernicus PinPanel header actions */}
+            {/* Pins header actions */}
             <div className="space-y-1.5 pb-2 border-b border-[#252f3d] text-[11px]">
               <div className="flex items-center justify-between gap-1.5">
                 <button
@@ -3399,19 +3771,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
-      {/* Institutional Grounded Footer (Copernicus Browser pattern: attribution + About / Feedback) */}
+      {/* Footer: attribution, About, Feedback */}
       <div className="px-3.5 py-2 bg-[#0c1016] border-t border-[#252f3d] flex items-center justify-between text-[11px] text-[#667589] shrink-0">
         <span
           title={
-            isSentinel2Scene(activeScene) || isSentinel2Scene(compareScene)
-              ? 'Contains modified Copernicus Sentinel data 2025 (ESA Sentinel-2A Dec 2025 Nighttime Campaign) & USGS Landsat C2 L1'
-              : 'USGS Landsat Collection 2 (C2) Level-1 (L1): calibrated top-of-atmosphere radiance & thermal bands (Level-2 surface reflectance is daytime-only)'
+            isCustomCogScene(activeScene)
+              ? 'User-supplied Cloud-Optimised GeoTIFF streamed directly in WebGL2'
+              : isSentinel2Scene(activeScene) || isSentinel2Scene(compareScene)
+                ? 'Contains modified Copernicus Sentinel data 2025 (ESA Sentinel-2A Dec 2025 Nighttime Campaign) & USGS Landsat C2 L1'
+                : 'USGS Landsat Collection 2 (C2) Level-1 (L1): calibrated top-of-atmosphere radiance & thermal bands (Level-2 surface reflectance is daytime-only)'
           }
           className="font-mono text-[10.5px] cursor-help truncate"
         >
-          {isSentinel2Scene(activeScene) || isSentinel2Scene(compareScene)
-            ? 'Copernicus Sentinel 2025 · USGS L8/9'
-            : 'USGS Landsat C2 L1'}
+          {isCustomCogScene(activeScene)
+            ? 'Custom COG · NightSight'
+            : isSentinel2Scene(activeScene) || isSentinel2Scene(compareScene)
+              ? 'Copernicus Sentinel 2025 · USGS L8/9'
+              : 'USGS Landsat C2 L1'}
         </span>
         <div className="flex items-center gap-3">
           {onOpenShortcuts && (

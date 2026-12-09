@@ -1,6 +1,6 @@
 import { fromArrayBuffer, fromUrl } from 'geotiff';
 import {
-  isSentinel2Scene,
+  isDirectHttpCogScene,
   type BandKey,
   type DaytimeCompositeInfo,
   type MtlCalibration,
@@ -984,7 +984,7 @@ export async function findMatchingDaytimeScene(
 
 /**
  * Finds multiple same-orbit Landsat passes across neighboring WRS-2 tracks within
- * [fromDate, toDate] for Copernicus-style Date: Mosaic compositing around anchorScene.
+ * [fromDate, toDate] for date-mosaic compositing around anchorScene.
  */
 export async function findMosaicScenesInRange(
   anchorScene: StacItem,
@@ -1079,7 +1079,7 @@ export async function findMosaicScenesInRange(
 }
 
 export function fetchSceneMtl(item: StacItem): Promise<MtlCalibration> {
-  if (isSentinel2Scene(item)) {
+  if (isDirectHttpCogScene(item)) {
     return Promise.resolve(getDefaultCalibration(item.id, item.properties.platform));
   }
   const existing = mtlCache.get(item.id);
@@ -1203,10 +1203,10 @@ export function fetchBandOverview(
   const existing = overviewCache.get(cacheKey);
   if (existing) return existing;
 
-  if (isSentinel2Scene(item)) {
+  if (isDirectHttpCogScene(item)) {
     const assetHref = item.assets?.[bandKey]?.href;
     if (!assetHref) {
-      return Promise.reject(new Error(`Missing ${bandKey} asset on Sentinel-2 scene ${item.id}`));
+      return Promise.reject(new Error(`Missing ${bandKey} asset on COG scene ${item.id}`));
     }
     const s2Promise = (async () => {
       const tiff = await fromUrl(assetHref);

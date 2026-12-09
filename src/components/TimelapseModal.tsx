@@ -145,7 +145,7 @@ function renderFrameCanvas(params: {
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(srcCanvas, 0, 0, OUT, OUT);
 
-  // Crisp burned-in Copernicus-style telemetry bar
+  // Burned-in telemetry bar
   ctx.fillStyle = '#0c1016';
   ctx.fillRect(0, OUT, OUT, FOOTER);
   ctx.strokeStyle = '#252f3d';

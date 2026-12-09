@@ -111,7 +111,7 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
       }`}
     >
       <div className="px-3 py-2.5 flex gap-2.5">
-        {/* Copernicus PinPreviewImage */}
+        {/* Preview image */}
         <div className="relative w-[60px] h-[60px] shrink-0 rounded-[2px] overflow-hidden border border-[#252f3d] bg-[#0a0d12] flex items-center justify-center">
           {thumbnailUrl ? (
             <img
@@ -224,9 +224,9 @@ export const HighlightPinCard: React.FC<HighlightPinCardProps> = ({
                   <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                     {isCrossSensor ? (
                       <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-[2px] text-[9px] font-mono font-semibold uppercase tracking-tight bg-[#13252a] border border-[#2dd4bf]/50 text-[#2dd4bf]">
-                        <span className="text-[#e59a24]">L8/9</span>
+                        <span className="text-[#e59a24]">LANDSAT</span>
                         <span className="text-[#667589]">↔</span>
-                        <span>S2A · SPLIT</span>
+                        <span>SENTINEL-2A · SPLIT</span>
                       </span>
                     ) : isS2 ? (
                       <span className="inline-flex items-center px-1.5 py-0.2 rounded-[2px] text-[9px] font-mono font-semibold uppercase tracking-tight bg-[#112427] border border-[#2dd4bf]/50 text-[#2dd4bf]">

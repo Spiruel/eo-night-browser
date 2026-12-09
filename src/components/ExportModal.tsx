@@ -10,8 +10,9 @@ import {
   HardDriveDownload,
   Crop,
 } from 'lucide-react';
-import type {
-  BandKey,
+import {
+  isSentinel2Scene,
+  type BandKey,
   ColormapName,
   MtlCalibration,
   RenderedSceneOutput,
@@ -298,36 +299,75 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
           {tab === 'native' && (
             <div className="space-y-2.5">
-              <p className="text-xs text-[#9aa7b8]">
-                Download full-resolution (30m / 100m, ~65–110 MB per band) Cloud-Optimised GeoTIFFs
-                or calibration metadata directly from <code className="text-[#e59a24]">s3://usgs-landsat</code>{' '}
-                via zero-auth USGS presigning:
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {bandKeys.map((key) => {
-                  const s3Href = getS3AssetHref(item, key);
-                  if (!s3Href) return null;
-                  const meta = key === 'MTL.json' ? null : BAND_METADATA[key];
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => void downloadNativeAsset(item, key)}
-                      className="flex items-center justify-between text-left p-2.5 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] border border-[#252f3d] hover:border-[#e59a24]/60 transition cursor-pointer"
-                    >
-                      <div>
-                        <div className="text-xs font-semibold text-[#eef2f6]">
-                          {meta ? meta.name : 'MTL.json Calibration File'}
-                        </div>
-                        <div className="text-[10.5px] text-[#8c9aad] font-mono">
-                          {meta ? `${meta.wavelength} (${meta.gsd})` : 'K1/K2 & Rescaling Constants'}
-                        </div>
-                      </div>
-                      <Download className="w-4 h-4 text-[#e59a24] shrink-0" />
-                    </button>
-                  );
-                })}
-              </div>
+              {isSentinel2Scene(item) ? (
+                <>
+                  <p className="text-xs text-[#9aa7b8]">
+                    Download full-resolution (10 m visible / 20 m SWIR, float32 calibrated radiance in W/m²/sr/µm) Cloud-Optimised GeoTIFFs directly from{' '}
+                    <code className="text-[#2dd4bf]">spiruel/sentinel2-nighttime-cogs</code> (Contains modified Copernicus Sentinel data 2025):
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(
+                      [
+                        { key: 'blue' as BandKey, name: 'B02 (Blue)', info: '490 nm · 10 m' },
+                        { key: 'green' as BandKey, name: 'B03 (Green)', info: '560 nm · 10 m' },
+                        { key: 'red' as BandKey, name: 'B04 (Red)', info: '665 nm · 10 m' },
+                        { key: 'nir08' as BandKey, name: 'B08 (NIR)', info: '842 nm · 10 m' },
+                        { key: 'swir16' as BandKey, name: 'B11 (SWIR-1)', info: '1.61 µm · 20 m' },
+                        { key: 'swir22' as BandKey, name: 'B12 (SWIR-2)', info: '2.19 µm · 20 m' },
+                      ] as const
+                    ).map(({ key, name, info }) => {
+                      if (!item.assets?.[key]?.href) return null;
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => void downloadNativeAsset(item, key)}
+                          className="flex items-center justify-between text-left p-2.5 rounded-[2px] bg-[#112427]/60 hover:bg-[#163136] border border-[#2dd4bf]/35 hover:border-[#2dd4bf]/70 transition cursor-pointer"
+                        >
+                          <div>
+                            <div className="text-xs font-semibold text-[#eef2f6]">{name}</div>
+                            <div className="text-[10.5px] text-[#99f6e4]/80 font-mono">{info}</div>
+                          </div>
+                          <Download className="w-4 h-4 text-[#2dd4bf] shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-xs text-[#9aa7b8]">
+                    Download full-resolution (30m / 100m, ~65–110 MB per band) Cloud-Optimised GeoTIFFs
+                    or calibration metadata directly from <code className="text-[#e59a24]">s3://usgs-landsat</code>{' '}
+                    via zero-auth USGS presigning:
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {bandKeys.map((key) => {
+                      const s3Href = getS3AssetHref(item, key);
+                      if (!s3Href) return null;
+                      const meta = key === 'MTL.json' ? null : BAND_METADATA[key];
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => void downloadNativeAsset(item, key)}
+                          className="flex items-center justify-between text-left p-2.5 rounded-[2px] bg-[#18202b] hover:bg-[#202a38] border border-[#252f3d] hover:border-[#e59a24]/60 transition cursor-pointer"
+                        >
+                          <div>
+                            <div className="text-xs font-semibold text-[#eef2f6]">
+                              {meta ? meta.name : 'MTL.json Calibration File'}
+                            </div>
+                            <div className="text-[10.5px] text-[#8c9aad] font-mono">
+                              {meta ? `${meta.wavelength} (${meta.gsd})` : 'K1/K2 & Rescaling Constants'}
+                            </div>
+                          </div>
+                          <Download className="w-4 h-4 text-[#e59a24] shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </div>
           )}
 

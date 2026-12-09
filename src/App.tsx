@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
+  isDirectHttpCogScene,
   isSentinel2Preset,
   isSentinel2Scene,
   type BandKey,
+  type BlendMode,
   type ColormapName,
   type CompareMode,
   type CompareQueueItem,
@@ -39,6 +41,7 @@ import {
   fetchBandOverview,
   fetchSceneMtl,
   fetchScenesByIds,
+  fetchSentinel2NightCatalog,
   findMatchingDaytimeComposite,
   findMosaicScenesInRange,
   normalizeBbox,
@@ -182,7 +185,14 @@ function loadCustomOverlays(): CustomOverlayLayer[] {
 }
 
 function pickRandomFreshHighlight(): HighlightPin {
-  if (HIGHLIGHT_PINS.length <= 1) return HIGHLIGHT_PINS[0];
+  const bootPool = HIGHLIGHT_PINS.filter(
+    (h) =>
+      (h.sensorFamily !== 'sentinel2' && !h.sceneId.startsWith('S2')) ||
+      h.compareSensorFamily === 'sentinel2' ||
+      h.id === 's2-ras-laffan-doha'
+  );
+  const candidates = bootPool.length > 0 ? bootPool : HIGHLIGHT_PINS;
+  if (candidates.length <= 1) return candidates[0];
   let lastId: string | null = null;
   try {
     lastId = localStorage.getItem(LAST_BOOT_HIGHLIGHT_KEY);
@@ -190,9 +200,9 @@ function pickRandomFreshHighlight(): HighlightPin {
     // Ignore storage restriction
   }
   const pool = lastId
-    ? HIGHLIGHT_PINS.filter((h) => h.id !== lastId)
-    : HIGHLIGHT_PINS;
-  const chosen = pool[Math.floor(Math.random() * pool.length)] ?? HIGHLIGHT_PINS[0];
+    ? candidates.filter((h) => h.id !== lastId)
+    : candidates;
+  const chosen = pool[Math.floor(Math.random() * pool.length)] ?? candidates[0];
   try {
     localStorage.setItem(LAST_BOOT_HIGHLIGHT_KEY, chosen.id);
   } catch {
@@ -312,7 +322,7 @@ const INITIAL_BBOX: [number, number, number, number] = URL_HAS_COORDS
   : INITIAL_HIGHLIGHT.bbox;
 
 export const App: React.FC = () => {
-  // Copernicus Browser sidebar navigation & view state (collapsed onto map on mobile < 768px)
+  // Sidebar navigation and view state (collapsed onto map on mobile < 768px)
   const [isMobile, setIsMobile] = useState<boolean>(
     () => typeof window !== 'undefined' && window.innerWidth < 768
   );
@@ -414,7 +424,14 @@ export const App: React.FC = () => {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [totalMatched, setTotalMatched] = useState<number | null>(null);
   const [results, setResults] = useState<StacItem[]>([]);
+  const [s2Catalog, setS2Catalog] = useState<StacItem[]>([]);
   const [hoveredSceneId, setHoveredSceneId] = useState<string | null>(null);
+
+  useEffect(() => {
+    void fetchSentinel2NightCatalog().then((items) => {
+      if (items.length > 0) setS2Catalog(items);
+    });
+  }, []);
   const [mapMovedFromScene, setMapMovedFromScene] = useState(false);
 
   // Active scene & loaded raster buffers
@@ -465,6 +482,9 @@ export const App: React.FC = () => {
   const [maxVal, setMaxVal] = useState<number>(35);
   const [gamma, setGamma] = useState<number>(1.0);
   const [opacity, setOpacity] = useState<number>(INITIAL_HIGHLIGHT.opacity ?? 0.9);
+  const [blendMode, setBlendMode] = useState<BlendMode>(
+    INITIAL_HIGHLIGHT.blendMode ?? 'normal'
+  );
   const [upsampling, setUpsampling] = useState<UpsamplingMode>('bicubic');
   const [thresholdMask, setThresholdMask] = useState<ThresholdMaskConfig>({
     enabled: false,
@@ -507,7 +527,7 @@ export const App: React.FC = () => {
     INITIAL_HIGHLIGHT.footprintMode ?? 'active-only'
   );
 
-  // Compare state (Copernicus Split / Opacity + ComparedLayer queue)
+  // Compare state (split / opacity and compared-layer queue)
   const [swipeEnabled, setSwipeEnabled] = useState(
     Boolean(IS_FRESH_LOAD || URL_HIGHLIGHT_PARAM ? INITIAL_HIGHLIGHT.compareEnabled : false)
   );
@@ -525,7 +545,7 @@ export const App: React.FC = () => {
   const [compareScene, setCompareScene] = useState<StacItem | null>(null);
   const [daytimeCandidates, setDaytimeCandidates] = useState<StacItem[]>([]);
   const [comparePreset, setComparePreset] = useState<VisualizationPresetId>(
-    INITIAL_HIGHLIGHT.comparePreset ?? 'true-color'
+    INITIAL_HIGHLIGHT.comparePartnerPreset ?? INITIAL_HIGHLIGHT.comparePreset ?? 'true-color'
   );
   const [compareCalibration, setCompareCalibration] = useState<MtlCalibration>(
     () => getDefaultCalibration('compare')
@@ -650,11 +670,11 @@ export const App: React.FC = () => {
       preserveAoi = false
     ) => {
       const rawP = overridePreset ?? preset;
-      const isS2 = isSentinel2Scene(item);
-      const p: VisualizationPresetId = isS2
+      const isDirectCog = isDirectHttpCogScene(item);
+      const p: VisualizationPresetId = isDirectCog
         ? isSentinel2Preset(rawP)
           ? rawP
-          : 's2-night-fusion'
+          : 's2-true-color-rgb'
         : isSentinel2Preset(rawP)
           ? 'thermal-b10'
           : rawP;
@@ -791,6 +811,21 @@ export const App: React.FC = () => {
             if ((URL_HIGHLIGHT_PARAM || IS_FRESH_LOAD) && INITIAL_HIGHLIGHT.aoiBbox) {
               setAoiBbox(INITIAL_HIGHLIGHT.aoiBbox);
             }
+            if (
+              (URL_HIGHLIGHT_PARAM || IS_FRESH_LOAD) &&
+              INITIAL_HIGHLIGHT.compareEnabled &&
+              INITIAL_HIGHLIGHT.comparePartnerSceneId
+            ) {
+              setAutoCompositeDaytime(false);
+              setCompareCompositeInfo(null);
+              const partnerList = await fetchScenesByIds([
+                INITIAL_HIGHLIGHT.comparePartnerSceneId,
+              ]);
+              if (partnerList.length > 0) {
+                cacheScenes([partnerList[0]]);
+                setCompareScene(partnerList[0]);
+              }
+            }
             return;
           }
         } catch {
@@ -909,7 +944,7 @@ export const App: React.FC = () => {
     upsampling,
   ]);
 
-  // Multi-pass compositing for Copernicus Date: Mosaic mode
+  // Multi-pass compositing for date-mosaic mode
   useEffect(() => {
     if (dateMode !== 'MOSAIC' || !activeScene) {
       setPrimaryMosaicTiles([]);
@@ -1018,7 +1053,7 @@ export const App: React.FC = () => {
     upsampling,
   ]);
 
-  // Copernicus-style permalink builder and live debounced URL sync
+  // Permalink builder and debounced URL sync
   const buildShareUrlParams = useCallback(() => {
     const params = new URLSearchParams();
     params.set('zoom', mapCamera.zoom.toFixed(2));
@@ -1553,6 +1588,8 @@ export const App: React.FC = () => {
         );
         setBasemap(hl.basemap ?? 'world-imagery');
         setOpacity(hl.opacity ?? 0.9);
+        setGamma(hl.gamma ?? 1.0);
+        setBlendMode(hl.blendMode ?? 'normal');
         setFootprintMode(hl.footprintMode ?? 'active-only');
         setShowLabelsOverlay(hl.showLabelsOverlay ?? true);
         setAutoSweep(false);
@@ -1630,7 +1667,7 @@ export const App: React.FC = () => {
     }
   };
 
-  // Chronological timeline for Copernicus Date Stepper (< YYYY-MM-DD >)
+  // Chronological timeline for the date stepper
   const timelineScenes = useMemo(() => {
     if (!activeScene) return [] as StacItem[];
     const [aw, as, ae, an] = activeScene.bbox;
@@ -1916,9 +1953,9 @@ export const App: React.FC = () => {
     setJuxtaposeMode(nextMode);
     if (nextMode === 'dual-night-spectral' && activeScene) {
       const rightPreset: VisualizationPresetId = isSentinel2Scene(activeScene)
-        ? preset === 's2-night-fusion'
-          ? 's2-night-lights'
-          : 's2-night-fusion'
+        ? preset === 's2-true-color-rgb'
+          ? 's2-swir-rgb'
+          : 's2-true-color-rgb'
         : preset === 'swir-fire'
           ? 'split-window'
           : 'swir-fire';
@@ -2271,6 +2308,65 @@ export const App: React.FC = () => {
           void handleSelectHighlight(hl);
           if (isMobile) setSidebarCollapsed(true);
         }}
+        s2Catalog={s2Catalog}
+        onSelectS2CatalogScene={(scene) => {
+          unlockUrlSync();
+          setActiveHighlightId(null);
+          setSwipeEnabled(false);
+          const [w, s, e, n] = scene.bbox;
+          setViewTarget((prev) => ({
+            center: [(w + e) / 2, (s + n) / 2],
+            zoom: 9.6,
+            seq: prev.seq + 1,
+          }));
+          const swirStats = (
+            scene.assets?.swir22 as
+              | { 'raster:bands'?: Array<{ statistics?: { max?: number } }> }
+              | undefined
+          )?.['raster:bands']?.[0]?.statistics;
+          const hasStrongFlares = (swirStats?.max ?? 0) >= 0.8;
+          const nextPreset: VisualizationPresetId = hasStrongFlares
+            ? 's2-swir-rgb'
+            : 's2-true-color-rgb';
+          setPreset(nextPreset);
+          setColormap(VISUALIZATION_PRESETS[nextPreset].defaultColormap);
+          setGamma(nextPreset === 's2-true-color-rgb' ? 0.5 : 1.0);
+          setBlendMode(nextPreset === 's2-true-color-rgb' ? 'screen' : 'normal');
+          setResults((prev) =>
+            prev.some((x) => x.id === scene.id) ? prev : [scene, ...prev]
+          );
+          handleSelectScene(scene, nextPreset, false);
+          setActiveTab('visualize');
+          if (isMobile) setSidebarCollapsed(true);
+        }}
+        onLoadCustomCogScene={(scene, suggestedPreset, suggestedRange) => {
+          unlockUrlSync();
+          setActiveHighlightId(null);
+          setSwipeEnabled(false);
+          const [w, s, e, n] = scene.bbox;
+          const span = Math.max(Math.abs(e - w), Math.abs(n - s), 0.05);
+          const autoZoom = Math.max(2.5, Math.min(13.5, Math.round((8.2 - Math.log2(span)) * 10) / 10));
+          setViewTarget((prev) => ({
+            center: [(w + e) / 2, (s + n) / 2],
+            zoom: autoZoom,
+            seq: prev.seq + 1,
+          }));
+          setPreset(suggestedPreset);
+          setColormap(
+            suggestedPreset === 's2-night-lights'
+              ? 'inferno'
+              : VISUALIZATION_PRESETS[suggestedPreset].defaultColormap
+          );
+          setMinVal(suggestedRange[0]);
+          setMaxVal(suggestedRange[1]);
+          setGamma(1.0);
+          setBlendMode('normal');
+          autoStretchNextRenderRef.current = false;
+          setResults((prev) => [scene, ...prev.filter((x) => x.id !== scene.id)]);
+          handleSelectScene(scene, suggestedPreset, false);
+          setActiveTab('visualize');
+          if (isMobile) setSidebarCollapsed(true);
+        }}
         onZoomToHighlight={(hl) => {
           unlockUrlSync();
           handleZoomToHighlight(hl);
@@ -2359,6 +2455,8 @@ export const App: React.FC = () => {
         onAutoStretch={handleAutoStretch}
         gamma={gamma}
         onChangeGamma={setGamma}
+        blendMode={blendMode}
+        onChangeBlendMode={setBlendMode}
         opacity={opacity}
         onChangeOpacity={setOpacity}
         upsampling={upsampling}
@@ -2518,6 +2616,7 @@ export const App: React.FC = () => {
           opacity={opacity}
           onChangeOpacity={setOpacity}
           upsampling={upsampling}
+          blendMode={blendMode}
           showImageryLayer={showImageryLayer}
           onToggleImageryLayer={() => setShowImageryLayer((v) => !v)}
           showLabelsOverlay={showLabelsOverlay}

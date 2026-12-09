@@ -1,5 +1,6 @@
-import type {
-  BandKey,
+import {
+  isSentinel2Scene,
+  type BandKey,
   ColormapName,
   MtlCalibration,
   RasterStats,
@@ -541,6 +542,11 @@ export function exportStacGeoJson(item: StacItem, stats?: RasterStats): void {
 }
 
 export function getFullBandDownloadUrl(item: StacItem, bandKey: BandKey | 'MTL.json'): string | null {
+  if (isSentinel2Scene(item)) {
+    if (bandKey === 'MTL.json') return null;
+    const href = item.assets?.[bandKey]?.href;
+    return href && href.startsWith('http') ? href : null;
+  }
   const s3Url = getS3AssetHref(item, bandKey);
   if (!s3Url) return null;
   if (!USE_LIVE_API && bandKey === 'MTL.json') {
@@ -555,6 +561,11 @@ export async function downloadNativeAsset(
   item: StacItem,
   bandKey: BandKey | 'MTL.json'
 ): Promise<void> {
+  if (isSentinel2Scene(item)) {
+    const direct = getFullBandDownloadUrl(item, bandKey);
+    if (direct) window.open(direct, '_blank', 'noopener');
+    return;
+  }
   const s3Url = getS3AssetHref(item, bandKey);
   if (!s3Url) return;
   if (USE_LIVE_API || bandKey === 'MTL.json') {
@@ -567,8 +578,51 @@ export async function downloadNativeAsset(
 }
 
 export function generatePythonScript(item: StacItem, calibration: MtlCalibration): string {
-  const b10S3 = getS3AssetHref(item, 'lwir11') ?? 's3://usgs-landsat/..._B10.TIF';
   const [w, s, e, n] = item.bbox.map((v) => v.toFixed(4));
+
+  if (isSentinel2Scene(item)) {
+    const b03Url =
+      item.assets?.green?.href ??
+      `https://huggingface.co/datasets/spiruel/sentinel2-nighttime-cogs/resolve/main/${item.id}/B03.tif`;
+    const b12Url =
+      item.assets?.swir22?.href ??
+      `https://huggingface.co/datasets/spiruel/sentinel2-nighttime-cogs/resolve/main/${item.id}/B12.tif`;
+    return `# Reproducible ESA Sentinel-2A Nighttime Radiance Script
+# Scene: ${item.id} (${item.properties.datetime})
+# Source: ESA Sentinel-2A Dec 2025 Night-Time Campaign (orthorectified float32 COGs)
+# Attribution: Contains modified Copernicus Sentinel data 2025
+
+import numpy as np
+import rasterio
+from rasterio.windows import from_bounds
+
+# Direct zero-auth Cloud-Optimised GeoTIFF URLs (HTTP Range streaming)
+URL_B03_10M = "${b03Url}"
+URL_B12_20M = "${b12Url}"
+
+# Scene bounding box [west, south, east, north] in EPSG:4326
+BBOX = (${w}, ${s}, ${e}, ${n})
+
+def read_radiance_overview(cog_url: str, max_dim: int = 1024) -> np.ndarray:
+    """Stream a decimated overview directly from the remote COG (no full download)."""
+    with rasterio.open(cog_url) as src:
+        scale = min(1.0, max_dim / max(src.width, src.height))
+        out_h = max(1, int(src.height * scale))
+        out_w = max(1, int(src.width * scale))
+        arr = src.read(1, out_shape=(out_h, out_w)).astype(np.float32)
+        # ESA orthorectified nighttime COGs use nodata = 65535.0
+        arr[arr > 60000.0] = np.nan
+        return arr
+
+vis_b03 = read_radiance_overview(URL_B03_10M)   # 10 m Visible Green (W/m²/sr/µm)
+swir_b12 = read_radiance_overview(URL_B12_20M)  # 20 m SWIR-2 2.19 µm (W/m²/sr/µm)
+
+print(f"B03 (10m VIS)  p50={np.nanpercentile(vis_b03, 50):.4f}, p98={np.nanpercentile(vis_b03, 98):.4f}, max={np.nanmax(vis_b03):.3f} W/m²/sr/µm")
+print(f"B12 (20m SWIR) p50={np.nanpercentile(swir_b12, 50):.4f}, p98={np.nanpercentile(swir_b12, 98):.4f}, max={np.nanmax(swir_b12):.3f} W/m²/sr/µm")
+`;
+  }
+
+  const b10S3 = getS3AssetHref(item, 'lwir11') ?? 's3://usgs-landsat/..._B10.TIF';
   return `# Reproducible Nighttime Landsat Calibration Script
 # Scene: ${item.id} (${item.properties.datetime})
 # Sun Elevation: ${item.properties['view:sun_elevation']?.toFixed(2)}° (Ascending Nighttime Pass)

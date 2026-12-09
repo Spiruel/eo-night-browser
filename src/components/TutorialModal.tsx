@@ -197,7 +197,7 @@ const TUTORIAL_SLIDES: TutorialSlide[] = [
       },
       {
         label: 'Sensor Badges',
-        detail: 'Every card is tagged LANDSAT · 30m (amber), SENTINEL-2A · 10m (teal), or L8/9 ↔ S2A · SPLIT for cross-sensor comparisons.',
+        detail: 'Every card is tagged LANDSAT · 30m (amber), SENTINEL-2A · 10m (teal), or LANDSAT ↔ SENTINEL-2A · SPLIT for cross-sensor comparisons.',
       },
       {
         label: 'Return Home',
@@ -545,7 +545,7 @@ export const TutorialModal: React.FC<TutorialModalProps> = ({
           </button>
         </div>
 
-        {/* Visual UI Schematic + Scannable Two-Column Key Items */}
+        {/* Schematic and key items */}
         <div className="flex-1 min-h-0 px-5 py-3 overflow-y-auto space-y-3.5">
           {slide.graphic}
 
