@@ -1,9 +1,11 @@
 import {
+  COGLayer,
   COGSource,
   MultiCOGLayer,
   MultiCOGSource,
 } from '@developmentseed/deck.gl-geotiff';
 import { defaultDecoderPool } from '@developmentseed/geotiff';
+import type { Layer } from '@deck.gl/core';
 import type { RasterModule } from '@developmentseed/deck.gl-raster';
 import {
   epsgResolver as defaultEpsgResolver,
@@ -784,6 +786,40 @@ export function openSceneMultiCogSource(
   return promise;
 }
 
+function blendParametersFor(blendMode?: BlendMode, additiveBlend?: boolean) {
+  return additiveBlend || blendMode === 'additive'
+    ? {
+        blend: true,
+        blendColorOperation: 'add',
+        blendColorSrcFactor: 'src-alpha',
+        blendColorDstFactor: 'one',
+        blendAlphaOperation: 'add',
+        blendAlphaSrcFactor: 'zero',
+        blendAlphaDstFactor: 'one',
+      }
+    : blendMode === 'screen'
+      ? {
+          blend: true,
+          blendColorOperation: 'add',
+          blendColorSrcFactor: 'src-alpha',
+          blendColorDstFactor: 'one-minus-src',
+          blendAlphaOperation: 'add',
+          blendAlphaSrcFactor: 'zero',
+          blendAlphaDstFactor: 'one',
+        }
+      : blendMode === 'multiply'
+        ? {
+            blend: true,
+            blendColorOperation: 'add',
+            blendColorSrcFactor: 'dst',
+            blendColorDstFactor: 'one-minus-src-alpha',
+            blendAlphaOperation: 'add',
+            blendAlphaSrcFactor: 'zero',
+            blendAlphaDstFactor: 'one',
+          }
+        : undefined;
+}
+
 export function createNightSightCogLayer(params: {
   id: string;
   source: MultiCOGSource;
@@ -806,37 +842,7 @@ export function createNightSightCogLayer(params: {
   const isFloatShader = (params.shaderProps.inputScale ?? 65535) < 10;
   const canLinear = linearFilterable && (!isFloatShader || canLinearFilterFloat32());
 
-  const blendParameters = params.additiveBlend || params.blendMode === 'additive'
-    ? {
-        blend: true,
-        blendColorOperation: 'add',
-        blendColorSrcFactor: 'src-alpha',
-        blendColorDstFactor: 'one',
-        blendAlphaOperation: 'add',
-        blendAlphaSrcFactor: 'zero',
-        blendAlphaDstFactor: 'one',
-      }
-    : params.blendMode === 'screen'
-      ? {
-          blend: true,
-          blendColorOperation: 'add',
-          blendColorSrcFactor: 'src-alpha',
-          blendColorDstFactor: 'one-minus-src',
-          blendAlphaOperation: 'add',
-          blendAlphaSrcFactor: 'zero',
-          blendAlphaDstFactor: 'one',
-        }
-      : params.blendMode === 'multiply'
-        ? {
-            blend: true,
-            blendColorOperation: 'add',
-            blendColorSrcFactor: 'dst',
-            blendColorDstFactor: 'one-minus-src-alpha',
-            blendAlphaOperation: 'add',
-            blendAlphaSrcFactor: 'zero',
-            blendAlphaDstFactor: 'one',
-          }
-        : undefined;
+  const blendParameters = blendParametersFor(params.blendMode, params.additiveBlend);
 
   // Note: beforeId is consumed by @deck.gl/mapbox MapboxOverlay when interleaved: true
   return new MultiCOGLayer({
@@ -851,6 +857,52 @@ export function createNightSightCogLayer(params: {
     ...(blendParameters ? { parameters: blendParameters } : {}),
     ...(params.beforeId ? { beforeId: params.beforeId } : {}),
   } as ConstructorParameters<typeof MultiCOGLayer>[0]);
+}
+
+// Interleaved RGB custom COGs (e.g. drone orthomosaics) open as one COGSource
+// and draw through deck.gl-geotiff's default pipeline (RGB, YCbCr, masks).
+const NATIVE_RGB_CACHE_LIMIT = 6;
+const nativeRgbSourceCache = new Map<string, Promise<COGSource>>();
+
+export function openNativeRgbCogSource(scene: StacItem): Promise<COGSource> | null {
+  const url = getGpuBandUrl(scene, 'red');
+  if (!url) return null;
+  const existing = nativeRgbSourceCache.get(url);
+  if (existing) {
+    nativeRgbSourceCache.delete(url);
+    nativeRgbSourceCache.set(url, existing);
+    return existing;
+  }
+  const promise = COGSource.open(url, { epsgResolver: landsatEpsgResolver }).catch((err) => {
+    nativeRgbSourceCache.delete(url);
+    throw err;
+  });
+  nativeRgbSourceCache.set(url, promise);
+  if (nativeRgbSourceCache.size > NATIVE_RGB_CACHE_LIMIT) {
+    const oldestKey = nativeRgbSourceCache.keys().next().value;
+    if (oldestKey) nativeRgbSourceCache.delete(oldestKey);
+  }
+  return promise;
+}
+
+export function createNativeRgbCogLayer(params: {
+  id: string;
+  source: COGSource;
+  opacity: number;
+  beforeId?: string;
+  blendMode?: BlendMode;
+  onViewportLoad?: () => void;
+}): Layer {
+  const blendParameters = blendParametersFor(params.blendMode);
+  return new COGLayer({
+    id: params.id,
+    source: params.source,
+    opacity: params.opacity,
+    maxCacheSize: 64,
+    onViewportLoad: params.onViewportLoad,
+    ...(blendParameters ? { parameters: blendParameters } : {}),
+    ...(params.beforeId ? { beforeId: params.beforeId } : {}),
+  } as ConstructorParameters<typeof COGLayer>[0]) as unknown as Layer;
 }
 
 // Single-band COGSource cache for fast native 30m windowed reads (Time Series, Timelapse, 30m AOI Export)

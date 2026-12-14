@@ -56,6 +56,8 @@ export interface LandsatProperties {
   customCogDtype?: string;
   customCogScale?: number;
   customCogRange?: [number, number];
+  /** One pixel-interleaved file with 3+ samples (e.g. an RGB drone orthomosaic). */
+  customCogNativeRgb?: boolean;
 }
 
 export interface StacItem {
@@ -115,6 +117,10 @@ export type VisualizationPresetId =
 
 export function isCustomCogScene(item: StacItem | null | undefined): boolean {
   return Boolean(item?.properties?.customCog);
+}
+
+export function isNativeRgbCustomCog(item: StacItem | null | undefined): boolean {
+  return Boolean(item?.properties?.customCog && item.properties.customCogNativeRgb);
 }
 
 export function isSentinel2Scene(item: StacItem | null | undefined): boolean {

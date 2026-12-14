@@ -1228,7 +1228,11 @@ export function fetchBandOverview(
       }
 
       const rasters = await chosenImage.readRasters();
-      const bandArray = Array.isArray(rasters) ? rasters[0] : rasters;
+      // Interleaved RGB custom COGs keep R, G, B as samples 0-2 of one file.
+      const sampleIndex = item.properties.customCogNativeRgb
+        ? ({ red: 0, green: 1, blue: 2 } as Partial<Record<BandKey, number>>)[bandKey] ?? 0
+        : 0;
+      const bandArray = Array.isArray(rasters) ? (rasters[sampleIndex] ?? rasters[0]) : rasters;
       const float32 =
         bandArray instanceof Float32Array
           ? bandArray

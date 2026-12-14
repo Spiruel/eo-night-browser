@@ -207,6 +207,14 @@ export async function inspectAndBuildCustomCogScene(params: {
     read: (opts: { pool: unknown }) => Promise<{ data?: ArrayLike<number>; bands?: ArrayLike<number>[] }>;
   };
 
+  // Pixel-interleaved multi-sample files (RGB drone orthomosaics, JPEG YCbCr
+  // aerial imagery) are drawn with deck.gl-geotiff's default COGLayer pipeline,
+  // which handles RGB, YCbCr and internal masks. The single-band shader can't.
+  const samplesPerPixel =
+    (source.geotiff as unknown as { cachedPrimaryImageTags?: { samplesPerPixel?: number } })
+      .cachedPrimaryImageTags?.samplesPerPixel ?? 1;
+  const nativeRgb = params.mode === 'single' && samplesPerPixel >= 3;
+
   const width = gtiff.width;
   const height = gtiff.height;
   const epsg =
@@ -332,19 +340,20 @@ export async function inspectAndBuildCustomCogScene(params: {
       radiometricUnit: dtype === 'float32' ? 'radiance' : 'dn',
       radiometricUnitLabel: dtype === 'float32' ? 'Value' : 'DN',
       title: cleanTitle,
-      region: `EPSG:${epsg} · ${width}×${height} (${dtype})`,
+      region: `EPSG:${epsg} · ${width}×${height} (${nativeRgb ? `${samplesPerPixel}×` : ''}${dtype})`,
       attribution: 'User-supplied COG',
       customCog: true,
       customCogDtype: dtype,
       customCogScale: scale,
       customCogRange: suggestedRange,
+      ...(nativeRgb ? { customCogNativeRgb: true } : {}),
     },
     assets,
   };
 
   return {
     scene,
-    suggestedPreset: params.mode === 'rgb' ? 's2-true-color-rgb' : 's2-night-lights',
+    suggestedPreset: params.mode === 'rgb' || nativeRgb ? 's2-true-color-rgb' : 's2-night-lights',
     suggestedRange,
     summary: { width, height, epsg, dtype, scale },
   };

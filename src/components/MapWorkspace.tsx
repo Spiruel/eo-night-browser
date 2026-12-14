@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import maplibregl, { type ImageSource, type StyleSpecification } from 'maplibre-gl';
 import { MapboxOverlay } from '@deck.gl/mapbox';
-import type { MultiCOGSource } from '@developmentseed/deck.gl-geotiff';
+import type { Layer } from '@deck.gl/core';
+import type { COGSource, MultiCOGSource } from '@developmentseed/deck.gl-geotiff';
 import { Trash2, EyeOff, X } from 'lucide-react';
 import { UI_ICONS } from '../constants/uiIcons';
 
@@ -21,6 +22,7 @@ const Download = UI_ICONS.download;
 const Info = UI_ICONS.info;
 import {
   isCustomCogScene,
+  isNativeRgbCustomCog,
   isDirectHttpCogScene,
   isSentinel2Preset,
   isSentinel2Scene,
@@ -53,8 +55,10 @@ import { dnToCelsius, dnToKelvin, dnToRadiance } from '../utils/calibration';
 import { geocodePlace, normalizeBbox, normalizeLng, type GeocodeResult } from '../services/stacService';
 import {
   buildNightSightShaderProps,
+  createNativeRgbCogLayer,
   createNightSightCogLayer,
   getPresetBandComposite,
+  openNativeRgbCogSource,
   openSceneMultiCogSource,
 } from '../services/deckRasterPipeline';
 import { useActiveProxyIndex, useProxyState } from '../services/proxyHealth';
@@ -249,8 +253,10 @@ function handleMapError(label: string) {
 
 type GpuSourceEntry = {
   scene: StacItem;
-  source: MultiCOGSource;
+  /** Absent only for interleaved RGB custom COGs, which use nativeRgbSource. */
+  source?: MultiCOGSource;
   bandSources?: Partial<Record<BandKey, MultiCOGSource>>;
+  nativeRgbSource?: COGSource;
 };
 
 /**
@@ -276,6 +282,32 @@ function openGpuSourcesProgressively(
     }
   };
   scenes.forEach((scene, idx) => {
+    // Interleaved RGB custom COGs (drone orthomosaics) draw through COGLayer's
+    // default pipeline, whatever bands the preset asks for.
+    if (isNativeRgbCustomCog(scene)) {
+      const p = openNativeRgbCogSource(scene);
+      if (!p) {
+        failed += 1;
+        settle();
+        return;
+      }
+      p.then(
+        (nativeRgbSource) => {
+          if (cancelled) return;
+          slots[idx] = { scene, nativeRgbSource };
+          onProgress(slots.filter((e): e is GpuSourceEntry => Boolean(e)));
+          settle();
+        },
+        (err) => {
+          if (cancelled) return;
+          console.warn(`[NightSight] GPU source failed for ${scene.id}:`, err);
+          failed += 1;
+          settle();
+        }
+      );
+      return;
+    }
+
     // Sentinel-2A orthorectified bands have slightly differing outer bounding boxes (~7-12 px),
     // so open each band as an independent 1-band MultiCOGSource and stack them on the GPU.
     if (isDirectHttpCogScene(scene) && bands.length > 1) {
@@ -2175,7 +2207,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
     });
 
     // Stack back-to-front so index 0 (newest/anchor pass) sits cleanly on top
-    const layers = [...gpuPrimary.sources].reverse().flatMap((entry, revIdx) => {
+    const layers = [...gpuPrimary.sources].reverse().flatMap<Layer>((entry, revIdx) => {
       const isTop = revIdx === gpuPrimary.sources.length - 1;
       const onLoad = isTop
         ? () => {
@@ -2185,6 +2217,19 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             );
           }
         : undefined;
+      if (entry.nativeRgbSource) {
+        return [
+          createNativeRgbCogLayer({
+            id: `nightsight-gpu-${primaryGpuKey}-${entry.scene.id}-native-rgb`,
+            source: entry.nativeRgbSource,
+            opacity: effectiveOpacity,
+            blendMode,
+            beforeId,
+            onViewportLoad: onLoad,
+          }),
+        ];
+      }
+      if (!entry.source) return [];
       if (entry.bandSources && preset === 's2-night-fusion' && entry.bandSources.green && entry.bandSources.swir22) {
         const baseProps = {
           ...buildNightSightShaderProps({
@@ -2785,7 +2830,7 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
       customMath,
     });
 
-    const layers = [...gpuCompare.sources].reverse().flatMap((entry, revIdx) => {
+    const layers = [...gpuCompare.sources].reverse().flatMap<Layer>((entry, revIdx) => {
       const isTop = revIdx === gpuCompare.sources.length - 1;
       const onLoad = isTop
         ? () => {
@@ -2795,6 +2840,18 @@ export const MapWorkspace: React.FC<MapWorkspaceProps> = ({
             );
           }
         : undefined;
+      if (entry.nativeRgbSource) {
+        return [
+          createNativeRgbCogLayer({
+            id: `nightsight-gpu-compare-${compareGpuKey}-${entry.scene.id}-native-rgb`,
+            source: entry.nativeRgbSource,
+            opacity: effectiveCompareOpacity,
+            beforeId,
+            onViewportLoad: onLoad,
+          }),
+        ];
+      }
+      if (!entry.source) return [];
       if (entry.bandSources && comparePreset === 's2-night-fusion' && entry.bandSources.green && entry.bandSources.swir22) {
         const baseProps = {
           ...buildNightSightShaderProps({
